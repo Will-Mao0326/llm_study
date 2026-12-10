@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>字符级 GPT：训练 & 推理流程图</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background:#fff; color:#1a1a1a; margin:0; padding:24px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:#666; font-size:13px; margin-bottom:14px; }
+  .hp { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:18px; }
+  .hp span { background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe;
+             border-radius:12px; padding:2px 10px; font-size:12px; }
+  .wrap { display:flex; gap:28px; align-items:flex-start; }
+  .col { flex:1; min-width:0; }
+  .col h2 { font-size:16px; padding:6px 10px; border-radius:8px; margin:0 0 10px; color:#fff; }
+  .train h2 { background:#2563eb; } .infer h2 { background:#7c3aed; }
+  .box { border:1.5px solid #cbd5e1; border-radius:10px; padding:8px 11px; margin:0 auto;
+         font-size:13px; line-height:1.5; background:#f8fafc; max-width:360px; }
+  .box b { font-size:13px; } .box .t { color:#0369a1; font-family:monospace; font-size:11.5px; }
+  .data  { border-color:#60a5fa; background:#eff6ff; }
+  .fwd   { border-color:#34d399; background:#ecfdf5; }
+  .loss  { border-color:#fbbf24; background:#fffbeb; }
+  .gen   { border-color:#c084fc; background:#faf5ff; }
+  .arrow { text-align:center; color:#94a3b8; font-size:16px; margin:3px 0; }
+  .note  { font-size:11px; color:#64748b; }
+  .forward { border:2px dashed #10b981; border-radius:12px; padding:10px; margin:10px auto;
+             background:#f0fdf4; max-width:380px; }
+  .forward .ttl { font-weight:700; color:#047857; font-size:13px; margin-bottom:6px; }
+  .layer { border:1px solid #a7f3d0; border-radius:8px; padding:6px 9px; margin:5px 0;
+           background:#fff; font-size:12.5px; }
+  .loop { border:1.5px dashed #f59e0b; border-radius:10px; padding:6px; margin:4px auto; max-width:360px; }
+  .loopp{ border:1.5px dashed #a855f7; border-radius:10px; padding:6px; margin:4px auto; max-width:360px; }
+  .cap { font-size:11px; color:#b45309; text-align:center; margin-bottom:4px; font-weight:600; }
+  .capp{ font-size:11px; color:#7c3aed; text-align:center; margin-bottom:4px; font-weight:600; }
+  @media print { body{padding:0;} .wrap{gap:14px;} .box,.layer{break-inside:avoid;}
+                 .forward,.loop,.loopp{break-inside:avoid;} }
+</style>
+</head>
+<body>
+<h1>字符级 GPT — Token 训练 &amp; 推理流程图</h1>
+<div class="sub">源码：ng-video-lecture/gpt.py（Karpathy nanoGPT 改编，仅 Decoder 的 Transformer）</div>
+<div class="hp">
+  <span>batch=64 (B)</span><span>block_size=256 (T)</span><span>n_embd=384 (C)</span>
+  <span>n_head=6</span><span>n_layer=6</span><span>dropout=0.2</span>
+  <span>lr=3e-4 (AdamW)</span><span>max_iters=5000</span><span>字符级词表 vocab≈5540</span>
+</div>
+<!-- PLACEHOLDER -->
+<div class="wrap">
+
+<!-- ===================== 训练流程 ===================== -->
+<div class="col train">
+  <h2>① 训练流程（Training）</h2>
+
+  <div class="box data"><b>读入文本</b><br>corpus_zh.txt → <span class="t">text</span>（字符串）</div>
+  <div class="arrow">↓</div>
+  <div class="box data"><b>建词表 + 编码</b><br>所有不同字符排序 → <span class="t">stoi/itos</span><br>
+     encode: 字符串→整数id<br><span class="note">字符级：1 字符 = 1 token</span></div>
+  <div class="arrow">↓</div>
+  <div class="box data"><b>整段编码 + 切分</b><br><span class="t">data=encode(text)</span> 一维张量<br>前 90% 训练 / 后 10% 验证</div>
+  <div class="arrow">↓</div>
+  <div class="box data"><b>get_batch 采样小批</b><br>随机取 B 个起点，滑窗取长 T<br>
+     x=<span class="t">(B,T)</span>　y=x右移一位 <span class="t">(B,T)</span><br>
+     <span class="note">每个位置的标签 = 下一个字符</span></div>
+  <div class="arrow">↓</div>
+
+  <div class="loop">
+    <div class="cap">↻ 训练主循环 max_iters=5000（每 500 步评估一次 train/val loss）</div>
+    <div class="box fwd"><b>前向 model(x,y)</b> → logits <span class="t">(B,T,vocab)</span><br>
+       <span class="note">详见中间「前向细节」</span></div>
+    <div class="arrow">↓</div>
+    <div class="box loss"><b>算 loss</b>：交叉熵<br>
+       logits <span class="t">(B·T,vocab)</span> vs targets <span class="t">(B·T)</span><br>
+       <span class="t">F.cross_entropy</span></div>
+    <div class="arrow">↓</div>
+    <div class="box loss"><b>反向 + 更新</b><br>
+       optimizer.zero_grad() →<br>loss.backward() → optimizer.step()<br>
+       <span class="note">AdamW, lr=3e-4</span></div>
+    <div class="arrow">↑ 回到前向，下一个 batch</div>
+  </div>
+</div>
+
+<!-- MID -->
+
+<!-- =============== 前向细节（训练/推理共用） =============== -->
+<div class="col">
+  <h2 style="background:#059669;">② 前向细节 forward（共用）</h2>
+  <div class="forward">
+    <div class="ttl">输入 idx <span class="t">(B,T)</span></div>
+    <div class="layer"><b>词嵌入 + 位置嵌入</b><br>
+       tok_emb(idx) <span class="t">(B,T,C)</span> + pos_emb <span class="t">(T,C)</span> = x</div>
+    <div class="arrow">↓</div>
+    <div class="layer" style="border-style:dashed;">
+       <b>× n_layer=6 个 Block</b>，每个 Block：
+       <div class="layer">x = x + <b>多头自注意力</b>( LayerNorm(x) )<br>
+         <span class="note">6 头 · 因果掩码(只看自己及左边) · softmax 加权 value</span></div>
+       <div class="layer">x = x + <b>前馈 FFN</b>( LayerNorm(x) )<br>
+         <span class="note">Linear→ReLU→Linear（升4倍再降回）</span></div>
+    </div>
+    <div class="arrow">↓</div>
+    <div class="layer"><b>末端 LayerNorm → lm_head 线性层</b><br>
+       → logits <span class="t">(B,T,vocab)</span> 每个位置对"下一个字符"的打分</div>
+  </div>
+  <div class="note" style="text-align:center;">训练时 forward 还会用 targets 算 loss；<br>推理时 targets=None，只要 logits。</div>
+</div>
+
+<!-- ===================== 推理/生成流程 ===================== -->
+<div class="col infer">
+  <h2>③ 推理 / 生成（Generate）</h2>
+  <div class="box gen"><b>起始上下文</b><br>context = 全 0 <span class="t">(1,1)</span><br>
+     <span class="note">0 号 id（换行符）作开头</span></div>
+  <div class="arrow">↓</div>
+  <div class="loopp">
+    <div class="capp">↻ 自回归循环 max_new_tokens 次（逐个 token 生成）</div>
+    <div class="box gen"><b>裁剪上下文</b><br>只取最后 block_size=256 个 token<br>
+       <span class="note">防止超出位置嵌入范围</span></div>
+    <div class="arrow">↓</div>
+    <div class="box fwd"><b>前向（无 targets）</b><br>→ logits <span class="t">(B,T,vocab)</span></div>
+    <div class="arrow">↓</div>
+    <div class="box gen"><b>取最后一步</b><br>logits[:,-1,:] <span class="t">(B,vocab)</span><br>
+       <span class="note">只用最后位置预测下一个字符</span></div>
+    <div class="arrow">↓</div>
+    <div class="box gen"><b>softmax → 采样</b><br>probs=softmax(logits)<br>
+       idx_next=<span class="t">multinomial</span>(probs)<br>
+       <span class="note">按概率采样(非取最大)，保留多样性</span></div>
+    <div class="arrow">↓</div>
+    <div class="box gen"><b>拼接</b> idx = cat(idx, idx_next) <span class="t">(B,T+1)</span><br>
+       <span class="note">把新字符接到末尾，作下一步输入</span></div>
+    <div class="arrow">↑ 重复，直到生成够长度</div>
+  </div>
+  <div class="arrow">↓</div>
+  <div class="box gen"><b>decode 回字符串</b><br>整数 id 序列 → 文本输出</div>
+</div>
+
+
+</div>
+
+</body>
+</html>

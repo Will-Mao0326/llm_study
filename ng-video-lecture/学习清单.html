@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>读懂 gpt.py 需要补充的知识清单</title>
+<style>
+  :root{
+    --bg:#0f1220; --card:#1a1f35; --card2:#20263f; --line:#2c3454;
+    --txt:#e6e9f2; --sub:#a4acc6; --accent:#6ea8fe; --accent2:#7ee787;
+    --tag:#2b3355; --warn:#ffab70;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(160deg,#0d1020,#141a30);color:var(--txt);
+    font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 80px}
+  header h1{font-size:28px;margin:0 0 8px}
+  header p{color:var(--sub);margin:4px 0}
+  .progress-box{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:14px 18px;margin:22px 0}
+  .bar{height:10px;background:#0c0f1c;border-radius:99px;overflow:hidden;margin-top:8px}
+  .bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:.3s}
+  .tier{margin:30px 0 10px;display:flex;align-items:center;gap:10px}
+  .tier .num{width:30px;height:30px;border-radius:8px;background:var(--accent);color:#0b0e1a;
+    display:grid;place-items:center;font-weight:700}
+  .tier h2{font-size:20px;margin:0}
+  .tier .lvl{font-size:12px;color:var(--sub);border:1px solid var(--line);padding:2px 8px;border-radius:99px}
+  .grid{display:grid;gap:12px}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+    display:flex;gap:12px;align-items:flex-start;cursor:pointer;transition:.15s}
+  .item:hover{border-color:var(--accent);background:var(--card2)}
+  .item.done{opacity:.55}
+  .item.done .name{text-decoration:line-through}
+  .chk{width:20px;height:20px;border-radius:6px;border:2px solid var(--accent);flex:0 0 auto;margin-top:3px;
+    display:grid;place-items:center;font-size:13px;color:var(--accent2)}
+  .item.done .chk{background:var(--accent2);border-color:var(--accent2);color:#0b0e1a}
+  .body .name{font-weight:600;font-size:15px}
+  .body .desc{color:var(--sub);font-size:13.5px;margin-top:3px}
+  .loc{display:inline-block;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;
+    color:var(--accent);background:var(--tag);padding:1px 7px;border-radius:6px;margin-top:6px}
+  .path{background:var(--card2);border:1px dashed var(--line);border-radius:12px;padding:16px 18px;margin:20px 0}
+  .path b{color:var(--accent2)}
+  footer{margin-top:40px;color:var(--sub);font-size:13px;border-top:1px solid var(--line);padding-top:18px}
+  a{color:var(--accent)}
+  .res li{margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>读懂 <code>gpt.py</code> 需要补充的知识清单</h1>
+  <p>这是一个字符级 GPT 语言模型（改编自 Karpathy 的 nanoGPT）：读文本 → 建字符词表 → 随机采样批次 → 搭建 Decoder-only Transformer（自注意力 + 前馈 + 残差 + LayerNorm）→ AdamW 训练 → 自回归生成文本。</p>
+  <p>下面按 <b>依赖顺序</b>（从底层到上层）列出读懂它需要的知识点，每项标注了在代码中出现的位置。点击卡片可勾选，进度自动保存。</p>
+</header>
+
+<div class="progress-box">
+  <div>学习进度：<span id="pct">0%</span>（<span id="cnt">0</span> / <span id="total">0</span>）</div>
+  <div class="bar"><i id="barfill"></i></div>
+</div>
+
+<div class="path">
+  <b>推荐学习路径：</b> ① 数学基础 → ② Python 语法 → ③ PyTorch 框架 → ④ 深度学习通用概念 → ⑤ 语言模型与词表 → ⑥ Transformer 与注意力（核心）。<br>
+  如果时间紧，可先跳过 ①，边看代码边补；但第 ⑥ 层是这份代码的灵魂，务必吃透。
+</div>
+
+<!--TIERS-->
+
+<div class="tier"><div class="num">1</div><h2>数学基础</h2><span class="lvl">入门</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">矩阵乘法 / 向量点积</div><div class="desc">理解 <code>@</code> 运算与形状变化 (B,T,C)。注意力分数、线性层本质都是矩阵乘。</div><span class="loc">L104 q @ k.T · L111 wei @ v</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Softmax 与概率分布</div><div class="desc">把一组分数归一化成和为 1 的概率；注意力权重和采样都靠它。</div><span class="loc">L107 · L218 F.softmax</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">对数 / 交叉熵</div><div class="desc">衡量预测分布与真实标签的差距，是语言模型的损失函数。</div><span class="loc">L204 F.cross_entropy</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">导数 / 梯度 / 链式法则</div><div class="desc">反向传播的数学基础，理解"参数怎么被更新"必备。</div><span class="loc">L247 loss.backward()</span></div></div>
+</div>
+
+<div class="tier"><div class="num">2</div><h2>Python 语法</h2><span class="lvl">入门</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">类与继承</div><div class="desc">所有模型都继承 <code>nn.Module</code> 并重写 <code>__init__</code> / <code>forward</code>。</div><span class="loc">L83 class Head(nn.Module)</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">列表/字典推导式 & lambda</div><div class="desc">建词表映射、编码解码函数都用到。</div><span class="loc">L46-49 stoi/encode</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">装饰器 & with 上下文</div><div class="desc"><code>@torch.no_grad()</code> 关闭梯度；<code>with open()</code> 读文件。</div><span class="loc">L68 · L39</span></div></div>
+</div>
+
+<div class="tier"><div class="num">3</div><h2>PyTorch 框架</h2><span class="lvl">重点</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Tensor 与形状(shape/dim)</div><div class="desc">B(批)、T(时间/序列)、C(通道/维度) 三个维度贯穿全文，读懂形状注释是关键。</div><span class="loc">L100 B,T,C = x.shape</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">nn.Module 与 forward</div><div class="desc">模型的组织方式：子模块在 __init__ 声明，forward 定义数据流。</div><span class="loc">L161 GPTLanguageModel</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">常用层：Linear / Embedding / LayerNorm / Dropout / Sequential / ModuleList</div><div class="desc">搭网络的积木，需知道每个层的作用与输入输出形状。</div><span class="loc">L89 · L166 · L152 · L170</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">张量操作：view / transpose / cat / stack / arange / tril / masked_fill</div><div class="desc">变形、拼接、构造因果掩码等，注意力实现里高频出现。</div><span class="loc">L93 tril · L106 masked_fill · L124 cat</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Autograd 训练三件套 + 优化器</div><div class="desc"><code>zero_grad → backward → step</code> 的标准循环，以及 AdamW 优化器、learning_rate。</div><span class="loc">L232 AdamW · L246-248</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">device / cuda & torch.multinomial</div><div class="desc">数据搬到 GPU；按概率随机采样下一个字符。</div><span class="loc">L26 device · L220 multinomial</span></div></div>
+</div>
+
+<div class="tier"><div class="num">4</div><h2>深度学习通用概念</h2><span class="lvl">重点</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">前向传播 / 反向传播 / 梯度下降</div><div class="desc">神经网络"预测→算误差→回传梯度→更新"的核心闭环。</div><span class="loc">L245-248 训练循环</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">训练/验证集 & 过拟合</div><div class="desc">为何分 train/val、为何周期性评估两者 loss。</div><span class="loc">L53 划分 · L69 estimate_loss</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Dropout / 正则化 & 参数初始化</div><div class="desc">缓解过拟合的手段；权重初始化对训练稳定性的影响。</div><span class="loc">L31 dropout · L177 _init_weights</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">激活函数(ReLU) / 归一化(LayerNorm) / 残差连接</div><div class="desc">深层网络能稳定训练的三大关键技巧。</div><span class="loc">L135 ReLU · L157 残差+ln</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">批量训练 & 超参数</div><div class="desc">batch_size / block_size / n_embd / n_head / n_layer 各代表什么、如何影响模型规模。</div><span class="loc">L21-31 超参数</span></div></div>
+</div>
+
+<div class="tier"><div class="num">5</div><h2>语言模型与词表</h2><span class="lvl">进阶</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Tokenization 与词表(vocab)</div><div class="desc">本例是最简单的"字符级"分词；理解 stoi/itos 双向映射。</div><span class="loc">L43-49 建词表</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">词嵌入(Embedding) & 位置嵌入</div><div class="desc">把离散 id 变成稠密向量；Transformer 无顺序感知，需额外加位置信息。</div><span class="loc">L166-168 · L189-191</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">自回归语言模型 & 上下文窗口</div><div class="desc">"用前文预测下一个字符"的建模范式；生成时逐 token 拼接。</div><span class="loc">L64 目标错位 · L208 generate</span></div></div>
+</div>
+
+<div class="tier"><div class="num">6</div><h2>Transformer 与注意力（核心）</h2><span class="lvl">核心</span></div>
+<div class="grid">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">自注意力 Self-Attention (Q/K/V)</div><div class="desc">整个模型的灵魂：每个 token 用 query 去匹配所有 key，加权聚合 value。</div><span class="loc">L83-112 class Head</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">缩放点积 & 因果掩码</div><div class="desc">除以 √head_size 稳定数值；下三角掩码保证只能看过去、不能偷看未来。</div><span class="loc">L104 缩放 · L106 掩码</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">多头注意力 Multi-Head</div><div class="desc">多个头并行从不同子空间捕捉信息，再拼接投影。</div><span class="loc">L114-126 MultiHeadAttention</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">前馈网络 FFN（升维→激活→降维）</div><div class="desc">注意力负责"通信"，FFN 负责逐位置"计算/思考"。</div><span class="loc">L128-141 FeedFoward</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Transformer Block 与 pre-norm 结构</div><div class="desc">"先通信(注意力)再计算(前馈)"，配残差 + 前置 LayerNorm 堆叠 n_layer 层。</div><span class="loc">L143-159 Block</span></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Decoder-only 架构 & 输出头(lm_head)</div><div class="desc">GPT 只用解码器；最后线性层把向量映射回词表大小得到每个字符的分数(logits)。</div><span class="loc">L172 lm_head · L194</span></div></div>
+</div>
+
+<div class="tier"><div class="num">★</div><h2>推荐学习资源</h2><span class="lvl">拓展</span></div>
+<div class="grid res">
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">Karpathy《Let's build GPT》视频</div><div class="desc">本代码的直接来源，逐行手写 GPT，强烈建议第一站就看它。</div></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">论文《Attention Is All You Need》(2017)</div><div class="desc">Transformer 原始论文，理解注意力机制的权威出处。</div></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">3Blue1Brown 神经网络/Transformer 系列</div><div class="desc">可视化直觉，帮你建立对矩阵、梯度、注意力的形象理解。</div></div></div>
+  <div class="item"><div class="chk">✓</div><div class="body"><div class="name">PyTorch 官方 60 分钟入门教程</div><div class="desc">快速补齐 Tensor、autograd、nn.Module 的实操。</div></div></div>
+</div>
+
+<footer>
+  <p>生成于 2026-09-23 · 对应文件 <code>ng-video-lecture/gpt.py</code>（共 256 行）。</p>
+  <p>建议顺序：先看 Karpathy 视频过一遍全局 → 对照本清单逐层补齐 → 回到代码逐行 debug 打印张量形状，是最快的吃透方式。</p>
+</footer>
+
+<script>
+  const KEY='gptpy_knowledge_done';
+  const items=[...document.querySelectorAll('.item')];
+  const saved=JSON.parse(localStorage.getItem(KEY)||'[]');
+  const total=items.length;
+  document.getElementById('total').textContent=total;
+  function refresh(){
+    const done=items.filter(i=>i.classList.contains('done')).length;
+    const pct=Math.round(done/total*100);
+    document.getElementById('cnt').textContent=done;
+    document.getElementById('pct').textContent=pct+'%';
+    document.getElementById('barfill').style.width=pct+'%';
+  }
+  items.forEach((it,idx)=>{
+    if(saved.includes(idx)) it.classList.add('done');
+    it.addEventListener('click',()=>{
+      it.classList.toggle('done');
+      const done=items.map((x,i)=>x.classList.contains('done')?i:-1).filter(i=>i>=0);
+      localStorage.setItem(KEY,JSON.stringify(done));
+      refresh();
+    });
+  });
+  refresh();
+</script>
+
+
+</div>
+</body>
+</html>

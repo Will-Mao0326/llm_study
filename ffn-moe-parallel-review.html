@@ -1123,9 +1123,9 @@ GBS 太小: 梯度噪声大、通信占比高</code></pre>
 <div class="sec-guide"><b>本节导语（为什么要看这一节 / 解决什么痛点）：</b>文档和图示帮你建立直觉，但遇到具体算子细节、公式分母差异或奇怪报错时，最终标准答案一定在源码里。这一节把教学代码和 Megatron-Core 里的核心文件与精确行号都标好了，方便你按图索骥直接跳转阅读。<span class="meta">核对说明：2026-11-24 工作区快照的静态阅读，未运行训练。行号会随代码修改变化。</span></div>
 <div id="src-teaching"><h3>教学代码</h3>
 <p class="path">ng-video-lecture/gpt.py</p>
-<p><code>gpt.py</code>：21–31 超参；39 读 corpus_zh.txt；43–44 词表；58–66 get_batch；83–112 Head；114–126 MHA；128–141 FFN；143–159 Block；161–206 模型与 loss；208–223 generate；226–248 训练。</p>
+<p><a href="ng-video-lecture/gpt.py">gpt.py</a>：21–31 超参；39 读 corpus_zh.txt；43–44 词表；58–66 get_batch；83–112 Head；114–126 MHA；128–141 FFN；143–159 Block；161–206 模型与 loss；208–223 generate；226–248 训练。</p>
 <p class="path">ng-video-lecture/moe_gpt.py</p>
-<p><code>moe_gpt.py</code>：43–45 MoE 超参；50 读 input.txt；123–136 Expert；138–168 MoEFeedForward（145 gate，152–154 路由，156–161 合并，165–167 aux）；170–185 Block；194 ModuleList；213–228 aux 累加进 loss。</p></div>
+<p><a href="ng-video-lecture/moe_gpt.py">moe_gpt.py</a>：43–45 MoE 超参；50 读 input.txt；123–136 Expert；138–168 MoEFeedForward（145 gate，152–154 路由，156–161 合并，165–167 aux）；170–185 Block；194 ModuleList；213–228 aux 累加进 loss。</p></div>
 <div id="src-base"><h3>基线配置</h3>
 <p class="path">configs/moe_baseline/base.yaml</p>
 <p>行号见<a href="#config">配置对照表</a>。</p></div>

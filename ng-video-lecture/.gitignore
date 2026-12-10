@@ -1,0 +1,7 @@
+# 大文件/可重新生成的产物不入库
+corpus_zh.txt
+sft_100.jsonl
+*.log
+*.pt
+*.bin
+__pycache__/

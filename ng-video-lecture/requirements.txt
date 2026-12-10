@@ -1,0 +1,3 @@
+# Runtime dependency for gpt.py / bigram.py
+# Installed environment: torch 2.9.0+cu130 on NVIDIA H800 (CUDA 13.0)
+torch>=2.0
