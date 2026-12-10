@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | CCNet：从网络爬取数据中提取高质量多语言单语语料</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | CCNet：从网络爬取数据中提取高质量多语言单语语料">
+<meta property="og:description" content="作者设计了一条自动化流水线 CCNet，通过去重、语言识别和语言模型过滤三步，从杂乱的网络爬取数据中提炼出覆盖 174 种语言的高质量单语语料，尤其显著改善了低资源语言的数据供给。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者设计了一条自动化流水线 CCNet，通过去重、语言识别和语言模型过滤三步，从杂乱的网络爬取数据中提炼出覆盖 174 种语言的高质量单语语料，尤其显著改善了低资源语言的数据供给。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">CCNet：从网络爬取数据中提取高质量多语言单语语料</div>
+  <div class="hero-meta">Guillaume Wenzek, Marie-Anne Lachaux, Alexis Conneau, Vishrav Chaudhary, Francisco Guzmán, Armand Joulin, Edouard Grave (Facebook AI) | arXiv:1911.00359v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP数据集/工具类）</span>
+    <span class="tag">Common Crawl</span> <span class="tag">多语言语料</span> <span class="tag">数据流水线</span> <span class="tag">预训练</span> <span class="tag">低资源语言</span> <span class="tag">困惑度过滤</span>
+  </div>
+  <div class="hero-sentence">作者设计了一条自动化流水线 CCNet，通过去重、语言识别和语言模型过滤三步，从杂乱的网络爬取数据中提炼出覆盖 174 种语言的高质量单语语料，尤其显著改善了低资源语言的数据供给。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/1911.00359" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.9</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><p>近几年，NLP 领域最大的变化之一就是<strong>预训练</strong>的兴起。从 word2vec、GloVe 这些早期的词向量，到后来的 Transformer 和 BERT，模型都是先在海量文本上&quot;读书&quot;，然后再去做具体任务。作者一开始就点明了一个规律：<strong>只要数据质量不下降，语料越大，预训练模型往往越好。</strong></p>
+<p>但这里有个关键的&quot;但是&quot;。光有数量还不够，质量也得跟上。所以业界的常见做法是把维基百科这类干净的高质量文本拼在一起用。这套路对英语很好使，可问题来了——<strong>很多小语种的维基百科小得可怜</strong>，根本凑不出足够的量。换句话说，富的语言越来越富，穷的语言依然没米下锅。</p>
+<p>那么网络上有没有取之不尽的文本呢？有，就是 Common Crawl。这是一个持续 8 年爬取整个互联网的开放项目，数据量高达 PB 级别，而且天然覆盖各种语言。可它有个致命缺点：<strong>又脏又乱</strong>。里面混杂着导航菜单、Cookie 提示、垃圾关键词堆砌等各种噪声，不同语言的网页还搅在一起。</p>
+<p>直觉上，Common Crawl 就像一座巨大的原始矿山：矿藏丰富，但要淘出真金还得有一套好工具。作者要解决的核心痛点正是：<strong>如何用一套通用、自动、可复现的流程，从这座乱糟糟的矿山里为各种语言（尤其是低资源语言）提炼出干净的单语语料。</strong></p>
+<p>值得一提的是，这项工作延续了 word2vec、GloVe、fastText 一脉相承的&quot;大规模文本预处理&quot;传统，但把目标从词向量推进到了段落级、句子级的表示学习（如 BERT、XLM）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练模型的效果随语料规模增长而提升，但前提是质量不能下降</span> | <span class="highlight-tag">拼接维基百科的做法对英语有效，却无法复制到维基规模很小的低资源语言</span> | <span class="highlight-tag">Common Crawl 数据量巨大且天然多语言，但充满噪声，需要专门的清洗流程</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Common Crawl 是持续 8 年爬取的网络快照，总量达 PB 级别</span> | <span class="data-tag">支持覆盖 174 种语言的处理目标</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点
+            </h3>
+            <div class="section-content"><p>作者的流水线并非凭空而来，它建立在 Grave 等人（2018）的 fastText 流水线之上。那套老流水线做两件事：<strong>去重</strong>和<strong>语言识别</strong>。CCNet 相比它有两个关键改进，理解这两点就抓住了论文的精髓。</p>
+<p><strong>第一个改进：保留文档结构。</strong> 老方法往往把文本打散成一句一句处理，这对训练词向量够用。但 BERT 这类模型需要看到完整段落、上下文之间的关系。所以 CCNet 特意<strong>保留了文档级别的结构</strong>，让下游可以训练段落级、句子级的表示模型。</p>
+<p><strong>第二个改进：加入语言模型过滤这一步（本文最核心的创新）。</strong> 去重和语言识别之后，文本里还有大量&quot;虽然是这门语言、但写得很烂&quot;的内容。作者的巧思是：<strong>训练一个语言模型来当&quot;质量评委&quot;。</strong> 具体做法是在维基百科这类高质量文本上训练一个语言模型，然后用它给每篇网页文档打一个&quot;困惑度&quot;分数。</p>
+<p>那什么是困惑度？直觉上，困惑度衡量的是&quot;模型看到这段文字有多惊讶&quot;。如果一段文字很像维基百科那种规范表达，模型见怪不怪，困惑度就低；如果文字乱七八糟、满是行话或垃圾词，模型一脸懵，困惑度就高。<strong>所以困惑度越低，说明文档越接近高质量语料。</strong> 我们在下一节会给出它的精确数学定义。</p>
+<p>此外，这套流程还有几个实用亮点：<strong>通用性强</strong>（不像有些方法专门为英语设计了手工规则），<strong>可复现</strong>（作者额外提供了一个从 URL 列表重建数据集的工具，省得别人重跑整条昂贵的流水线），以及<strong>完全开源</strong>。</p>
+<p>关于运行成本，论文摘要提到处理一个快照约需 8.5 小时，正文基准测试中给出的完整端到端时间约为 9 小时（两者都是在 5000 个 CPU 核心上、包含下载与全部处理步骤的量级估计，可视作&quot;约 9 小时&quot;）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">CCNet 在 Grave 等（2018）fastText 流水线基础上做了两处关键改进</span> | <span class="highlight-tag">改进一：保留文档结构，以支持 BERT 这类段落级表示模型的训练</span> | <span class="highlight-tag">改进二：新增语言模型困惑度过滤步骤，自动筛选接近高质量语料的文档</span> | <span class="highlight-tag">整套流程通用（不限英语）、可复现、完全开源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">处理单个快照约需 9 小时（5000 CPU 核心，含下载与全部处理）</span> | <span class="data-tag">以 2019 年 2 月快照为例，产出 15 亿文档、覆盖 174 种语言</span> | <span class="data-tag">仅英语就有 7 亿篇过滤后文档，对应 5320 亿 tokens，约为 BERT 原始训练数据的 120 倍</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                流水线方法详解
+            </h3>
+            <div class="section-content"><p>整条流水线可以分成四大步骤，我们逐一拆解。整体流程如下图所示。</p>
+<p><strong>第一步：预处理（切分成块）。</strong> 每个 Common Crawl 快照解压后有 20–30TB 纯文本，约 30 亿网页（2019 年 2 月快照是 24TB）。作者把这些文本重新打包成一个个 5GB 的&quot;分片&quot;（shard），2019 年 2 月快照共分成约 1600 个分片。每个分片存成 JSON，一条记录对应一个网页。<strong>这样分块的好处是每个分片可以独立并行处理。</strong></p>
+<p><strong>第二步：去重。</strong> 这是至关重要的一步，因为<strong>重复段落竟占了全部文本的 70%！</strong> 作者先对每个段落做归一化——全部小写、数字替换成占位符 0、去掉标点和重音符号。然后计算每个段落的哈希值（取归一化段落 SHA-1 的前 64 位作为 key），存成二进制文件，最后跨分片比对哈希、删掉重复段落。</p>
+<p>去重不只是省空间，它还顺手清理掉了大量样板文字——导航菜单、Cookie 警告、联系方式等等。<strong>关键是，这些样板往往是英语内容，混在其他语言的网页里。去掉它们，能让下一步的语言识别更准确。</strong></p>
+<p><strong>第三步：语言识别（LID）。</strong> 作者沿用 fastText 的语言分类器，它在维基百科、Tatoeba 和 SETimes 上训练，用字符 n-gram 做特征，支持 176 种语言，单个 CPU 核每秒能处理 1000 篇文档。对每个网页取最可能的语言及其分数：<strong>如果分数高于 0.5 就归入该语言，否则语言不明确、直接丢弃。</strong></p>
+<p><strong>第四步：语言模型过滤。</strong> 这是 CCNet 的招牌步骤。对每种语言，作者训练一个 SentencePiece 分词器和一个语言模型（用 KenLM 库实现的 5-gram Kneser-Ney 模型，选它是因为处理海量数据快）。然后对每个文档分词、算困惑度。</p>
+<p>困惑度的标准定义是：</p>
+<p>$$\text{PPL} = \exp\left(-\frac{1}{N}\sum_{i=1}^{N}\log p(w_i)\right)$$</p>
+<p>其中 $p(w_i)$ 是语言模型赋予第 $i$ 个词的概率，$N$ 是总词数。<strong>直观理解：它等于模型每一步平均&quot;要在多少个候选里犹豫&quot;。</strong> 困惑度越低，说明文本越顺、越接近训练语言模型时用的高质量语料。</p>
+<p>最后，作者按困惑度把每种语言的语料<strong>均等切成三份</strong>：head（最像维基）、middle、tail（最不像）。注意这里作者并没有直接删掉高困惑度的内容，而是保留分层，因为&quot;有些内容对特定应用可能有用&quot;。作者为 48 种语言训练了基于维基百科的模型并公开，还提供了训练自定义模型的代码。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">流水线四步：预处理分片 → 去重 → 语言识别 → 语言模型困惑度过滤</span> | <span class="highlight-tag">去重占据全部文本约 70%，且能顺带清除跨语言的英语样板噪声，改善语言识别</span> | <span class="highlight-tag">语言识别用 fastText 分类器，分数阈值 0.5，低于则丢弃</span> | <span class="highlight-tag">困惑度作为质量代理，把每种语言切成 head/middle/tail 三等份而非直接删除</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">单快照解压后 20–30TB，约 30 亿网页（2019年2月为24TB，约1600个5GB分片）</span> | <span class="data-tag">重复段落占全部文本约 70%</span> | <span class="data-tag">语言识别支持 176 种语言，单核每秒处理约 1000 篇文档</span> | <span class="data-tag">语言模型为 5-gram Kneser-Ney（KenLM 实现），已为 48 种语言公开维基训练模型</span></div>
+            <div class="sec-formulas"><div class="formula-item">困惑度定义：PPL = exp(-1/N Σ log p(w_i))，其中 p(w_i) 为语言模型对第 i 个词的预测概率，N 为总词数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                消融实验与工程优化
+            </h3>
+            <div class="section-content"><p>光提出方法还不够，作者用一整节做消融实验，回答几个关键的工程选择&quot;到底有没有必要&quot;。</p>
+<p><strong>争议一：先去重还是先做语言识别？</strong> 老方法（Grave 等 2018）是先语言识别再去重，作者反过来——<strong>先去重再识别</strong>。理由前面说过：跨语言网页里塞满了英语样板，先去重能把这些噪声清掉，让语言识别更准。</p>
+<p>那实际效果如何？下图给出了答案。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig3.png" alt="Figure 3 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>图中纵轴是两种顺序下文档数量的比值，横轴是各语言的文档数量。可以清楚看到：<strong>低资源语言从&quot;先去重&quot;中获益最大。</strong> 因为在去重之前，很多低资源语言的文档要么被误判成英语，要么因为无法识别语言而被丢弃。先去重相当于先把干扰项拿走，让真正的语言信号浮现出来。</p>
+<p><strong>争议二：去重要做到多大范围？</strong> 去重可以只在单个分片内比对，也可以跨 N 个分片，甚至跨整个快照（1600 个分片）。N 越大，删掉的重复越多，但吃的内存也越多。这里有一个典型的权衡。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig4.png" alt="Figure 4 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>上图显示了跨不同数量分片去重后剩余的数据比例：<strong>跨 1 个分片去重后剩 42% 字符，跨 100 个分片则只剩 28%。</strong> 收益随范围扩大而递减。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig5.png" alt="Figure 5 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>而这张图揭示了代价——内存消耗随加载的哈希比例快速上升。跨 50 个分片意味着 15 亿个唯一哈希、磁盘上 13.5GB，用高效哈希集可塞进 40GB 内存。<strong>权衡之后，作者选择在约 3% 语料（对应 50 个分片）的块上做去重，这是收益与内存的甜蜜点。</strong></p>
+<p><strong>性能基准测试。</strong> 整条流程必须分两步跑，因为去重要比对数十亿段落。第一步计算哈希：单核约 600 文档/秒（同时下载文件），一个 160 万文档的分片约 45 分钟；用 1600 个 CPU 并行，45 分钟算完全部哈希。第二步一次性完成去重、语言识别、分词、语言建模和按语言拆分：每个分片分配 17 个进程（1 主 16 工），worker 约 40 文档/秒，约 40 分钟处理完一个分片。其中去重占 40% 时间、SentencePiece 分词占 33%、语言识别 12.5%、语言模型 13%。<strong>整体端到端约 9 小时（5000 CPU 核心）。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">先去重再语言识别（与老方法相反），低资源语言获益最明显</span> | <span class="highlight-tag">去重范围越大删得越多但越吃内存，作者选定约 3% 语料（50 分片）作为权衡点</span> | <span class="highlight-tag">整条流水线因去重环节必须分两步执行，无法完全一遍跑完</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">跨 1 分片去重后剩 42% 字符，跨 100 分片剩 28%</span> | <span class="data-tag">跨 50 分片=15亿唯一哈希=磁盘13.5GB，可压入40GB内存</span> | <span class="data-tag">哈希计算约 600 文档/秒/核，160万文档分片约45分钟</span> | <span class="data-tag">第二步 worker 约 40 文档/秒，分片约40分钟；去重占40%时间、SentencePiece 33%、LID 12.5%、LM 13%</span> | <span class="data-tag">端到端约 9 小时（5000 CPU 核心）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                数据集统计与规模
+            </h3>
+            <div class="section-content"><p>方法讲完，来看产出到底有多大。作者对 2019 年 2 月快照跑完流水线，得到了 <strong>3.2TB 压缩文档，覆盖 174 种语言</strong>（其中 130 种语言拥有超过 1000 篇文档）。</p>
+<p><strong>各语言 token 数分布如下图所示（对数坐标）：</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>从 token 角度看，前三大语言是：英语 5320 亿、俄语 1010 亿、中文 920 亿。有 11 种语言超过 100 亿 tokens，27 种语言超过 10 亿 tokens。</p>
+<p><strong>从文档数量看，分布如下：</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig6.png" alt="Figure 6 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>文档数前三是英语 7.06 亿、俄语 1.67 亿、德语 1.05 亿。有 12 种语言文档超过 1000 万，29 种超过 100 万。</p>
+<p><strong>最亮眼的是低资源语言的表现。</strong> 拿几个例子直接和维基百科对比：</p>
+<table class="md-table"><thead><tr>
+<th>语言</th>
+<th>CCNet 数据量</th>
+<th>维基百科数据量</th>
+<th>倍数</th>
+</tr></thead><tbody>
+<tr>
+<td>南非荷兰语 (af)</td>
+<td>160MB</td>
+<td>103MB</td>
+<td>约 1.6 倍</td>
+</tr>
+<tr>
+<td>古吉拉特语 (gu)</td>
+<td>190MB</td>
+<td>88MB</td>
+<td>约 2.2 倍</td>
+</tr>
+<tr>
+<td>高棉语 (km)</td>
+<td>154MB</td>
+<td>71MB</td>
+<td>约 2.2 倍</td>
+</tr>
+<tr>
+<td>缅甸语 (my)</td>
+<td>440MB</td>
+<td>153MB</td>
+<td>约 2.9 倍</td>
+</tr>
+</tbody></table>
+<p>换句话说，<strong>CCNet 为这些小语种提供了约 1.6 到 2.9 倍于维基百科的数据量</strong>，而且这还只是单个快照——Common Crawl 有 60 个快照可用，潜力更大。作者也坦言，如果提升语言识别模型对低资源语言的召回率，这些数字还能更高。</p>
+<p>需要说明的是，本节的语言级统计是在完整流水线（含去重、语言识别、困惑度分层）之后得到的整体规模，而上一节提到的 head/middle/tail 三等分则是在每种语言内部按困惑度进一步的质量切分——两者是&quot;总量&quot;与&quot;内部分层&quot;的关系。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">单个 2019 年 2 月快照产出 3.2TB 压缩文档，覆盖 174 种语言</span> | <span class="highlight-tag">低资源语言数据量普遍达到维基百科的约 1.6–2.9 倍，验证了 Common Crawl 作为小语种数据源的价值</span> | <span class="highlight-tag">60 个可用快照意味着规模还能进一步扩大</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">前三大语言 tokens：英语 5320 亿、俄语 1010 亿、中文 920 亿</span> | <span class="data-tag">11 种语言 >100亿 tokens，27 种 >10亿 tokens</span> | <span class="data-tag">文档数前三：英语7.06亿、俄语1.67亿、德语1.05亿；12种>1000万文档，29种>100万</span> | <span class="data-tag">低资源对比：af 160MB(维基103MB)、gu 190MB(88MB)、km 154MB(71MB)、my 440MB(153MB)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                下游任务验证效果
+            </h3>
+            <div class="section-content"><p>数据再大，质量好不好还得靠下游任务说话。作者用两类模型来检验：fastText 词向量和 BERT。</p>
+<p><strong>实验一：困惑度分层真的对应质量吗？</strong> 作者在英语和波兰语语料的 head、middle、tail 三个子集上分别训练 300 维 fastText 词向量，然后在标准的语义与句法类比任务上评测。结果非常干净利落：</p>
+<table class="md-table"><thead><tr>
+<th>子集</th>
+<th>英语总分</th>
+<th>波兰语总分</th>
+</tr></thead><tbody>
+<tr>
+<td>head</td>
+<td>77.9</td>
+<td>65.3</td>
+</tr>
+<tr>
+<td>middle</td>
+<td>74.2</td>
+<td>62.8</td>
+</tr>
+<tr>
+<td>tail</td>
+<td>62.0</td>
+<td>59.9</td>
+</tr>
+</tbody></table>
+<p><strong>性能从 tail 到 head 稳步上升</strong>——这直接证明了&quot;困惑度低的文档质量确实更高&quot;这一核心假设。作者定性观察也印证了这点：新闻和写得规范的内容落在 head；堆砌关键词的文档虽然通过了去重和语言识别，却因高困惑度落在 tail；一些用词和维基差别很大的博客评论、专业论坛也落在 tail。</p>
+<p><strong>为什么每种语言要用不同阈值？</strong> 下图揭示了原因：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./baefde99_fig7.png" alt="Figure 7 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>这张图对比了英语和古吉拉特语的困惑度分布，竖线是切分 head/middle/tail 的阈值。可以看到<strong>不同语言的困惑度分布形状差异很大</strong>——有的尖峰、有的分散。作者推测这<strong>主要是因为训练语言模型所用维基百科的规模差异</strong>（英语语言模型用了 5.34 亿字符文本，古吉拉特语只有 1200 万），而不是某语言天生缺少高质量内容。分布越尖，三等分阈值就挤得越近，切分就越依赖精细定位——所以用统一阈值会不公平，必须逐语言设定。</p>
+<p><strong>实验二：BERT 能否受益，尤其是低资源语言？</strong> 作者在英语、俄语、中文、乌尔都语上训练 BERT-BASE，分别用维基百科和 CCNet 语料，在 XNLI 跨语言推理任务上评测。</p>
+<table class="md-table"><thead><tr>
+<th>语言</th>
+<th>维基百科</th>
+<th>CCNet</th>
+</tr></thead><tbody>
+<tr>
+<td>英语 (en)</td>
+<td>82.8</td>
+<td>85.0</td>
+</tr>
+<tr>
+<td>俄语 (ru)</td>
+<td>73.3</td>
+<td>76.4</td>
+</tr>
+<tr>
+<td>中文 (zh)</td>
+<td>77.0</td>
+<td>77.9</td>
+</tr>
+<tr>
+<td>乌尔都语 (ur)</td>
+<td>57.3</td>
+<td>64.3</td>
+</tr>
+<tr>
+<td><strong>平均</strong></td>
+<td>72.6</td>
+<td>75.9</td>
+</tr>
+</tbody></table>
+<p><strong>用 CCNet 语料的 BERT 平均比用维基百科高 3.3%。</strong> 最震撼的是乌尔都语这种低资源语言：由于维基百科太小，在它上面训出的 BERT <strong>接近随机初始化的水平</strong>（原文明确指出&quot;性能与随机初始化模型相近&quot;）；换成 CCNet 语料，准确率直接跳升 7 个点。<strong>这有力证明了 CCNet 让低资源语言的预训练从&quot;几乎没用&quot;变成了&quot;真正可用&quot;。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">fastText 词向量性能从 tail 到 head 稳步上升，验证困惑度是有效的质量代理</span> | <span class="highlight-tag">困惑度分布形状因语言而异，主因是训练维基规模不同，故需逐语言设阈值</span> | <span class="highlight-tag">CCNet 训练的 BERT 在 XNLI 上平均比维基版高 3.3%</span> | <span class="highlight-tag">乌尔都语在维基上训 BERT 近乎随机，换 CCNet 后提升 7 个点，实现低资源语言的有效预训练</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">fastText 英语 head/mid/tail 总分：77.9/74.2/62.0；波兰语：65.3/62.8/59.9</span> | <span class="data-tag">BERT XNLI 平均：维基 72.6 vs CCNet 75.9（+3.3%）</span> | <span class="data-tag">乌尔都语 XNLI：维基 57.3 vs CCNet 64.3（+7 点）</span> | <span class="data-tag">英语语言模型训练用 5.34 亿字符，古吉拉特语仅 1200 万</span> | <span class="data-tag">BERT 训练：16 块 V100-32G，训练两天早停，各语言相同步数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论与意义
+            </h3>
+            <div class="section-content"><p>总结一下这篇工作。作者交付了一条能为 <strong>100 多种语言</strong>自动生成高质量单语语料的流水线。它沿用 Grave 等（2018）的框架，但做了两处关键升级：<strong>保留文档结构</strong>（支持段落级表示学习），以及<strong>基于与维基百科距离的困惑度过滤</strong>（提升数据质量）。这两点让产出的语料既大又干净，能支撑 XLM 这类多语言文本表示模型的训练。</p>
+<p>从更大的视角看，这篇论文的意义在于<strong>它让&quot;大规模高质量多语言预训练&quot;从少数富资源语言的专利，变成了几乎所有语言都能享受的基础设施</strong>。尤其对低资源语言，它填补了维基百科规模不足的空白。</p>
+<p>后来的历史也印证了这一点：CCNet 及其思路成为众多大型多语言模型（如 XLM-R 等）数据管线的重要基石，困惑度过滤这类质量筛选手段也被后续 LLM 的数据处理工作广泛借鉴。可以说，这是一篇&quot;工具类&quot;论文，但它的影响远超一条流水线本身。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">交付覆盖 100+ 语言的高质量单语语料自动化流水线，代码与模型开源</span> | <span class="highlight-tag">两大改进（保留文档结构 + 困惑度过滤）使语料兼具规模与质量</span> | <span class="highlight-tag">显著降低了多语言/低资源语言预训练的数据门槛，成为后续大模型数据管线的重要基础</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">流水线、工具、48 种语言的语言模型均已公开发布</span> | <span class="data-tag">支持训练 XLM 等多语言文本级表示模型</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>CCNet 用"去重 + 语言识别 + 语言模型困惑度过滤"三步，把杂乱的 Common Crawl 提炼成 174 种语言的高质量单语语料</li>
+<li>核心创新是用维基百科训练的语言模型算困惑度作为质量分，并把语料按困惑度切成 head/middle/tail 三份而非直接删除</li>
+<li>关键工程选择"先去重后识别"让低资源语言获益最大，因为去重清除了跨语言英语样板噪声</li>
+<li>困惑度分层确实对应质量：fastText 从 tail 到 head 性能稳步上升</li>
+<li>低资源语言收益最显著：乌尔都语 BERT 从近乎随机提升 7 个点，实现了原本不可能的有效预训练</li>
+<li>整套流程通用、可复现、开源，处理单快照约 9 小时（5000 CPU 核心）</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法通用性强，不依赖英语专属的手工规则，可直接推广到上百种语言</li>
+<li class="strength-item">困惑度过滤这一创新简洁而有效，且用消融实验（fastText head/mid/tail）给出了直接证据</li>
+<li class="strength-item">工程严谨：对去重顺序、去重规模、内存与速度权衡都有专门基准测试与图表支撑</li>
+<li class="strength-item">极度注重可复现性——提供从 URL 列表重建数据集的工具、开源代码与 48 种语言的语言模型</li>
+<li class="strength-item">对低资源语言的价值有 XNLI 实验的硬性证据（乌尔都语 +7 点），说服力强</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">以维基百科作为"高质量"的黄金标准会带来风格偏置——原文已明示：口语化博客评论、专业论坛因用词偏离维基而被划入 tail，可能误伤有价值内容（此为原文承认的现象）</li>
+<li class="weakness-item">困惑度分布尖锐的语言其三等分阈值挤得很近，切分的稳健性存疑（此为报告基于 fig7 的推演，非原文明确讨论）</li>
+<li class="weakness-item">低资源语言的语言模型本身训练数据就少（如古吉拉特语仅 1200 万字符），可能让困惑度评分不够可靠（报告推演，原文仅提到分布差异源于维基规模）</li>
+<li class="weakness-item">语言识别以 0.5 为硬阈值丢弃文档，可能进一步损失低资源语言召回——原文亦提到"提升 LID 召回可改善数字"（原文明示改进方向）</li>
+<li class="weakness-item">对内容偏见、隐私、有害信息等数据伦理问题几乎未涉及（此为报告观察，属该时期同类工作的普遍空白）</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为多语言表示学习提供了可规模化、可复现的数据基础设施，直接惠及 XLM 等模型</li>
+<li class="question-item">困惑度过滤的思路被后续大量 LLM 数据处理工作借鉴，成为质量筛选的经典手段之一</li>
+<li class="question-item">显著降低低资源语言 NLP 的数据门槛，推动了语言技术的普惠化</li>
+<li class="question-item">"保留分层而非直接删除"的设计理念，为不同下游应用按需取用不同质量档位提供了灵活性</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">报告完整准确、结构清晰、可读性极强，对核心方法与实验的把握到位且富有洞见，仅需在少数数据口径澄清和学术对比上做小幅补充即达优秀水准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份完整、准确、结构清晰且具备批判深度的高质量阅读报告，主动澄清多处易混淆细节尤为出色，仅需在公式补充、去重复和论证边界标注上做小幅打磨。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份完整、准确、结构清晰且分析有深度的高质量阅读报告，唯一可系统提升处在于更明确区分原文事实与报告自身的补充推演。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 15:59
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

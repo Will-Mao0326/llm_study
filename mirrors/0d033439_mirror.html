@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | DeepSeekMath：让70亿参数的开源模型逼近GPT-4的数学推理能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | DeepSeekMath：让70亿参数的开源模型逼近GPT-4的数学推理能力">
+<meta property="og:description" content="作者通过从Common Crawl挖掘出的1200亿token高质量数学语料预训练，加上独创的GRPO强化学习算法，让仅70亿参数的DeepSeekMath在竞赛级MATH基准上拿到51.7%，首次在开源社区逼近GPT-4和Gemini-Ultra。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者通过从Common Crawl挖掘出的1200亿token高质量数学语料预训练，加上独创的GRPO强化学习算法，让仅70亿参数的DeepSeekMath在竞赛级MATH基准上拿到51.7%，首次在开源社区逼近GPT-4和Gemini-Ultra。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">DeepSeekMath：让70亿参数的开源模型逼近GPT-4的数学推理能力</div>
+  <div class="hero-meta">Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song 等（DeepSeek-AI、清华大学、北京大学） | arXiv:2402.03300v3 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（大语言模型/数学推理方向）</span>
+    <span class="tag">大语言模型</span> <span class="tag">数学推理</span> <span class="tag">强化学习</span> <span class="tag">GRPO</span> <span class="tag">预训练</span> <span class="tag">开源模型</span>
+  </div>
+  <div class="hero-sentence">作者通过从Common Crawl挖掘出的1200亿token高质量数学语料预训练，加上独创的GRPO强化学习算法，让仅70亿参数的DeepSeekMath在竞赛级MATH基准上拿到51.7%，首次在开源社区逼近GPT-4和Gemini-Ultra。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2402.03300" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 14 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：开源模型为何在数学上落后
+            </h3>
+            <div class="section-content"><p>先说一个大背景。大语言模型这几年彻底改变了人工智能做数学题的方式，从小学应用题到几何证明都有长足进步，连数学家陶哲轩都开始用它辅助解决复杂问题。</p>
+<p>但这里有个尴尬的现实：<strong>最会做数学的那几个模型——GPT-4、Gemini-Ultra——全都是闭源的，你摸不到、也改不了。</strong>而能公开下载、随便研究的开源模型呢？在数学推理上差得远。</p>
+<p>这就像班里最会解题的学霸从来不外借笔记，而愿意分享笔记的同学水平又普遍不高。整个研究社区都被卡在这里：想深入研究模型的数学能力，却没有一个足够强的开源基座可用。</p>
+<p>作者要解决的核心问题就是：<strong>能不能造出一个开源的、参数量不大、却能逼近GPT-4数学水平的模型？</strong> 而且要把方法完整公开，让整个社区都能站在这个基础上继续往前走。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_0.png" alt="一张对比示意图，左侧是被锁在保险箱里的闭源模型GPT-4和Gemini标志，右侧是开着门、水平较低的开源小模型，中间用问号连接，体现开源与闭源数学能力的巨大差距，科技感插画风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧是被锁在保险箱里的闭源模型GPT-4和Gemini标志，右侧是开着门、水平较低的开源小模型，中间用问号连接，体现开源与闭源数学能力的巨大差距，科技感插画风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">顶尖数学模型GPT-4、Gemini-Ultra都是闭源的，开源模型性能明显落后</span> | <span class="highlight-tag">研究社区缺乏一个足够强的开源数学基座模型</span> | <span class="highlight-tag">目标是用较小参数量逼近GPT-4的数学能力，并完整公开方法</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与关键成果：7B模型的两大支柱
+            </h3>
+            <div class="section-content"><p>在深入细节之前，先把这篇论文的成绩单摆出来，让你一眼看清它的分量。</p>
+<p><strong>核心成果：DeepSeekMath 7B在竞赛级MATH基准上拿到51.7%。</strong> 注意，这个成绩是在不用任何外部工具、不用投票技巧的纯推理条件下取得的，已经逼近Gemini-Ultra和GPT-4的水平。如果允许它对同一道题采样64次再做自洽投票，成绩还能提升到60.9%。</p>
+<p>这个模型的能力来自两根支柱：</p>
+<p><strong>支柱一：大规模数学预训练。</strong> 作者从Common Crawl（一个海量的公开网页存档）里精心筛选出了1200亿token的数学相关内容，构建成DeepSeekMath语料库。这个规模几乎是Minerva所用数学网页的7倍、是OpenWebMath的9倍。</p>
+<p><strong>支柱二：GRPO强化学习算法。</strong> 这是PPO（近端策略优化）的一个改进版本。它最聪明的地方在于<strong>砍掉了PPO里那个又大又费资源的价值模型（critic）</strong>，改用一组答案的平均分来当基准线，一下子把训练所需的显存和算力降了下来。</p>
+<p>换句话说，这篇论文既解决了&quot;数据从哪来&quot;，又解决了&quot;怎么训得又好又省&quot;这两个关键问题。此外，作者还提出了一个统一的理论框架，把SFT、RFT、DPO、PPO、GRPO这些方法都装进同一个视角来理解。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_1.png" alt="一张展示DeepSeekMath两大技术支柱的架构图，左柱标注大规模数学预训练120B tokens，右柱标注GRPO强化学习，两柱共同支撑起顶部的7B模型达到51.7%MATH成绩，简洁的信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展示DeepSeekMath两大技术支柱的架构图，左柱标注大规模数学预训练120B tokens，右柱标注GRPO强化学习，两柱共同支撑起顶部的7B模型达到51.7%MATH成绩，简洁的信息图风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DeepSeekMath 7B在MATH上达到51.7%（纯推理），自洽投票下达60.9%</span> | <span class="highlight-tag">两大贡献：大规模数学预训练 + GRPO强化学习算法</span> | <span class="highlight-tag">DeepSeekMath语料库达1200亿token，是OpenWebMath的9倍</span> | <span class="highlight-tag">GRPO砍掉了PPO的价值模型，大幅节省训练资源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MATH基准：51.7%（纯推理），60.9%（64次自洽投票）</span> | <span class="data-tag">DeepSeekMath语料库：120B token，约为Minerva的7倍、OpenWebMath的9倍</span> | <span class="data-tag">GSM8K：从82.9%提升到88.2%；MATH：从46.8%提升到51.7%（经RL后）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数学语料库构建：像滚雪球一样的迭代式数据挖掘
+            </h3>
+            <div class="section-content"><p>高质量数据是这个模型成功的第一根支柱。作者是怎么从海量的、鱼龙混杂的网页里，把数学内容一点点淘出来的呢？答案是一套<strong>迭代式的数据挖掘管线</strong>，你可以把它想象成滚雪球。</p>
+<p><strong>第一步：先训一个&quot;数学网页识别器&quot;。</strong> 作者选了OpenWebMath（一批已知的高质量数学网页）当种子，从中随机拿50万条当&quot;正面教材&quot;，再从Common Crawl随机拿50万个网页当&quot;反面教材&quot;，训练一个轻量的fastText分类器。这个分类器学会了判断&quot;一个网页像不像数学内容&quot;。</p>
+<p><strong>第二步：用它去海量网页里捞鱼。</strong> 作者先对Common Crawl做去重，压缩到400亿个HTML网页，然后让分类器给每个网页打分，只保留分数最高的那批。第一轮保留了400亿token。</p>
+<p><strong>第三步：发现新的数学&quot;聚居地&quot;。</strong> 第一轮之后肯定有漏网之鱼，因为种子样本不够多样。于是作者做了一件很巧的事：把整个Common Crawl按域名分组，看每个域名下有多大比例的网页被第一轮捞出来了。<strong>如果一个域名超过10%的网页都是数学内容（比如mathoverflow.net），就把它标记为数学网站。</strong></p>
+<p><strong>第四步：人工标注URL路径。</strong> 对这些数学网站，人工去标注哪些URL路径下是数学内容（比如mathoverflow.net/questions），把这些还没被捞出来的网页补进种子库。</p>
+<p>然后回到第一步，用扩充后的种子重新训练更强的分类器，再捞一轮……如此循环。<strong>四轮之后，作者收集到3550万个数学网页，共1200亿token。</strong> 到第四轮时发现98%的数据在第三轮就已经捞到了，于是停手。</p>
+<p><strong>关于数据去污染（很重要）：</strong> 为了避免&quot;考题泄露&quot;——也就是训练数据里混进了测试基准的原题——作者做了严格过滤。任何包含与评测基准完全匹配的10-gram字符串的文本段都会被删掉；对于短于10-gram但至少有3-gram的基准文本，则用精确匹配来剔除污染网页。这一步覆盖了GSM8K、MATH、CMATH、AGIEval等中英文基准。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_2.png" alt="一张迭代式数据挖掘流程的循环图，展示四个环节：训练fastText分类器、从Common Crawl召回数学网页、发现数学域名、人工标注URL路径，四个箭头首尾相连形成滚雪球式的闭环，配上数据量逐轮增长的标注" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张迭代式数据挖掘流程的循环图，展示四个环节：训练fastText分类器、从Common Crawl召回数学网页、发现数学域名、人工标注URL路径，四个箭头首尾相连形成滚雪球式的闭环，配上数据量逐轮增长的标注</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用OpenWebMath作种子训练fastText分类器识别数学网页</span> | <span class="highlight-tag">通过域名统计发现新的数学网站，再人工标注URL路径扩充种子库</span> | <span class="highlight-tag">四轮迭代后收集3550万网页、1200亿token，第四轮已收敛（98%数据在第三轮已获得）</span> | <span class="highlight-tag">严格的数据去污染：用10-gram精确匹配剔除含基准题目的网页</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">种子样本：50万正例 + 50万负例</span> | <span class="data-tag">去重后Common Crawl：400亿HTML网页</span> | <span class="data-tag">域名判定阈值：某域名下超10%网页被召回则视为数学域名</span> | <span class="data-tag">最终产出：35.5M网页 / 120B token / 4轮迭代</span> | <span class="data-tag">去污染标准：10-gram完全匹配删除，3-gram以上短文本精确匹配</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                语料质量验证：又大又好还多语言
+            </h3>
+            <div class="section-content"><p>光收集到数据还不够，得证明它确实好用。作者拿一个13亿参数的小模型做对照实验，分别用不同的数学语料训练150B token，然后比性能。</p>
+<p>对比的对手包括：MathPile（89亿token，85%以上来自arXiv论文）、OpenWebMath（136亿token）、Proof-Pile-2（519亿token）。结果如下表说明的三个结论：</p>
+<p><strong>第一，质量高。</strong> 在8个数学基准上，用DeepSeekMath语料训练的模型明显领先。更有说服力的是，DeepSeekMath语料训练到50B token时，性能就已经超过了Proof-Pile-2训练完整一轮的结果，说明它的平均质量更高。</p>
+<p><strong>第二，多语言。</strong> 现有的数学语料几乎都是纯英文的，训练后不仅对中文帮助有限，甚至可能拖累中文数学推理。而DeepSeekMath语料同时包含大量英文和中文，中英文数学能力都能提升。比如在CMATH（中文数学）上，DeepSeekMath语料把成绩提到41.5%，而其他语料大多在20%以下。</p>
+<p><strong>第三，规模大。</strong> 因为语料够大，模型的学习曲线更陡、提升更持久；而那些小语料在训练中已经被重复喂了好几轮，模型性能很快就见顶了。</p>
+<p><figure class="report-figure report-figure-failed">
+<div class="report-image-placeholder">
+<span class="placeholder-icon">🪞</span>
+<span class="placeholder-text">图片生成失败</span>
+</div>
+<figcaption>一张折线图，横轴为训练token数，纵轴为数学基准准确率，四条曲线分别代表DeepSeekMath语料、Proof-Pile-2、OpenWebMath、MathPile，DeepSeekMath曲线上升最陡且持续走高，其他曲线较早进入平台期</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">13亿参数小模型对照实验证明DeepSeekMath语料质量最高</span> | <span class="highlight-tag">训练到50B token即超越Proof-Pile-2完整一轮，说明平均质量更优</span> | <span class="highlight-tag">多语言优势：中英文数学能力同时提升，尤其中文（CMATH达41.5%）</span> | <span class="highlight-tag">大规模带来更陡的学习曲线和更持久的提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DeepSeekMath语料在GSM8K上23.8%、MATH上13.6%、CMATH上41.5%（1.3B模型）</span> | <span class="data-tag">对比：Proof-Pile-2在GSM8K上14.3%、CMATH上19.9%</span> | <span class="data-tag">MathPile甚至拖累中文：CMATH仅1.2%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                模型训练流程与关键发现：从代码基座到数学专家
+            </h3>
+            <div class="section-content"><p>有了好数据，接下来看怎么把模型训出来，以及作者在训练中发现的两个对整个社区有指导意义的结论。</p>
+<p><strong>基座选择：从代码模型出发。</strong> DeepSeekMath-Base 7B不是从零训练，而是从DeepSeek-Coder-Base-v1.5 7B（一个代码模型）继续训练500B token。数据配比是：56%数学语料、4%代数栈代码、10% arXiv、20% GitHub代码、10%自然语言。</p>
+<p>结果非常亮眼：DeepSeekMath-Base 7B在MATH上达到36.2%，<strong>超过了参数量是它77倍的闭源模型Minerva 540B。</strong> 这传递了一个重要信号：<strong>参数量不是数学能力的唯一决定因素，一个小模型用高质量数据也能很强。</strong></p>
+<p><strong>指令微调：</strong> 作者用77.6万条训练样本对基座做数学指令微调，样本涵盖思维链（CoT，一步步文字推理）、程序思维（PoT，写Python程序求解）、工具集成推理三种格式。得到的DeepSeekMath-Instruct 7B打败了所有7B同级模型，甚至能和70B级别的开源模型掰手腕。在MATH上，纯推理模式下它超过所有开源模型和大部分闭源模型（如Gemini Pro）至少9个百分点。</p>
+<p>下面是两个重要发现：</p>
+<p><strong>发现一：先做代码训练有助于数学推理。</strong> 这回应了一个长期悬而未决的问题——&quot;代码训练到底能不能提升推理能力？&quot;作者的答案是：至少对数学推理，能。实验显示，先训400B代码token再训数学，无论用不用工具，数学成绩都比先训通用文本再训数学更好。而且在小模型上，把代码和数学混在一起做&quot;单阶段训练&quot;，能有效缓解&quot;学了新的忘了旧的&quot;这种灾难性遗忘问题。</p>
+<p><strong>发现二：arXiv论文对提升数学推理似乎没用。</strong> 这个结论有点反直觉。arXiv论文常被当作数学预训练的标配数据，但作者的实验发现，无论是1.3B还是7B模型，只用arXiv语料训练后，在各种数学基准（GSM8K、MATH、MMLU-STEM、甚至形式化证明miniF2F）上都没有明显提升，有时甚至变差。不过作者也诚实地承认这个结论有边界：他们没测试arXiv对更专门任务的影响、也没测更大规模模型上的效果。</p>
+<p><strong>额外收获：</strong> 数学训练还顺带提升了通用能力。DeepSeekMath-Base在MMLU（多学科理解）和BBH（多步推理）上都比它的前身有明显进步，说明数学训练不只是提升数学，还放大了整体推理能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_4.png" alt="一张训练流程图，从DeepSeek-Coder代码基座出发，经过500B token数学预训练变成DeepSeekMath-Base，再经指令微调变成Instruct，最后经GRPO强化学习变成RL模型，每个阶段标注关键成绩数字" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张训练流程图，从DeepSeek-Coder代码基座出发，经过500B token数学预训练变成DeepSeekMath-Base，再经指令微调变成Instruct，最后经GRPO强化学习变成RL模型，每个阶段标注关键成绩数字</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">从代码模型（而非通用模型）出发作为基座是更优选择</span> | <span class="highlight-tag">DeepSeekMath-Base 7B在MATH上36.2%，超过77倍大的Minerva 540B</span> | <span class="highlight-tag">关键发现一：代码训练有益于数学推理（无论是否用工具）</span> | <span class="highlight-tag">关键发现二：arXiv论文对提升数学推理似乎无益</span> | <span class="highlight-tag">数学训练还顺带提升MMLU、BBH等通用推理能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Base训练：500B token，数据配比56%数学/20%GitHub代码/10%arXiv/10%自然语言/4%代数栈</span> | <span class="data-tag">SFT数据：776K条（CoT/PoT/工具集成三种格式）</span> | <span class="data-tag">DeepSeekMath-Instruct在MATH纯推理上超Gemini Pro等至少9个百分点</span> | <span class="data-tag">代码训练对照：先代码后数学在GSM8K+Python上17.4%，优于先通用后数学的14.3%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                GRPO强化学习算法：砍掉价值模型的巧妙设计
+            </h3>
+            <div class="section-content"><p>现在讲这篇论文最重要的算法创新——GRPO（组相对策略优化）。要理解它，得先看看它要改进的对象：PPO。</p>
+<p><strong>PPO的问题在哪？</strong> PPO是一种&quot;演员-评论家&quot;（actor-critic）算法。简单说，策略模型（演员）负责生成答案，价值模型（评论家）负责评估&quot;当前这一步走得好不好&quot;，用来计算优势（advantage）作为基准线，降低训练方差。</p>
+<p>问题是，<strong>这个价值模型通常和策略模型一样大，等于训练时要同时养两个大模型，显存和算力的负担非常重。</strong> 更麻烦的是，在语言模型场景里，奖励模型通常只在答案的最后一个token给分，这让&quot;训练一个在每个token都准确的价值模型&quot;变得很困难。</p>
+<p><strong>GRPO的核心思路：干脆不要价值模型了。</strong> 那没有评论家，基准线从哪来？GRPO的答案很聪明：<strong>对同一道题，一次采样一组答案（比如64个），用这组答案的平均分当基准线。</strong></p>
+<p>直觉上很好理解。就像老师批改一组学生的答卷，不需要一个绝对的&quot;标准分&quot;，只要把每份答卷和这组的平均水平比一比，高于平均的就鼓励、低于平均的就抑制。具体做法是把每个答案的奖励减去组平均、再除以组标准差做归一化，得到这个答案相对好坏的信号。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_5.png" alt="一张PPO与GRPO架构对比图，左侧PPO包含策略模型、价值模型、奖励模型、参考模型四个组件并用GAE计算优势，右侧GRPO去掉了价值模型，改为对一组输出o1、o2、o3计算奖励r1、r2、r3后做组内归一化得到优势A1、A2、A3，直观展示GRPO更精简" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张PPO与GRPO架构对比图，左侧PPO包含策略模型、价值模型、奖励模型、参考模型四个组件并用GAE计算优势，右侧GRPO去掉了价值模型，改为对一组输出o1、o2、o3计算奖励r1、r2、r3后做组内归一化得到优势A1、A2、A3，直观展示GRPO更精简</figcaption>
+</figure></p>
+<p><strong>两种监督方式：</strong></p>
+<ul class="md-list">
+<li><strong>结果监督（Outcome Supervision）：</strong> 只在整个答案末尾给一个奖励，然后把这个归一化后的奖励赋给答案里所有token。</li>
+<li><strong>过程监督（Process Supervision）：</strong> 更精细，在每个推理步骤末尾都给奖励。某个token的优势等于它之后所有步骤归一化奖励的总和。这对复杂数学题更有效，因为它能告诉模型&quot;具体是哪一步走错了&quot;。</li>
+</ul>
+<p><strong>迭代式RL：</strong> 随着训练推进，旧的奖励模型可能跟不上越来越强的策略模型。于是作者还探索了迭代RL——用策略模型的新采样结果去更新奖励模型（并保留10%历史数据做回放防止遗忘），然后再继续训练策略模型。</p>
+<p><strong>另一个细节：</strong> GRPO把KL散度惩罚项直接加到损失函数里，而不是像PPO那样塞进奖励里，这样避免了把优势计算搞复杂。</p>
+<p><strong>成果：</strong> 只用GSM8K和MATH的思维链格式数据（约14.4万道题）做RL，DeepSeekMath-RL就在GSM8K上从82.9%涨到88.2%、MATH上从46.8%涨到51.7%。而且不只是训练用到的任务在涨，连没喂过数据的域外任务（如CMATH从84.6%到88.8%）也在涨。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PPO的痛点：价值模型与策略模型同样大，显存算力负担重</span> | <span class="highlight-tag">GRPO核心创新：抛弃价值模型，用一组采样答案的平均分作基准线</span> | <span class="highlight-tag">奖励归一化：减组均值除组标准差，得到相对优势信号</span> | <span class="highlight-tag">两种监督：结果监督（末尾给奖励）vs 过程监督（每步给奖励，更精细）</span> | <span class="highlight-tag">KL惩罚直接加入损失函数而非塞进奖励，简化计算</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">RL训练数据：约144K道GSM8K和MATH的CoT格式题</span> | <span class="data-tag">每题采样64个输出，KL系数0.04，策略模型学习率1e-6</span> | <span class="data-tag">GSM8K：82.9%→88.2%；MATH：46.8%→51.7%；域外CMATH：84.6%→88.8%</span></div>
+            <div class="sec-formulas"><div class="formula-item">GRPO目标函数：J_GRPO(θ) = E[对每组G个输出取min(比率×优势, clip后的比率×优势) - β·D_KL(π_θ||π_ref)]</div><div class="formula-item">结果监督优势：Â_{i,t} = (r_i - mean(r)) / std(r)（组内归一化）</div><div class="formula-item">过程监督优势：Â_{i,t} = Σ_{index(j)≥t} 归一化后各步奖励之和</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                实验结果与性能评估：全面碾压同级、逼近顶尖闭源
+            </h3>
+            <div class="section-content"><p>这一节把关键成绩系统地摆出来，让数字说话。</p>
+<p><strong>英文基准（纯推理，不用工具）：</strong> DeepSeekMath-Base 7B在GSM8K上64.2%、MATH上36.2%，在所有开源基座模型里全面领先，包括通用的Mistral 7B和专门做过数学训练的Llemma 34B，且在MATH上超过它们10个百分点以上。经过指令微调和强化学习后，DeepSeekMath-RL 7B在MATH上达到51.7%，<strong>这是开源社区首次在竞赛级MATH上突破50%。</strong></p>
+<p><strong>中文基准：</strong> 因为语料本身就是多语言的，DeepSeekMath在中文上尤其强。在CMATH上，Base模型达71.7%，RL模型达88.8%，明显优于其他开源模型。</p>
+<p><strong>和顶尖闭源模型的差距：</strong> DeepSeekMath-RL 7B在MATH上（51.7%）已经和中文闭源模型GLM-4、Baichuan-3不相上下，但仍落后于GPT-4（52.9%）和Gemini Ultra（53.2%）——不过要记住，DeepSeekMath只有7B参数。</p>
+<p><strong>工具集成推理（允许写Python）：</strong> DeepSeekMath-Instruct在MATH上接近60%，超过所有开源模型；RL模型达58.8%。在这个模式下它能和参数量是它10倍的DeepSeek-LLM-Chat 67B掰手腕。</p>
+<p><strong>形式化数学证明：</strong> 在miniF2F（奥林匹克级形式化数学）的&quot;非形式化到形式化&quot;证明任务上，DeepSeekMath-Base也展现了强大的少样本能力，miniF2F-test达24.6%，超过Llemma 34B。</p>
+<p><strong>一个关键观察：</strong> DeepSeekMath-RL只在GSM8K和MATH的思维链数据上训练，但它在所有评测指标上都超过了Instruct版本，包括那些训练时没见过的任务。这说明<strong>强化学习不只是记住训练题，而是真正提升了泛化的推理能力。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_6.png" alt="一张多模型性能对比柱状图，横轴为各模型（DeepSeekMath-RL 7B、GPT-4、Gemini Ultra、Qwen 72B、WizardMath 7B等），纵轴为MATH准确率，DeepSeekMath-RL的7B柱子明显高于其他开源大模型，逼近GPT-4，并用颜色区分开源与闭源" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张多模型性能对比柱状图，横轴为各模型（DeepSeekMath-RL 7B、GPT-4、Gemini Ultra、Qwen 72B、WizardMath 7B等），纵轴为MATH准确率，DeepSeekMath-RL的7B柱子明显高于其他开源大模型，逼近GPT-4，并用颜色区分开源与闭源</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DeepSeekMath-RL 7B在MATH上51.7%，开源社区首次突破50%</span> | <span class="highlight-tag">打败所有7B到70B开源模型，超越大多数闭源模型</span> | <span class="highlight-tag">中文基准尤其强（CMATH达88.8%），得益于多语言语料</span> | <span class="highlight-tag">工具模式下MATH接近60%，可与10倍大的67B模型抗衡</span> | <span class="highlight-tag">RL提升的是泛化推理能力而非死记训练题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DeepSeekMath-Base：GSM8K 64.2%、MATH 36.2%、CMATH 71.7%</span> | <span class="data-tag">DeepSeekMath-RL：GSM8K 88.2%、MATH 51.7%、CMATH 88.8%</span> | <span class="data-tag">对比GPT-4 MATH 52.9%、Gemini Ultra 53.2%</span> | <span class="data-tag">工具模式：Instruct MATH+Python 57.4%，RL 58.8%</span> | <span class="data-tag">形式化证明：miniF2F-test 24.6%（超Llemma 34B的21.3%）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                统一强化学习范式：一个公式看懂SFT/RFT/DPO/PPO/GRPO
+            </h3>
+            <div class="section-content"><p>这是论文在理论层面最有洞见的部分。作者提出了一个统一的梯度公式框架，把看似五花八门的训练方法——SFT、RFT、DPO、PPO、GRPO——都装进同一个视角来理解。</p>
+<p><strong>核心想法：</strong> 所有这些方法对模型参数的梯度，都可以写成同一个形式，里面有三个可以拆解的&quot;零件&quot;：</p>
+<ol class="md-list" start="1">
+<li><strong>数据来源（Data Source）：</strong> 训练数据从哪来？是人工准备好的固定数据，还是模型自己实时生成的？</li>
+<li><strong>奖励函数（Reward Function）：</strong> 训练的奖励信号从哪来？是靠规则判断（答案对不对），还是靠训练一个奖励模型来打分？</li>
+<li><strong>梯度系数（Gradient Coefficient）：</strong> 算法怎么把奖励信号转化成&quot;这条数据该被鼓励还是惩罚、力度多大&quot;？</li>
+</ol>
+<p>换句话说，<strong>这些方法的差异，本质上就是这三个零件的不同组合。</strong> 比如SFT用固定的人工数据、梯度系数恒为1（一视同仁地学）；RFT和DPO用初始SFT模型采样的离线数据、靠规则判断；PPO和GRPO则用实时策略模型采样的在线数据、靠奖励模型打分。作者在论文附录A.1给出了详细的推导过程。</p>
+<p>基于这个框架，作者得出一个统一认识：<strong>RFT、DPO、PPO、GRPO这些方法，都可以看作是直接或简化版的强化学习技术。</strong></p>
+<p><strong>沿着这个框架，作者做了几组关键实验来探究到底哪些因素在起作用：</strong></p>
+<p><strong>发现一：在线训练优于离线训练。</strong> 数据来源分两类——在线采样（数据来自实时训练中的策略模型）和离线采样（数据来自初始SFT模型）。实验显示Online RFT明显优于RFT。原因很直觉：训练早期，演员模型和SFT模型差不多，采样出的数据差异很小；但到了后期，演员模型已经进化了很多，实时采样才能反映它当前的真实水平，从而提供更有价值的训练信号。</p>
+<p><strong>发现二：GRPO的梯度系数设计优于Online RFT。</strong> 关键区别在于：GRPO会根据奖励模型给出的奖励值大小来调整梯度系数，实现&quot;差异化奖惩&quot;——好答案多鼓励、差答案要惩罚。而Online RFT不惩罚错误答案，对所有正确答案也是一视同仁地同等强度强化。实验证明GRPO更优。</p>
+<p><strong>发现三：过程监督优于结果监督。</strong> GRPO+PS（过程监督）表现优于GRPO+OS（结果监督），说明用细粒度、分步骤的梯度系数更有帮助——告诉模型&quot;具体哪一步错了&quot;比只说&quot;最终答案错了&quot;更有效。</p>
+<p><strong>发现四：迭代RL带来显著提升。</strong> 作者做了两轮迭代，发现迭代强化学习能明显提升性能，尤其是在第一轮迭代时提升最大。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_7.png" alt="一张统一范式的拆解示意图，中央是一个通用梯度公式，向外拆出三个零件方块：数据来源、奖励函数、梯度系数，下方用表格列出SFT/RFT/DPO/PPO/GRPO五种方法在这三个零件上的不同取值组合" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张统一范式的拆解示意图，中央是一个通用梯度公式，向外拆出三个零件方块：数据来源、奖励函数、梯度系数，下方用表格列出SFT/RFT/DPO/PPO/GRPO五种方法在这三个零件上的不同取值组合</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">统一梯度公式把SFT/RFT/DPO/PPO/GRPO装进同一框架</span> | <span class="highlight-tag">三个关键零件：数据来源、奖励函数、梯度系数</span> | <span class="highlight-tag">所有这些方法本质上都是直接或简化的强化学习技术</span> | <span class="highlight-tag">发现一：在线训练优于离线训练（后期优势明显）</span> | <span class="highlight-tag">发现二：GRPO差异化奖惩优于Online RFT的一视同仁</span> | <span class="highlight-tag">发现三：过程监督优于结果监督</span> | <span class="highlight-tag">发现四：迭代RL显著提升性能，第一轮提升最大</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">五种方法对比（详见论文Table 10）：SFT梯度系数为1；RFT/DPO用离线数据+规则奖励；PPO/GRPO用在线数据+模型奖励</span> | <span class="data-tag">推导过程见论文附录A.1</span></div>
+            <div class="sec-formulas"><div class="formula-item">统一梯度公式：∇_θ J_A(θ) = E[(q,o)~D] ( (1/|o|)·Σ_t GC_A(q,o,t,π_rf)·∇_θ log π_θ(o_t|q,o&lt;t) )，其中D为数据来源、π_rf为奖励函数、GC为梯度系数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                统一强化学习范式：一个公式看懂所有训练方法
+            </h3>
+            <div class="section-content"><p>读到这里，你可能已经被 SFT、RFT、DPO、PPO、GRPO 这一堆缩写绕晕了。别急，作者在论文的分析部分做了一件非常漂亮的事情：<strong>他们用一个统一的框架，把这些看似五花八门的训练方法都串了起来。</strong></p>
+<h4 class="md-h3">一个统一的视角</h4>
+<p>本质上，所有这些方法都在做同一件事：<strong>根据某种&quot;信号&quot;，来决定是提高还是降低模型生成某个词（token）的概率。</strong></p>
+<p>换句话说，训练过程就像一位老师批改学生作业。学生（模型）写出一段解题过程，老师给出反馈——哪些地方写对了要鼓励，哪些地方写错了要纠正。所有方法的区别，无非就在于三个环节上：</p>
+<ol class="md-list" start="1">
+<li><strong>数据从哪来（Data Source）</strong>：题目和答案是谁生成的？</li>
+<li><strong>用什么算法（Algorithm）</strong>：怎么把反馈信号转化成对模型参数的更新？</li>
+<li><strong>奖励怎么给（Reward Function）</strong>：靠什么来判断答案的好坏？</li>
+</ol>
+<p>作者把这三个环节抽象成一个统一的梯度公式。在这个公式里，最关键的角色是<strong>&quot;梯度系数&quot;（Gradient Coefficient）</strong>——你可以把它理解成老师批改时用红笔画的&quot;力度&quot;。系数为正且数值大，就是大力表扬；系数为负，就是批评纠正。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_8.png" alt="一张概念示意图，展示统一强化学习范式的三个核心组件——数据源、算法、奖励函数，用箭头连接到中心的&amp;quot;梯度系数&amp;quot;，梯度系数再指向&amp;quot;模型参数更新&amp;quot;，整体呈现漏斗式流程，配色清爽专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示统一强化学习范式的三个核心组件——数据源、算法、奖励函数，用箭头连接到中心的&amp;quot;梯度系数&amp;quot;，梯度系数再指向&amp;quot;模型参数更新&amp;quot;，整体呈现漏斗式流程，配色清爽专业</figcaption>
+</figure></p>
+<h4 class="md-h3">五种方法的对比</h4>
+<p>下面这张表把各种方法在三个环节上的差异梳理清楚（依据论文附录 A.1 的推导）：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>数据源</th>
+<th>奖励函数</th>
+<th>梯度系数</th>
+</tr></thead><tbody>
+<tr>
+<td><strong>SFT</strong>（监督微调）</td>
+<td>人工标注数据</td>
+<td>相当于人工筛选</td>
+<td>恒等于 1</td>
+</tr>
+<tr>
+<td><strong>RFT</strong>（拒绝采样微调）</td>
+<td>SFT 模型采样的输出</td>
+<td>规则（答案对错）</td>
+<td>答案对为 1，错为 0</td>
+</tr>
+<tr>
+<td><strong>Online RFT</strong></td>
+<td>实时策略模型采样</td>
+<td>规则（答案对错）</td>
+<td>答案对为 1，错为 0</td>
+</tr>
+<tr>
+<td><strong>DPO</strong></td>
+<td>SFT 模型采样的输出</td>
+<td>人类偏好（数学任务中可用规则）</td>
+<td>由偏好对的 sigmoid 函数动态计算</td>
+</tr>
+<tr>
+<td><strong>PPO</strong></td>
+<td>策略模型采样</td>
+<td>奖励模型</td>
+<td>优势值 $A_t$（由 GAE 估计）</td>
+</tr>
+<tr>
+<td><strong>GRPO</strong></td>
+<td>策略模型采样</td>
+<td>奖励模型</td>
+<td>组内相对优势 $\hat{A}_{i,t}$ 加 KL 正则项</td>
+</tr>
+</tbody></table>
+<p><strong>（注：表中&quot;RFT 梯度系数对=1错=0&quot;及&quot;DPO 由 sigmoid 动态计算&quot;为报告结合原文附录 A.1 公式 10、14 的通俗归纳，请以原文推导为准。）</strong></p>
+<p>从这张表能看出一条清晰的演进脉络：</p>
+<ul class="md-list">
+<li><strong>SFT 最简单</strong>：给什么学什么，力度永远是 1，不分好坏。</li>
+<li><strong>RFT 加了个筛子</strong>：只学答案正确的样本，错的直接扔掉（系数为 0）。</li>
+<li><strong>GRPO 最精细</strong>：它不仅区分对错，还能根据答案的&quot;好坏程度&quot;给出不同力度的正负反馈。</li>
+</ul>
+<p><strong>这个统一框架的价值在于：它让我们不再把这些方法当成孤立的技巧，而是看成同一个连续谱上的不同点。</strong> 理解了这一点，就能明白 GRPO 为什么强——它在&quot;梯度系数&quot;这个最关键的环节上做到了最细粒度的控制。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">所有训练方法本质上都在做同一件事：根据反馈信号决定提高还是降低某个词的生成概率</span> | <span class="highlight-tag">统一框架的三个核心组件：数据源、算法、奖励函数</span> | <span class="highlight-tag">梯度系数是理解各方法差异的关键，它决定了'表扬'或'批评'的力度</span> | <span class="highlight-tag">从SFT到GRPO是一条从粗糙到精细的连续演进脉络</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SFT梯度系数恒为1，RFT对为1错为0，GRPO为组内相对优势加KL正则</span></div>
+            <div class="sec-formulas"><div class="formula-item">GC_GRPO(q,o,t) = Â_{i,t} + β(π_ref/π_θ − 1)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                深入实验一：在线采样为什么比离线采样好？
+            </h3>
+            <div class="section-content"><p>有了统一框架，作者接下来做了一系列对照实验，一个一个地检验框架中每个环节的影响。第一个问题是关于<strong>数据源</strong>的。</p>
+<h4 class="md-h3">在线 vs 离线，差别在哪？</h4>
+<p>作者把数据源分成两类：</p>
+<ul class="md-list">
+<li><strong>离线采样（Offline）</strong>：训练用的数据是最开始那个 SFT 模型生成的。生成一次，之后一直用这批数据。就像老师一开学就把所有作业收齐，之后一直批改这同一批。</li>
+<li><strong>在线采样（Online）</strong>：训练数据来自<strong>实时更新中的模型</strong>。模型每进步一点，就用新版本的模型重新生成数据。就像老师每天都收当天的新作业来批改。</li>
+</ul>
+<p>在论文的设置里，RFT 和 DPO 属于离线，Online RFT 和 GRPO 属于在线。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_9.png" alt="一张对比图，左侧展示离线采样——一个固定的SFT模型不断输出同一批训练数据；右侧展示在线采样——一个持续更新的策略模型实时生成新数据，用不同颜色区分模型的多个版本，体现动态变化" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比图，左侧展示离线采样——一个固定的SFT模型不断输出同一批训练数据；右侧展示在线采样——一个持续更新的策略模型实时生成新数据，用不同颜色区分模型的多个版本，体现动态变化</figcaption>
+</figure></p>
+<h4 class="md-h3">实验结论：在线明显更好</h4>
+<p>实验结果很清楚：<strong>Online RFT 在 GSM8K 和 MATH 两个基准上都明显优于普通 RFT。</strong></p>
+<p>有意思的是它们的差距是<strong>逐渐拉开的</strong>：</p>
+<ul class="md-list">
+<li><strong>训练早期</strong>：两者差不多。因为这时候模型刚开始训练，和最初的 SFT 模型长得很像，生成的数据差异很小。</li>
+<li><strong>训练后期</strong>：Online RFT 取得绝对优势。因为模型已经进步了很多，如果还用老模型生成的旧数据，就相当于&quot;刻舟求剑&quot;——数据跟不上模型的成长了。</li>
+</ul>
+<p><strong>直觉上这非常合理：一个进步中的学生，应该用他现在的水平去做新题，而不是反复咀嚼入学时写的旧作业。</strong> 实时采样让训练信号始终贴合模型的当前状态，效率自然更高。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">离线采样用固定的初始模型生成数据，在线采样用实时更新的模型生成数据</span> | <span class="highlight-tag">Online RFT明显优于普通RFT，且优势随训练进行逐渐扩大</span> | <span class="highlight-tag">早期两者接近，后期在线采样取得绝对优势——因为旧数据跟不上模型成长</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">RFT、DPO为离线采样；Online RFT、GRPO为在线采样</span> | <span class="data-tag">在GSM8K和MATH两个基准上，Online RFT后期显著领先</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                深入实验二：梯度系数与过程监督的威力
+            </h3>
+            <div class="section-content"><p>第二个实验关注框架的另一个环节——<strong>算法如何处理奖励信号</strong>，也就是那个关键的&quot;梯度系数&quot;。</p>
+<h4 class="md-h3">规则奖励 vs 模型奖励</h4>
+<p>作者先区分了两种奖励来源：</p>
+<ul class="md-list">
+<li><strong>规则（Rule）</strong>：直接看最终答案对不对，非黑即白。</li>
+<li><strong>模型（Model）</strong>：训练一个专门的奖励模型，给每个回答打一个连续的分数。这个奖励模型是用规则判断的数据训练出来的。</li>
+</ul>
+<h4 class="md-h3">GRPO 的独门绝技</h4>
+<p>这里揭示了 GRPO 和 Online RFT 的一个<strong>核心区别</strong>：</p>
+<p><strong>GRPO 会根据奖励模型给出的分数大小，来调整梯度系数。</strong> 也就是说，它能做&quot;差异化奖惩&quot;——一个特别好的回答给大力鼓励，一个稍好的回答给小力鼓励，一个错误的回答则给予惩罚。</p>
+<p>而 Online RFT 就粗糙多了：它<strong>不惩罚错误回答</strong>，而且对所有正确回答一视同仁地给相同力度的鼓励。就像一个只会说&quot;对的都不错&quot;的老师，分不出高下。</p>
+<p>实验结果印证了这一点：<strong>GRPO 超过了 Online RFT，说明区分正负梯度系数、按分数大小差异化奖惩确实更高效。</strong></p>
+<h4 class="md-h3">过程监督更胜一筹</h4>
+<p>作者还比较了两种更细的奖励方式：</p>
+<ul class="md-list">
+<li><strong>GRPO+OS（结果监督，Outcome Supervision）</strong>：只在整个回答结束后给一个总分。</li>
+<li><strong>GRPO+PS（过程监督，Process Supervision）</strong>：给解题过程中的每一步都打分。</li>
+</ul>
+<p>结果是 <strong>GRPO+PS 优于 GRPO+OS</strong>。这说明<strong>细粒度、能感知每一步好坏的奖励信号，比只看最终结果的粗糙信号更有价值。</strong> 就像批改数学题时，一步步指出哪里对哪里错，比只在卷面打个总分更能帮学生进步。</p>
+<h4 class="md-h3">迭代式强化学习</h4>
+<p>最后，作者还尝试了&quot;迭代式 RL&quot;——做完一轮 RL 后，用新模型重新训练奖励模型，再做第二轮。他们做了两轮迭代。</p>
+<p>如上图所示，<strong>迭代式 RL 显著提升了性能，尤其是第一轮迭代的提升最明显。</strong> 这暗示奖励模型本身也需要跟着策略模型一起进化，否则很快就会&quot;跟不上&quot;了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GRPO能根据奖励分数大小做差异化奖惩，这是它超越Online RFT的关键</span> | <span class="highlight-tag">Online RFT不惩罚错误回答，且对所有正确回答一视同仁——过于粗糙</span> | <span class="highlight-tag">过程监督（GRPO+PS）优于结果监督（GRPO+OS），细粒度信号更有价值</span> | <span class="highlight-tag">迭代式RL显著提升性能，第一轮迭代的提升最明显</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">奖励分为Rule（答案对错）和Model（训练奖励模型打分）两类</span> | <span class="data-tag">论文进行了两轮迭代RL实验</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                灵魂拷问：强化学习到底为什么有效？
+            </h3>
+            <div class="section-content"><p>这一节可以说是全文最富洞见的部分。作者没有满足于&quot;RL 有效&quot;这个结论，而是继续追问：<strong>RL 究竟是让模型变得更聪明了，还是只是让它更&quot;稳定发挥&quot;了？</strong></p>
+<h4 class="md-h3">两个关键指标</h4>
+<p>为了回答这个问题，作者用了两个评估指标：</p>
+<ul class="md-list">
+<li><strong>Pass@K</strong>：让模型对同一道题生成 K 个答案，只要其中<strong>有一个</strong>对了就算过。这衡量的是模型<strong>能力的上限</strong>——它到底会不会做这道题。</li>
+<li><strong>Maj@K</strong>：让模型生成 K 个答案，取<strong>出现次数最多</strong>（多数投票）的那个作为最终答案。这衡量的是模型<strong>发挥的稳定性</strong>——它能不能可靠地给出正确答案。</li>
+</ul>
+<h4 class="md-h3">出人意料的发现</h4>
+<p>如上图所示，作者发现了一个非常关键的现象：</p>
+<p><strong>RL 提升了 Maj@K，但几乎没有提升 Pass@K。</strong></p>
+<p>这意味着什么？换句话说：</p>
+<ul class="md-list">
+<li>RL <strong>没有</strong>教会模型任何它原本不会做的新题（Pass@K 没变，能力上限没提高）。</li>
+<li>RL 做的是<strong>让模型更可靠地输出它本来就会的正确答案</strong>（Maj@K 提高，发挥更稳定了）。</li>
+</ul>
+<p><strong>本质上，RL 不是在扩展模型的知识边界，而是在优化它的输出分布——把原本藏在候选答案 TopK 里的正确答案&quot;顶&quot;到更显眼的位置。</strong> 打个比方：一个学生其实会做这道题，但平时容易粗心写错，RL 就像帮他养成了细心检查的习惯，让他更稳定地发挥出真实水平，但并没有教他新的解题方法。</p>
+<p>这个发现和其他研究者的观察也相互印证——SFT 模型存在&quot;错位问题&quot;，通过一系列偏好对齐策略可以改善推理表现，但根子上仍是在挖掘已有能力。</p>
+<p><strong>这个洞见对整个开源 RL 社区都是一记重要的方法论警示：</strong> 如果我们只用现有的 RL 流程，可能永远只是在&quot;稳定发挥&quot;上打转，而触碰不到&quot;提升根本能力&quot;的天花板。要想真正突破，就必须在数据源、算法、奖励函数这三个环节上做出改变——这也正好引出了作者接下来对未来方向的思考。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Pass@K衡量能力上限，Maj@K衡量发挥稳定性</span> | <span class="highlight-tag">RL提升Maj@K但不提升Pass@K——这是全文最关键的发现</span> | <span class="highlight-tag">RL的作用是优化输出分布、让正确答案更可靠地胜出，而非提升根本能力</span> | <span class="highlight-tag">这一发现警示整个开源RL社区：现有RL流程可能只在'稳定发挥'层面打转</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">在GSM8K和MATH上（temperature 0.7）测量Maj@K和Pass@K，K从1到64</span> | <span class="data-tag">RL模型的Maj@K曲线高于Instruct模型，但Pass@K曲线基本重合</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                如何实现更有效的RL？未来的三条路
+            </h3>
+            <div class="section-content"><p>既然发现了现有 RL 只能&quot;稳定发挥&quot;而难以&quot;提升上限&quot;，作者顺着统一框架的三个环节，给出了三个明确的改进方向。</p>
+<h4 class="md-h3">方向一：数据源（Data Source）</h4>
+<p>数据源是所有训练方法的&quot;原材料&quot;。在本文中，作者只用了指令微调阶段的题目，并用最朴素的核采样（nucleus sampling）来生成答案。<strong>作者坦承，这可能正是 RL 流程只能提升 Maj@K 的原因之一——探索范围太窄了。</strong></p>
+<p>未来的改进：</p>
+<ul class="md-list">
+<li>在<strong>分布外（out-of-distribution）的题目</strong>上做 RL，而不只是训练时见过的题目。</li>
+<li>采用更先进的采样/解码策略，比如基于<strong>树搜索</strong>的方法，让模型能探索更多样的解题路径。</li>
+<li>引入高效推理技术，因为探索效率直接决定了 RL 能挖掘出多少潜力。</li>
+</ul>
+<h4 class="md-h3">方向二：算法（Algorithm）</h4>
+<p>目前所有方法都<strong>完全信任</strong>奖励函数给出的信号。但问题是——<strong>奖励信号并不总是可靠的。</strong></p>
+<p>作者举了一个很有说服力的例子：即便是由训练有素的标注员精心标注的 PRM800K 数据集，<strong>仍然含有约 20% 的错误标注！</strong> 在极其复杂的任务上，这个问题只会更严重。</p>
+<p>因此，未来需要探索<strong>对噪声奖励信号鲁棒</strong>的强化学习算法。作者相信，这种&quot;弱到强&quot;（weak-to-strong）的对齐方法，将给学习算法带来根本性的改变。</p>
+<h4 class="md-h3">方向三：奖励函数（Reward Function）</h4>
+<p>奖励函数是训练信号的源头。作者指出了三个重要的研究方向：</p>
+<ol class="md-list" start="1">
+<li><strong>提升泛化能力</strong>：奖励模型必须能处理分布外的题目和新型解码输出，否则 RL 就只能&quot;稳定分布&quot;而无法&quot;提升能力&quot;——这正好呼应了前面的核心发现。</li>
+<li><strong>反映不确定性</strong>：让奖励模型知道自己&quot;何时不确定&quot;，这可能成为连接弱奖励模型与弱到强学习算法的桥梁。</li>
+<li><strong>构建高质量的过程奖励模型</strong>：能为推理的每一步提供细粒度信号，正如前面实验证明的过程监督的优势。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_10.png" alt="一张未来方向的路线图示意，中心是统一RL框架的三个环节——数据源、算法、奖励函数，每个环节向外延伸出对应的改进方向标签，如树搜索、抗噪声算法、过程奖励模型等，整体呈放射状布局" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张未来方向的路线图示意，中心是统一RL框架的三个环节——数据源、算法、奖励函数，每个环节向外延伸出对应的改进方向标签，如树搜索、抗噪声算法、过程奖励模型等，整体呈放射状布局</figcaption>
+</figure></p>
+<p><strong>这三条路的核心逻辑高度一致：只有跳出&#x27;完全信任奖励信号&#x27;和&#x27;只在已知题目上打转&#x27;的舒适区，RL 才有可能真正突破模型的能力上限，而不只是优化发挥的稳定性。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">改进RL的三个方向对应统一框架的三个环节：数据源、算法、奖励函数</span> | <span class="highlight-tag">现有RL只用训练题目和朴素采样，探索范围太窄是能力提不上去的原因之一</span> | <span class="highlight-tag">即便PRM800K这样精心标注的数据也含约20%错误标注，奖励信号不可靠</span> | <span class="highlight-tag">未来需要抗噪声的'弱到强'对齐算法和高质量的过程奖励模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PRM800K数据集含约20%错误标注</span> | <span class="data-tag">本文RL仅使用指令微调阶段题目和核采样</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                结论与局限：坦诚面对短板
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一句话总结成果</h4>
+<p>DeepSeekMath 在竞赛级的 MATH 基准上<strong>超越了所有开源模型，并逼近闭源模型的表现</strong>。它的成功建立在两大支柱上：</p>
+<ol class="md-list" start="1">
+<li><strong>大规模数学预训练</strong>：从 DeepSeek-Coder-v1.5 7B 出发，继续训练了 5000 亿 token，其中包含 1200 亿从 Common Crawl 挖掘出的高质量数学 token。</li>
+<li><strong>GRPO 强化学习算法</strong>：作为 PPO 的高效变体，它在显著降低内存消耗的同时，能有效提升数学推理能力——即便模型在基准上已经很强，GRPO 仍能带来提升。</li>
+</ol>
+<p>此外，广泛的消融实验带来两个对社区很有价值的发现：<strong>网页蕴含巨大的高质量数学数据潜力，而 arXiv 论文的帮助可能不如预期。</strong></p>
+<h4 class="md-h3">坦诚的局限</h4>
+<p>作者没有回避模型的短板，这一点值得称道：</p>
+<ul class="md-list">
+<li><strong>几何与定理证明较弱</strong>：在实测中，模型无法处理涉及三角形和椭圆的问题。作者推测这可能源于<strong>预训练和微调阶段的数据选择偏差</strong>——相关数据可能不够。</li>
+<li><strong>few-shot 能力受限于模型规模</strong>：GPT-4 能靠 few-shot 示例进一步提升表现，但 DeepSeekMath 在零样本和少样本下表现相近，说明 7B 的规模限制了它利用示例的能力。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./0d033439_img_11.png" alt="一张能力雷达图，对比DeepSeekMath与GPT-4在多个维度上的表现——定量推理、代数、几何、定理证明、few-shot能力等，DeepSeekMath在定量推理接近GPT-4，但在几何和few-shot维度明显偏低，用不同颜色区分两个模型" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张能力雷达图，对比DeepSeekMath与GPT-4在多个维度上的表现——定量推理、代数、几何、定理证明、few-shot能力等，DeepSeekMath在定量推理接近GPT-4，但在几何和few-shot维度明显偏低，用不同颜色区分两个模型</figcaption>
+</figure></p>
+<h4 class="md-h3">未来展望</h4>
+<p>作者规划了两条路：</p>
+<ol class="md-list" start="1">
+<li><strong>改进数据选择管线</strong>，构建更高质量的预训练语料，弥补几何等薄弱领域的数据缺口。</li>
+<li><strong>探索前面提到的三个 RL 改进方向</strong>，追求真正能提升模型根本能力的强化学习。</li>
+</ol>
+<p><strong>总的来说，DeepSeekMath 最大的意义或许不只是刷新了开源模型的数学成绩，而是它诚实地揭示了当前 RL 方法的边界——RL 在优化发挥，而非扩展能力。这个清醒的认识，为整个社区指明了下一步该往哪里使劲。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DeepSeekMath在MATH上超越所有开源模型并逼近闭源模型</span> | <span class="highlight-tag">成功建立在大规模数学预训练和GRPO两大支柱上</span> | <span class="highlight-tag">网页数据潜力巨大，arXiv帮助不如预期</span> | <span class="highlight-tag">坦诚承认几何/定理证明较弱、few-shot能力受模型规模限制</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">从DeepSeek-Coder-v1.5 7B出发继续训练500B token</span> | <span class="data-tag">其中包含120B从Common Crawl挖掘的数学token</span> | <span class="data-tag">模型无法处理三角形和椭圆相关问题</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>DeepSeekMath 7B在竞赛级MATH基准上以纯推理（不用外部工具、不用投票）达到51.7%，接近Gemini-Ultra和GPT-4水平；配合64次采样自洽投票可提升到60.9%，展示了小参数开源模型逼近顶尖闭源模型的可能性。</li>
+<li>模型成功依赖两大支柱：一是大规模高质量数学语料，二是创新的GRPO强化学习算法。</li>
+<li>数据构建采用迭代式滚雪球挖掘管线：以OpenWebMath为种子训练fastText网页识别器，从Common Crawl中反复筛选数学内容，逐步扩充高质量语料。</li>
+<li>对照实验（13亿参数小模型训练150B token）证明DeepSeekMath语料在质量、规模和多语言上全面优于MathPile、OpenWebMath和Proof-Pile-2。</li>
+<li>基座选择从代码模型DeepSeek-Coder-Base-v1.5出发继续训练500B token，验证了代码预训练对数学推理能力的正向迁移。</li>
+<li>GRPO（组相对策略优化）是核心算法创新，通过用同组多个采样的相对得分作为基准线，砍掉了与策略模型同等大小的价值模型，大幅降低训练成本和显存开销。</li>
+<li>论文提出统一的梯度公式框架，将SFT、RFT、DPO、PPO、GRPO纳入同一视角，从数据来源、奖励信号、梯度系数三个维度拆解各方法本质。</li>
+<li>对照实验表明在线采样（用实时更新的模型生成训练数据）优于离线采样（固定用初始SFT模型的数据），揭示了强化学习中数据分布匹配的重要性。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">以7B小模型逼近GPT-4数学能力，证明了在专业领域高质量数据+高效算法可以弥补参数规模差距，具有极高的实用价值和可复现性。</li>
+<li class="strength-item">GRPO算法设计巧妙，去掉价值模型显著降低了强化学习的计算和内存成本，对资源受限的研究者友好，且已被后续工作广泛采用。</li>
+<li class="strength-item">统一梯度框架具有理论深度，将碎片化的训练方法整合为一个可解释的视角，为理解和设计新方法提供了系统性工具。</li>
+<li class="strength-item">数据挖掘管线和对照验证实验设计严谨，用小模型对照实验来隔离数据质量变量，结论有说服力。</li>
+<li class="strength-item">作为开源模型，其贡献对整个社区（如数据构建方法论、算法、代码基座迁移经验）具有直接的推广价值。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">51.7%的纯推理成绩虽逼近顶尖模型，但仍存在差距，且60.9%依赖64次采样投票，实际部署成本较高。</li>
+<li class="weakness-item">迭代式数据挖掘依赖种子语料（OpenWebMath）的质量和fastText识别器的准确性，可能存在偏差累积或漏检高质量但非典型格式的数学内容。</li>
+<li class="weakness-item">模型能力聚焦数学推理，在通用能力上是否有退化或代价，报告未充分展开，泛化性讨论不足。</li>
+<li class="weakness-item">在线采样优于离线采样的结论虽有实验支撑，但其带来的额外计算开销与收益的权衡分析尚不够细致。</li>
+<li class="weakness-item">对比基准主要是同级开源模型和部分闭源模型，缺少与更多闭源模型在多样化任务上的横向评测。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">证明了'小而专'的路线可行，为资源有限的机构在垂直领域打造高性能模型提供了范式参考。</li>
+<li class="question-item">GRPO作为轻量化强化学习方法，可推广到数学以外的推理密集型任务（如代码、逻辑推理），并影响了后续RLHF算法设计。</li>
+<li class="question-item">高质量领域数据的迭代式挖掘方法论，为其他专业领域（如医学、法律）的语料构建提供了可迁移的工程范式。</li>
+<li class="question-item">统一训练框架有助于研究者理性选择和组合训练方法，推动强化学习对齐技术的理论化进展。</li>
+<li class="question-item">开源高性能数学模型缩小了开源与闭源的差距，促进了学术界与产业界在数学AI领域的公平研究与创新。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.6 分</span>
+            <span class="iter-summary">报告内容详实、语言生动、类比出色，对GRPO和统一范式的解读有深度，但存在严重的章节重复问题（两个几乎同名的'统一范式'章节及两处'局限性'章节），结构冗余拉低了整体质量，需重点整合去重。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">报告内容完整、讲解清晰、洞见深刻，但存在 section_8/9 严重重复的结构问题和个别自评失准，合并冗余章节并修正准确性后可达优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、表达清晰生动、洞见突出，是一份高质量的阅读报告；但存在 section_8 与 section_9 主题完全重复及多处实验发现三层冗余的结构性问题，修正重复并核对个别准确性细节后可达优秀。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 13:56
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

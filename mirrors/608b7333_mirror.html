@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | RepoBench：为仓库级代码自动补全系统量身打造的评测基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | RepoBench：为仓库级代码自动补全系统量身打造的评测基准">
+<meta property="og:description" content="RepoBench 是首个把仓库级代码补全拆解成检索、补全、端到端流水线三个子任务的评测基准，用来衡量代码 AI 在真实多文件项目场景下的表现，并揭示了跨文件上下文、检索质量和片段摆放顺序对补全效果的关键影响。">
+<meta property="og:type" content="article">
+<meta name="description" content="RepoBench 是首个把仓库级代码补全拆解成检索、补全、端到端流水线三个子任务的评测基准，用来衡量代码 AI 在真实多文件项目场景下的表现，并揭示了跨文件上下文、检索质量和片段摆放顺序对补全效果的关键影响。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">RepoBench：为仓库级代码自动补全系统量身打造的评测基准</div>
+  <div class="hero-meta">Tianyang Liu, Canwen Xu, Julian McAuley (加州大学圣地亚哥分校) | arXiv:2306.03091v2 (Preprint, Under review)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/代码智能领域的基准测试论文）</span>
+    <span class="tag">代码补全</span> <span class="tag">大语言模型</span> <span class="tag">基准测试</span> <span class="tag">跨文件上下文</span> <span class="tag">代码检索</span> <span class="tag">长上下文</span>
+  </div>
+  <div class="hero-sentence">RepoBench 是首个把仓库级代码补全拆解成检索、补全、端到端流水线三个子任务的评测基准，用来衡量代码 AI 在真实多文件项目场景下的表现，并揭示了跨文件上下文、检索质量和片段摆放顺序对补全效果的关键影响。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2306.03091" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 13 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h3">先说一个直觉：现实中写代码从来不是只看一个文件</h4>
+<p>想象你在一个大型项目里写代码。你调用的某个函数，它的定义在另一个文件里；你 import 进来的一个类，它藏在项目的另一个角落。<strong>真实的编程几乎总是跨越多个文件的</strong>。</p>
+<p>像 GitHub Copilot 这样的代码补全工具（背后是 OpenAI 的 Codex）已经能大幅提升开发效率。但作者发现了一个尴尬的问题：<strong>现在用来评测这些工具的数据集，几乎都只关注单个文件内部的补全</strong>。</p>
+<p>换句话说，评测环境和真实使用场景严重脱节。就好比你训练一个司机时只让他在空旷停车场练习，却指望他直接上早高峰的立交桥——测试根本没覆盖真正难的部分。</p>
+<h4 class="md-h3">代码补全技术的演进脉络</h4>
+<p>为了理解 RepoBench 的定位，先快速回顾一下代码补全技术是怎么一路走来的：</p>
+<ul class="md-list">
+<li><strong>最早期</strong>：用 n-gram 语言模型、RNN 模型和概率语法模型（如 PHOG），靠统计规律来猜下一段代码。</li>
+<li><strong>中期</strong>：Transformer 架构出现后，GPT-C、CodeGPT 这类 decoder-only 模型在海量代码上预训练；UniXCoder、CugLM 还引入了多任务学习和代码结构信息。</li>
+<li><strong>现在</strong>：Codex、CodeGen、InCoder、StarCoder 等模型动辄几十亿甚至上千亿参数，在代码生成上表现惊艳。</li>
+</ul>
+<p><strong>技术在飞速进步，但评测方法却停留在了单文件时代。</strong> 这就是作者要填补的空白。</p>
+<h4 class="md-h3">为什么跨文件评测这么重要</h4>
+<p>从单文件转向仓库级补全，不只是&quot;更真实&quot;这么简单，它还带来两个新挑战：</p>
+<ol class="md-list" start="1">
+<li><strong>迁移学习能力的考验</strong>：大多数模型预训练时并没有专门喂过&quot;跨文件&quot;的数据，所以能否处理跨文件上下文，本质上考验的是模型的泛化能力。</li>
+<li><strong>超长上下文的挑战</strong>：跨文件意味着要把多个文件的相关代码拼进输入，提示（prompt）会变得非常长。而处理长序列恰恰是很多 Transformer 模型的软肋（这也是 LongFormer、Reformer、Claude-100k 等长上下文研究的努力方向）。</li>
+</ol>
+<p>正是基于这些考虑，作者提出了 RepoBench。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">现有代码补全评测集几乎只关注单文件，无法反映真实的多文件编程场景，这是核心痛点</span> | <span class="highlight-tag">跨文件补全同时考验模型的迁移学习能力和长上下文处理能力</span> | <span class="highlight-tag">代码补全技术从 n-gram/RNN、概率语法模型，演进到 Transformer 再到大规模 LLM，但评测方法明显滞后</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GitHub Copilot 背后由 OpenAI 的 Codex 驱动</span> | <span class="data-tag">现有单文件基准包括 CodeXGLUE（含 PY150、GitHub Java Corpus 数据集）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与基准设计理念
+            </h3>
+            <div class="section-content"><h4 class="md-h3">作者到底做了两件事</h4>
+<p><strong>贡献一：提出 RepoBench 基准。</strong> 它专门评测仓库级（跨文件）代码补全系统，同时支持 Python 和 Java 两种语言，由三个互相关联的子任务组成。</p>
+<p><strong>贡献二：做了一系列系统性实验。</strong> 分析了不同检索方法、不同规模补全模型的表现，以及它们组合成完整流水线后的综合效果，为后续研究提供了实证参考。</p>
+<h4 class="md-h3">三个子任务：把&quot;补全&quot;这件事拆成了三段</h4>
+<p>这里有一个值得强调的方法论洞见：<strong>RepoBench 最巧妙的地方，不只是造了三个任务，而是把一个完整的补全流水线&quot;解剖&quot;成了可以分别评测的环节。</strong></p>
+<p>一个真实的补全系统（比如 Copilot）在工作时，本质上要走两步：先从项目里找到相关代码片段，再基于这些片段预测下一行。RepoBench 就沿着这个流程拆分：</p>
+<ul class="md-list">
+<li><strong>RepoBench-R（Retrieval，检索任务）</strong>：只考察&quot;找&quot;的能力——能不能从项目其他文件里检索出最相关的代码片段。</li>
+<li><strong>RepoBench-C（Code Completion，补全任务）</strong>：只考察&quot;写&quot;的能力——给定已经准备好的上下文，能不能准确预测下一行代码。这里上下文长度是中等的，能塞进大多数模型。</li>
+<li><strong>RepoBench-P（Pipeline，端到端流水线任务）</strong>：把前两步合起来，模拟 Copilot 的完整工作流——先检索，再补全。这时候候选片段很多、上下文很长很杂，模型既要高效筛选候选，又要保证整体长度不超出处理能力。</li>
+</ul>
+<p><strong>这种&quot;分而治之&quot;的评测思路本身就是一种贡献</strong>：如果一个系统整体表现差，你能通过分别看 R 和 C 的成绩，判断是&quot;找错了&quot;还是&quot;写错了&quot;，从而精准定位问题。这比只给一个笼统的端到端分数有用得多。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两大贡献：提出 RepoBench 基准 + 开展跨检索/补全/流水线的系统性实验</span> | <span class="highlight-tag">三个子任务 R/C/P 恰好对应真实补全系统'先检索、后补全'的完整工作流</span> | <span class="highlight-tag">'拆解流水线'的评测思路本身是方法论贡献：能定位问题出在检索还是补全环节</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">RepoBench 同时支持 Python 和 Java</span> | <span class="data-tag">三个子任务：RepoBench-R（检索）、RepoBench-C（补全）、RepoBench-P（端到端流水线）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据集构建方法
+            </h3>
+            <div class="section-content"><h4 class="md-h3">数据从哪里来：两个来源各司其职</h4>
+<p>RepoBench 用了两个数据源，分工很明确：</p>
+<p><strong>来源一：github-code 数据集（用作训练数据）</strong></p>
+<p>这是从 GitHub 开源仓库收集的海量代码文件，数据截止到 2022 年 3 月 16 日。由于很多模型（如 StarCoder、CodeGen）本来就用它训练过，所以作者主要拿它来构建训练数据。微调是可选的——足够强的模型可能本身就具备跨文件的泛化能力。</p>
+<p><strong>来源二：新爬取的 GitHub 数据（用作测试数据）</strong></p>
+<p>这一步是关键的<strong>防数据泄漏设计</strong>。作者用 GitHub 官方 API，专门爬取了 <strong>2023 年 2 月 9 日之后、8 月 3 日之前</strong>创建的、未被 fork 的新仓库。为什么选 2 月 9 日？因为这个时间正好卡在 The Stack 数据集的最新知识截止日之后——也就是说，这些代码几乎不可能被现有模型&quot;背下来&quot;过。</p>
+<p>&gt; 直觉上，如果测试题模型在训练时见过，那考试成绩就没有意义了。用&quot;未来的新代码&quot;当测试集，才能真正测出模型的泛化本领。</p>
+<h4 class="md-h3">数据是怎么处理的：tree-sitter 是关键工具</h4>
+<p>处理流程里最核心的一步，是用 <strong>tree-sitter</strong>（一个代码解析工具）去解析每个文件。它主要盯着 <strong>import 语句</strong>，通过 import 语句就能：</p>
+<ol class="md-list" start="1">
+<li>找出所有跨文件模块，以及用到这些模块的代码行（称为&quot;跨文件行&quot;）；</li>
+<li><strong>进一步追踪这些被导入模块的定义代码片段</strong>。</li>
+</ol>
+<p>这一步为什么重要？因为它直接决定了后续任务能否构建。<strong>正是通过追踪 import 对应的模块定义片段，作者才能把&quot;某一行代码到底依赖了哪些外部片段&quot;这件事标注清楚</strong>——检索任务的&quot;标准答案（gold snippet）&quot;、补全任务的跨文件上下文，全都建立在这个解析结果之上。没有这一步，三个子任务就无从谈起。</p>
+<p>对训练数据，作者只选了 Python/Java 文件数在 32 到 128 之间的仓库（既保证足够的跨文件依赖，又不至于太复杂）；对测试数据则不设文件数限制，确保评测充分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用'2023年2月后创建的新仓库'作测试集，精准避开现有模型的训练数据，杜绝数据泄漏</span> | <span class="highlight-tag">tree-sitter 解析 import 语句 → 追踪模块定义片段，这一步是三大子任务能够构建的技术基石</span> | <span class="highlight-tag">训练数据来自 github-code，测试数据来自新爬取仓库，两者分工明确</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">训练数据：10,345 个 Python 仓库 + 14,956 个 Java 仓库（历史数据，可选微调）</span> | <span class="data-tag">测试数据：1,075 个 Python 仓库 + 594 个 Java 仓库（新爬取）</span> | <span class="data-tag">训练仓库文件数限定在 32-128 之间；github-code 截止日 2022-03-16</span> | <span class="data-tag">测试数据爬取窗口：2023-02-09 至 2023-08-03</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                三大子任务的形式化定义
+            </h3>
+            <div class="section-content"><h4 class="md-h3">先理解三种&quot;遮盖&quot;设置</h4>
+<p>评测的核心是让模型预测被遮住的那一行代码。根据遮住哪一行，作者定义了三种设置：</p>
+<ul class="md-list">
+<li><strong>Cross-File-First (XF-F，最难)</strong>：遮住某个跨文件行的<strong>首次出现</strong>。此时文件内没有任何该模块的先前使用可以参考，逼着模型去理解长距离的跨文件上下文。</li>
+<li><strong>Cross-File-Random (XF-R)</strong>：遮住某个跨文件行的<strong>非首次、随机出现</strong>。这时文件内之前的用法可以给点提示，相对简单些。</li>
+<li><strong>In-File (IF)</strong>：遮住一个不涉及任何跨文件模块的普通行。这是一个<strong>鲁棒性测试</strong>——检验加入跨文件上下文会不会反而干扰了本该简单的普通预测。</li>
+</ul>
+<p>&gt; 注意：RepoBench-R 只有 XF-F 和 XF-R 两种设置（因为 IF 不涉及检索）；而 RepoBench-C 和 RepoBench-P 三种设置全都有。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./608b7333_fig1.png" alt="Figure 1 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>如上图 Figure 1 所示，一个完整的输入 prompt 是这样拼出来的：<strong>开头是注释形式的跨文件上下文（路径 + 代码片段，由 tree-sitter 从 import 解析而来），接着是文件内上下文（路径 + import 语句 + 前面若干行，最多裁剪到 30 行），目标就是预测紧接着的下一行</strong>。</p>
+<h4 class="md-h3">RepoBench-R：检索任务</h4>
+<p>目标：从项目里找出最相关的代码片段。每个从 import 解析出的片段都是候选，其中只有一个是最优的&quot;gold snippet&quot;。检索方法可以统一写成：</p>
+<p>$$k\text{-}\arg\max_{i \in \{1,\dots,n\}} f(C[-m:],\, S_i)$$</p>
+<p>各符号含义：$C$ 是文件内代码，$C[-m:]$ 表示保留待预测行之前的最后 $m$ 行；$S_i$ 是第 $i$ 个候选片段；$n$ 是候选总数；$k$ 表示要检索出的前 $k$ 个片段；$f$ 是计算相似度（或其他分数）的函数。<strong>说白了，就是把待补全位置前面几行代码，和每个候选片段比一比相似度，挑出最像的前 k 个。</strong></p>
+<p>按候选数量分为 easy 子集（5-9 个候选）和 hard 子集（10 个以上候选）。评价指标用 Accuracy@k（检索出的前 k 个里有没有命中标准答案）。</p>
+<h4 class="md-h3">RepoBench-C：补全任务</h4>
+<p>目标：给定文件内上下文 $C_{in}$（import 语句 + 前面若干行）和跨文件上下文 $C_x$，预测下一行代码。这是典型的自回归语言模型任务：</p>
+<p>$$P(Y) = \prod_{i=1}^{n} P(y_i \mid y_{&lt;i},\, C_x,\, C_{in})$$</p>
+<p>意思是：整段预测序列 $Y$ 的概率，等于每个 token $y_i$ 在&quot;看过前面所有 token $y_{&lt;i}$、跨文件上下文 $C_x$ 和文件内上下文 $C_{in}$&quot;后逐个生成的条件概率的连乘。</p>
+<p>为适配不同模型的上下文长度，分成两个子集：<strong>RepoBench-C-2k</strong>（prompt 不超过 1,925 token，适配 2,048 限制的模型）和 <strong>RepoBench-C-8k</strong>（最多 7,685 token，适配 StarCoder、Codex 这类 8k 级模型）。评价指标用 Exact Match（完全匹配）和 Edit Similarity（编辑相似度）。</p>
+<h4 class="md-h3">RepoBench-P：端到端流水线</h4>
+<p>目标：把 R 和 C 合起来——先检索相关片段，再基于检索结果预测下一行。公式在 C 的基础上把 $C_x$ 换成了检索出的具体片段：</p>
+<p>$$P(Y) = \prod_{i=1}^{n} P(y_i \mid y_{&lt;i},\, S_1, \dots, S_k,\, C_{in})$$</p>
+<p>其中 $S_1,\dots,S_k$ 是检索出来的片段。与 C 不同，P 设了一个<strong>最小</strong> token 门槛（Python 12,000、Java 24,000），且 gold snippet 检索要求至少 10 个候选——这才逼近真实系统面对海量候选、超长上下文的困境。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三种遮盖设置：XF-F（最难，跨文件首次出现）、XF-R（跨文件非首次）、IF（纯文件内，作鲁棒性测试）</span> | <span class="highlight-tag">检索任务的核心公式 k-argmax f(C[-m:], Sᵢ)：拿前 m 行代码和每个候选片段比相似度</span> | <span class="highlight-tag">补全与流水线都用自回归条件概率连乘建模，区别在于 P 使用的是检索出的具体片段 S₁…Sₖ</span> | <span class="highlight-tag">RepoBench-P 设最小 token 门槛而非最大，刻意制造超长、超多候选的真实困境</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">RepoBench-C-2k：prompt ≤ 1,925 token；RepoBench-C-8k：≤ 7,685 token</span> | <span class="data-tag">RepoBench-P 最小 token 门槛：Python 12,000、Java 24,000，且要求 ≥10 个候选</span> | <span class="data-tag">R 的 easy 子集 5-9 候选、hard 子集 ≥10 候选；R 每个子集 XF-F 有 12,000 样本、XF-R 有 6,000 样本</span> | <span class="data-tag">in-file 上下文裁剪上限为 30 行（见 Figure 1）</span></div>
+            <div class="sec-formulas"><div class="formula-item">k-argmax_{i∈{1,…,n}} f(C[-m:], Sᵢ)：检索任务，挑出与前 m 行最相似的前 k 个候选片段</div><div class="formula-item">P(Y) = ∏ P(yᵢ | y_{&lt;i}, Cₓ, C_in)：RepoBench-C 补全任务的自回归条件概率</div><div class="formula-item">P(Y) = ∏ P(yᵢ | y_{&lt;i}, S₁,…,Sₖ, C_in)：RepoBench-P 流水线任务，上下文换成检索出的片段</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验设置与基线方法
+            </h3>
+            <div class="section-content"><h4 class="md-h3">检索任务用了哪些方法</h4>
+<p>针对 RepoBench-R，作者对比了三类检索策略，由弱到强：</p>
+<ol class="md-list" start="1">
+<li><strong>Random（随机检索）</strong>：完全随机挑片段，作为性能下限的参照基准。为稳定起见，随机过程重复 100 次取平均。</li>
+<li><strong>Lexical（词法检索）</strong>：用 Jaccard 相似度和 Edit 相似度，从字面 token 层面衡量相关性。</li>
+<li><strong>Semantic（语义检索）</strong>：用编码器模型（基于 BERT 的 CodeBERT、基于 UniLM 的 UniXcoder，采用 Encoder-only 模式）得到代码嵌入，再用余弦相似度衡量语义相关性。</li>
+</ol>
+<p>统一裁剪待预测行前的最后 3 行（即 $m=3$）来做检索比对，所有相似度都在 token 层面计算。</p>
+<h4 class="md-h3">补全任务评测了哪些模型</h4>
+<p>针对 RepoBench-C，作者比较了三个主流模型：</p>
+<ul class="md-list">
+<li><strong>Codex（code-davinci-002）</strong>：OpenAI 出品，175B 参数，代码生成领域的 SOTA，也是 Copilot 的底座。</li>
+<li><strong>CodeGen</strong>：一个自回归模型家族，有 NL/Multi/Mono 三种预训练变体和 350M/2B/6B/16B 四种规模。（Mono 专攻 Python，Multi 支持多语言）</li>
+<li><strong>StarCoder</strong>：15.5B 参数，覆盖 80 多种编程语言，有基础版 StarCoderBase 和 Python 专用版 StarCoder。</li>
+</ul>
+<p>为公平起见，作者做了固定搭配：<strong>Python 用 CodeGen-Mono 和 StarCoder，Java 用 CodeGen-Multi 和 StarCoderBase</strong>。此外还在 CodeGen-350M 和 2B 上做了微调实验。</p>
+<h4 class="md-h3">流水线任务的配置</h4>
+<p>RepoBench-P 主实验用 Codex 作底座（StarCoder 的结果放在附录 E）。作者保留 1,600 token 给文件内上下文（最多裁 60 行），剩下的额度填充跨文件上下文，总 prompt 上限 6,400 token。</p>
+<p>检索策略上，作者设计了多种对比：<strong>Gold-Only</strong>（只放标准片段）、<strong>Gold-Filled</strong>（标准片段 + 随机片段填满，又分把 gold 放开头的 Head 和放结尾的 Tail 两个变体）、<strong>UniXcoder</strong>（用它检索，又分从最相关到最不相关排列的 H2L 和反向排列的 L2H）、<strong>Random</strong>（纯随机填充）以及 <strong>Baseline</strong>（完全不用跨文件上下文，只靠文件内）。这些设置的对比，正是为了拆解出&quot;检索质量&quot;和&quot;片段摆放顺序&quot;各自的影响。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">检索策略分三档：随机（下限）、词法（Jaccard/Edit）、语义（CodeBERT/UniXcoder）</span> | <span class="highlight-tag">补全评测三大模型：Codex（175B）、CodeGen 家族（350M-16B）、StarCoder（15.5B）</span> | <span class="highlight-tag">流水线任务精心设计了 Gold-Only/Gold-Filled/UniXcoder(H2L,L2H)/Random/Baseline 多种检索策略以拆解各因素影响</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">检索基线裁剪 m=3 行；随机检索重复 100 次取平均</span> | <span class="data-tag">Codex = code-davinci-002 (175B)，CodeGen 有 350M/2B/6B/16B 四档</span> | <span class="data-tag">RepoBench-P：1,600 token 留给 in-file（最多 60 行），总 prompt 上限 6,400 token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                关键实验结果与发现（正文核心）
+            </h3>
+            <div class="section-content"><p>这一章是全文的核心价值所在，作者在三个子任务上都给出了清晰的实证结论。</p>
+<h4 class="md-h3">RepoBench-R 检索任务的三个发现（见 Table 2）</h4>
+<p><strong>发现1：UniXcoder 全面领先。</strong> 得益于多模态对比学习（MCL）和跨模态生成任务（CMG）的训练方式，UniXcoder 在几乎所有设置下都明显优于其他方法，展现出捕捉代码语义的强大能力。举例来说，在 Python hard 子集的 XF-F 设置下，UniXcoder 的 acc@1 达到 17.70，而随机检索只有 6.44。</p>
+<p><strong>发现2：Jaccard 相似度优于 Edit 相似度。</strong> 在词法检索里，看&quot;共享了哪些 token&quot;（Jaccard）普遍比看&quot;token 的精确排列顺序&quot;（Edit）效果更好。<strong>这说明代码片段之间共有的关键词，比它们的排列方式更能反映相关性。</strong></p>
+<p><strong>发现3：Python 的检索准确率高于 Java。</strong> 几乎所有方法在 Python 上都比 Java 表现好。作者分析：Python 语法更简洁、更少冗余，减少了相似片段的多样性；而且 Python 常把函数参数定义在函数调用附近，提供了有用的上下文线索。相比之下，Java 大量使用类，让检索更复杂。</p>
+<h4 class="md-h3">RepoBench-C 补全任务的三个发现（见 Table 3）</h4>
+<p><strong>发现1：在 2k Python 上，几个模型难分伯仲。</strong> Codex、CodeGen、StarCoder 在 Python 2k 子集上表现几乎无法区分，可能是模型规模和知识截止日等因素综合作用的结果。</p>
+<p><strong>发现2：在 2k Java 上，差距明显拉开。</strong> Codex 明显最强，StarCoder 次之，CodeGen 大幅落后。</p>
+<p><strong>发现3：在 8k 长上下文上，差距进一步放大。</strong> 当上下文拉长到 8k，StarCoder 和 Codex 之间的差异更显著，Java 上尤其明显。<strong>作者将此归因于潜在的 out-of-distribution（分布外）挑战</strong>——即 StarCoder 在不同长度下的平均表现存在波动（详细讨论见附录 D，此处为原文表述，具体机制属于作者的推测性解读）。</p>
+<p>从数据看，Codex（175B）在 Java 上综合表现最强，例如 Java 2k 的 All 项 EM 达到 43.14、ES 达到 80.22，全面领先其他模型。</p>
+<h4 class="md-h3">RepoBench-P 流水线任务的三个关键发现（见 Table 4）</h4>
+<p>这是最贴近真实场景的结论，也最有实践指导意义：</p>
+<p><strong>发现1：加入跨文件上下文就能提升性能——哪怕是随机的。</strong> 只要往输入里塞进更多跨文件上下文，性能就会提升，与检索质量无关。<strong>即便是随机挑选的片段也能显著提升效果</strong>，可能是因为它帮模型建立了对整个代码库的上下文感知。</p>
+<p><strong>发现2：有效检索胜过随机检索。</strong> 用 UniXcoder 这类专门方法检索，表现优于随机检索。值得注意的是，这种提升不仅出现在跨文件行预测（XF-F、XF-R）上，<strong>连纯文件内预测（IF）也受益</strong>——说明检索同仓库内的相关代码作为跨文件上下文是有价值的，哪怕下一行本身并不涉及跨文件模块。</p>
+<p><strong>发现3：检索片段的摆放顺序很重要。</strong> 相关片段放在哪里会影响补全效果。<strong>把相似度更高的片段放在离待补全行更近的位置，往往能提升补全性能。</strong> 这与 UniXcoder-L2H（低到高排列，最相关的放最靠近待补全处）的表现优势相呼应。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RepoBench-R：UniXcoder 全面领先；Jaccard 优于 Edit；Python 检索准确率高于 Java</span> | <span class="highlight-tag">RepoBench-C：2k Python 难分伯仲，2k Java 差距明显，8k 长上下文差距进一步放大</span> | <span class="highlight-tag">RepoBench-P 三大关键发现：跨文件上下文（哪怕随机）都能提升性能、有效检索优于随机、片段越相关应越靠近待补全行</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">R-Python hard XF-F：UniXcoder acc@1=17.70，随机检索仅 6.44</span> | <span class="data-tag">C-Java 2k：Codex All EM=43.14/ES=80.22，全面领先 StarCoder（37.35/77.01）和 CodeGen</span> | <span class="data-tag">P-Python：UniXcoder-L2H 的 All EM=37.11，优于 Random(34.15) 和 Baseline(33.15)</span> | <span class="data-tag">P 中 Random 策略也优于完全不用跨文件的 Baseline，印证'跨文件上下文即使随机也有用'</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                关键实验结果（一）：RepoBench-R 检索任务的三大发现
+            </h3>
+            <div class="section-content"><p>在讲完基准怎么搭之后，我们终于要看这套评测跑出来的核心结果了。先从第一个子任务 <strong>RepoBench-R（Retrieval，检索）</strong> 说起。</p>
+<p>这个任务问的问题很简单：<strong>给定一段正在编写的代码，模型能不能从项目其他文件里，准确找出那个&#x27;真正会被用到&#x27;的代码片段？</strong> 这是整个补全流水线的第一环——找不对料，后面做得再好也是白搭。</p>
+<p>作者用四种检索器做了对比，可以分成两类：</p>
+<ul class="md-list">
+<li><strong>词汇型检索器（Lexical）</strong>：Jaccard 相似度、编辑相似度（Edit Similarity）。这类方法本质上是&#x27;数有多少词/字符重叠&#x27;，不理解语义，只看表面。</li>
+<li><strong>语义型检索器（Semantic）</strong>：CodeBERT、UniXcoder。这类方法把代码编码成向量，能理解&#x27;意思相近&#x27;而不只是&#x27;字面相近&#x27;。</li>
+</ul>
+<p>主实验（原文 Table 2）跑下来，有三条清晰的结论：</p>
+<p><strong>发现 1：语义检索器 UniXcoder 全面领先。</strong> 无论 Python 还是 Java，无论简单还是困难的划分，UniXcoder 的准确率都明显高于其他方法。直觉上这很好理解——代码里两段功能相关的片段，用词可能完全不同（比如变量名、注释都不一样），只有真正&#x27;读懂&#x27;代码含义的语义模型才抓得住这种关联。</p>
+<p><strong>发现 2：在词汇型方法里，Jaccard 相似度优于编辑相似度。</strong> 从后面消融表格也能印证这一点：同样保留 3 行上下文时，Jaccard 的 acc@1 普遍比 Edit Similarity 高好几个点。换句话说，对代码检索来说，&#x27;看重叠了哪些词&#x27;比&#x27;看两段文本的编辑距离&#x27;更管用。</p>
+<p><strong>发现 3：Python 的检索表现整体高于 Java。</strong> 这可能和两种语言的写法差异有关——Python 代码更简洁、命名更贴近语义，检索线索更明显。</p>
+<p>&gt; ⚠️ 需要说明的是：以上&#x27;Python 高于 Java&#x27;&#x27;Jaccard 优于 Edit&#x27;等表述是对原文主实验（Table 2）三条 key observations 的转述，具体数值请以原文正文表格为准。</p>
+<p>本质上，RepoBench-R 告诉我们：<strong>检索这一步，语义理解能力是决定性的。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">UniXcoder（语义检索器）在所有设置下全面领先，说明语义理解对代码检索至关重要</span> | <span class="highlight-tag">词汇型方法中 Jaccard 相似度优于编辑相似度</span> | <span class="highlight-tag">Python 的检索准确率整体高于 Java</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">消融数据佐证：保留 3 行时 Python UniXcoder 在 XF-F Easy 的 acc@1 达 27.02，远超 Jaccard 的 18.10 和随机的 15.72</span> | <span class="data-tag">对比四种检索器：Jaccard、Edit Similarity（词汇型）与 CodeBERT、UniXcoder（语义型）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                关键实验结果（二）：RepoBench-C 补全任务，看模型'读懂上下文'的能力
+            </h3>
+            <div class="section-content"><p>第二个子任务 <strong>RepoBench-C（Code Completion，补全）</strong> 直接考验模型的本事：<strong>已经把跨文件上下文、导入语句、当前文件的前文都拼好放在面前了，模型能不能预测出下一行代码？</strong></p>
+<p>这里评价用两个指标：</p>
+<ul class="md-list">
+<li><strong>Exact Match（EM，精确匹配）</strong>：预测的下一行和标准答案一字不差才算对，很严格。</li>
+<li><strong>Edit Similarity（ES，编辑相似度）</strong>：预测和答案的相似程度，即使不完全一样也能给&#x27;部分分&#x27;。</li>
+</ul>
+<p>作者在三种设置下评测：</p>
+<ul class="md-list">
+<li><strong>XF-F</strong>：跨文件、且是某个模块的<strong>首次</strong>使用（First）——最难，因为当前文件里没有任何提示。</li>
+<li><strong>XF-R</strong>：跨文件、模块的<strong>重复</strong>使用（Repeated）——相对容易，因为前文可能出现过类似用法。</li>
+<li><strong>IF</strong>：纯<strong>文件内</strong>（In-File）补全——最简单。</li>
+</ul>
+<p>从后面的 Prompt 消融表可以清楚看到这三种难度的差距。以 Python 为例，在最好的 XFC+IS+IFC 策略下，XF-F 的 EM 只有 28.38，而 IF 高达 41.24。<strong>这说明&#x27;首次跨文件使用&#x27;确实是代码补全里最硬的骨头</strong>——模型手头没有任何本地线索，全靠外部检索来的信息。</p>
+<p>作者还比较了 StarCoder 和 Codex 两个大模型在这个任务上的表现，用来揭示不同模型面对不同上下文长度时的差异（详见后面 StarCoder 分析一节）。</p>
+<p>本质上，RepoBench-C 的价值在于：<strong>它把&#x27;补全难度&#x27;拆成了三个层次，让我们能精准定位模型到底在哪种场景下掉链子。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RepoBench-C 用 EM 和 ES 两个指标评测下一行代码的预测质量</span> | <span class="highlight-tag">三种设置（XF-F/XF-R/IF）代表递增的难度层次，XF-F（首次跨文件使用）最难</span> | <span class="highlight-tag">首次跨文件使用场景是补全任务的最大挑战，因为本地无任何线索可依</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Python 下 XFC+IS+IFC 策略：XF-F 的 EM=28.38，而 IF 的 EM=41.24，差距超过 12 个点</span> | <span class="data-tag">评测涵盖 Python 和 Java 两种语言</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                关键实验结果（三）：RepoBench-P 端到端流水线的核心结论
+            </h3>
+            <div class="section-content"><p>第三个子任务 <strong>RepoBench-P（Pipeline，端到端流水线）</strong> 是最贴近真实场景的——它把&#x27;检索&#x27;和&#x27;补全&#x27;串起来跑：先检索候选片段，再拼成 prompt 喂给模型补全。这里作者研究的核心问题是：<strong>不同的检索策略，到底怎么影响最终补全效果？</strong></p>
+<p>作者在 RepoBench-P 上（原文 Table 10）对比了多种策略，得出三条对实践非常有指导意义的结论：</p>
+<p><strong>核心结论 1：加入跨文件上下文能提升性能，哪怕是随机拼进去的。</strong> 对比表中的 Random 策略（随机塞入跨文件片段）和什么都不加的情形，随机跨文件上下文往往也能带来提升。这个发现很反直觉——<strong>说明模型确实能从项目其他文件的代码风格、命名习惯里&#x27;蹭&#x27;到有用信息，即使这些片段不是精准相关的。</strong></p>
+<p><strong>核心结论 2：有效检索优于随机检索。</strong> 虽然随机也有用，但用 UniXcoder 这类真正检索出相关片段的策略，效果明显更好。这印证了 RepoBench-R 的价值——<strong>检索质量确实转化成了下游补全的收益。</strong></p>
+<p><strong>核心结论 3：片段的摆放顺序会影响补全效果，越相关的越应该靠近待补全的那一行。</strong> 作者对比了 UniXcoder-H2L（High-to-Low，相关性从高到低排）和 UniXcoder-L2H（Low-to-High，从低到高排）两种顺序。结果显示排列顺序确实带来差异——<strong>把最相关的片段放在离预测点更近的位置，通常更有利。</strong> 这背后是大模型对&#x27;近处上下文&#x27;更敏感的特性。</p>
+<p>如上图所示，最终作者采用的 prompt 构建方式，就是把跨文件上下文（XFC）、导入语句（IS）和文件内短上下文（IFC）三者拼在一起，作为模型的输入。</p>
+<p>&gt; ⚠️ 说明：表 10 中带星号（*）的 Gold-Only 与 Gold-Filled 策略是用&#x27;标准答案片段&#x27;做基准参考的，并不代表模型真实的检索能力，仅供对照。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">加入跨文件上下文能提升性能——哪怕是随机拼入的片段</span> | <span class="highlight-tag">有效检索（UniXcoder）明显优于随机检索，检索质量转化为下游收益</span> | <span class="highlight-tag">检索片段的摆放顺序影响补全效果：越相关的片段越应靠近待补全行</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比策略包括 Gold-Only*、Gold-Filled-Head*、Gold-Filled-Tail*、UniXcoder-H2L、UniXcoder-L2H、Random、Baseline</span> | <span class="data-tag">带星号策略使用 gold 片段仅作基准参考，不代表 oracle 能力</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                补充分析（一）：Prompt 构建的消融——怎么拼上下文最有效？
+            </h3>
+            <div class="section-content"><p>确定了主实验结论后，作者在附录里做了一系列消融实验，来解释&#x27;为什么这么设计&#x27;。第一个就是 <strong>Prompt 构建策略的消融</strong>。</p>
+<p>作者对比了 6 种组合，核心是这几种&#x27;积木&#x27;的搭配：</p>
+<ul class="md-list">
+<li><strong>IFC</strong>：文件内上下文（In-File Context），分 Short 和 Long。</li>
+<li><strong>IS</strong>：导入语句（Import Statements）。</li>
+<li><strong>XFC</strong>：跨文件上下文（Cross-File Context）。</li>
+</ul>
+<p>他们从 RepoBench-C 训练集里各抽 5000 条样本（Python、Java 各三种设置），得出几个重要结论：</p>
+<p><strong>结论 1：同时加入 ISC（导入语句）和 XFC（跨文件上下文）效果最好。</strong> 哪怕这两者之间有信息重复，组合起来依然显著提升了跨文件补全性能。以 Python 的 All 指标看，XFC+IS+IFC-Short 的 EM 达到 37.64，比只用 IFC-Short 的 26.64 高出足足 11 个点。</p>
+<p><strong>结论 2：加入 ISC 和 XFC 不仅帮跨文件补全，连文件内补全（IF）也跟着提升了。</strong> 有意思的是，即使这些片段本来不是为 IF 场景准备的，它们照样有帮助。这说明<strong>丰富的上下文对模型是普遍有益的，不挑场景。</strong></p>
+<p><strong>结论 3：对 Python 的 XF-R 设置，更长的文件内上下文（IF-Long）有帮助。</strong> 因为在&#x27;重复使用&#x27;场景下，前文可能已经出现过相关模块的用法，长上下文能提供更多线索。不过作者也指出，XFC+IS+IFC 组合能达到几乎相当的效果，<strong>再次凸显了跨文件上下文和导入语句的作用。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./608b7333_img_0.png" alt="一张代码补全 prompt 构建的示意图，展示三种上下文积木——跨文件上下文块（XFC）、导入语句块（IS）、文件内短上下文块（IFC-Short）——从上到下堆叠拼接，最后接一个待补全的空白行，用不同颜色区分三个模块" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张代码补全 prompt 构建的示意图，展示三种上下文积木——跨文件上下文块（XFC）、导入语句块（IS）、文件内短上下文块（IFC-Short）——从上到下堆叠拼接，最后接一个待补全的空白行，用不同颜色区分三个模块</figcaption>
+</figure></p>
+<p>正是基于这些消融结果，作者最终选定了 <strong>XFC+IS+IFC-S</strong> 这套 prompt 构建策略。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同时加入导入语句（IS）和跨文件上下文（XFC）取得最佳整体效果，即使存在信息重复</span> | <span class="highlight-tag">IS 和 XFC 不仅提升跨文件补全，也意外提升了文件内补全性能</span> | <span class="highlight-tag">最终选定 XFC+IS+IFC-Short 作为默认 prompt 构建策略</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Python 下 XFC+IS+IFC-Short 的 All EM=37.64，远高于 IFC-Short 的 26.64</span> | <span class="data-tag">Java 下 XFC+IS+IFC-Short 的 All EM=46.62，为所有策略最高</span> | <span class="data-tag">每种设置抽取 5000 样本，共 6 种 prompt 组合参与对比</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                补充分析（二）：检索保留行数的消融——越多越好吗？
+            </h3>
+            <div class="section-content"><p>第二个消融很有意思，回答了一个直觉上容易搞错的问题：<strong>做检索时，用来当&#x27;查询&#x27;的前文应该保留多少行？是越多越好吗？</strong></p>
+<p>作者测试了保留 3、5、10、20、30、60、120 行这几种情况，四种检索器全跑了一遍。结果给出了一个明确且反直觉的趋势：</p>
+<p><strong>保留行数越多，检索性能反而越差；最优通常出现在保留 3 到 5 行时。</strong></p>
+<p>换句话说，<strong>检索时&#x27;贪多嚼不烂&#x27;。</strong> 你以为给检索器更多前文信息会帮它找得更准，实际上多出来的行往往引入了噪声，稀释了真正关键的信号。就好比问路时，你只需要说清目的地关键词就行，说太多反而让人抓不住重点。</p>
+<p>以 UniXcoder（Python，XF-F Easy）为例：保留 3 行时 acc@1 高达 27.02，到 120 行时暴跌到 16.09，几乎跌回随机水平（15.72）。这个下降趋势在所有检索器上都能观察到，只是程度不同。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./608b7333_img_1.png" alt="一张折线图，横轴是检索保留行数（3、5、10、20、30、60、120），纵轴是检索准确率 acc@1，四条曲线分别代表 Jaccard、Edit Similarity、CodeBERT、UniXcoder，整体呈现随行数增加而下降的趋势，UniXcoder 曲线起点最高" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图，横轴是检索保留行数（3、5、10、20、30、60、120），纵轴是检索准确率 acc@1，四条曲线分别代表 Jaccard、Edit Similarity、CodeBERT、UniXcoder，整体呈现随行数增加而下降的趋势，UniXcoder 曲线起点最高</figcaption>
+</figure></p>
+<p>这个消融的实践意义很直接：<strong>在做仓库级代码检索时，用最靠近待预测点的少数几行作为查询，效果最好。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">检索保留行数越多，性能反而越差——最优通常在保留 3~5 行时</span> | <span class="highlight-tag">过多的前文引入噪声，稀释了关键检索信号</span> | <span class="highlight-tag">该趋势在所有四种检索器上普遍成立</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">UniXcoder Python XF-F Easy：3 行时 acc@1=27.02，120 行时跌至 16.09（接近随机 15.72）</span> | <span class="data-tag">消融使用 8000 个 XF-F 样本和 4000 个 XF-R 样本，分 easy/hard 子集</span> | <span class="data-tag">测试行数：3、5、10、20、30、60、120</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                补充分析（三）：StarCoder vs Codex 的长度性能之谜
+            </h3>
+            <div class="section-content"><p>作者还专门分析了两个主力大模型——<strong>StarCoder 和 Codex</strong>——在不同上下文长度下的表现差异，这部分用了 12 万条样本（Python、Java 各 6 万），覆盖 2K 和 8K 两种长度。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./608b7333_fig2.png" alt="Figure 2 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p>如上图所示，作者观察到几个现象：</p>
+<p><strong>现象 1（原文事实）：在 Python 上，StarCoder 在中等长度上下文下表现出性能下降，而 Codex 没有这个问题。</strong> 原文用的表述是 StarCoder 面临 out-of-distribution（分布外）的挑战，Codex 则在各种长度下更稳定。</p>
+<p>&gt; ⚠️ 报告解读边界：这里&#x27;中等长度出现性能低谷&#x27;是对原文&#x27;performance dip at medium-length contexts&#x27;的直接转述，属原文事实；而将其归因于&#x27;训练数据长度分布&#x27;则是作者的推测（原文用 potentially attributed to 措辞），并非确证结论。</p>
+<p><strong>现象 2（原文事实）：在 Java 上，StarCoder 和 Codex 都随上下文变长而性能下降。</strong> 作者对此的解读是：这个普遍趋势可能反映了&#x27;prompt 长度本身与内在难度相关&#x27;——也就是说，长 prompt 对应的任务可能天生就更难，而不一定是模型的锅。</p>
+<p>作者在文中反复强调要<strong>谨慎解读这些趋势</strong>：性能低谷不一定意味着模型在该长度上有缺陷，也可能是该长度的数据本身更复杂。这一点在图 2 的注释里也特别标注了。</p>
+<p>此外，作者还发现 <strong>StarCoder 在 RepoBench-P 上是个不太可靠的基准模型</strong>——它常常在&#x27;不做任何检索&#x27;（Baseline）的情况下反而表现最好。作者给出两点推测（明确标注为 speculation）：</p>
+<ol class="md-list" start="1">
+<li>StarCoder 在仓库级补全上泛化能力有限，难以有效利用跨文件片段；</li>
+<li>输入序列长度可能才是关键因素——IF 设置下 Gold-Only（1600 token）和 Baseline（6400 token）的差异佐证了这一点，但更多 token 并不总带来更好性能，这与 Codex 的表现相反。</li>
+</ol>
+<p>正因为 StarCoder 表现不一致，作者把它在 RepoBench-P 上的结果单独放在附录，仅供参考。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">原文事实：Python 上 StarCoder 在中等长度出现性能下降，Codex 更稳定</span> | <span class="highlight-tag">原文事实：Java 上两个模型都随上下文变长而性能下降</span> | <span class="highlight-tag">作者推测（非确证）：性能差异可能与训练数据长度分布及 prompt 内在难度有关</span> | <span class="highlight-tag">StarCoder 在 RepoBench-P 上常在无检索的 Baseline 下表现最好，被判定为不可靠基准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">分析基于 12 万条样本（Python、Java 各 6 万），覆盖 2K 和 8K 长度</span> | <span class="data-tag">IF 设置下 Gold-Only 分配 1600 token、Baseline 分配 6400 token，更多 token 未必更好</span> | <span class="data-tag">推理配置：temperature=0.2，每次预测生成 64 token，截取首个非注释行为输出</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                结论与研究意义
+            </h3>
+            <div class="section-content"><p>把主实验和消融的结论串起来，RepoBench 这套基准给整个仓库级代码补全研究留下了几条清晰的启示。</p>
+<p><strong>从任务层面：</strong> 三个子任务各司其职又相互支撑——RepoBench-R 证明<strong>语义检索器是找对片段的关键</strong>；RepoBench-C 揭示<strong>首次跨文件使用是最难的场景</strong>；RepoBench-P 则给出最实用的三条结论：</p>
+<ol class="md-list" start="1">
+<li><strong>跨文件上下文哪怕随机拼入也能提升性能</strong>——说明外部代码信息本身就有价值；</li>
+<li><strong>有效检索优于随机检索</strong>——检索质量能实实在在转化为补全收益；</li>
+<li><strong>片段摆放顺序有讲究</strong>——越相关的片段越该靠近待补全的那一行。</li>
+</ol>
+<p><strong>从方法设计层面：</strong> 消融实验给出了几条可直接落地的经验——用 XFC+IS+IFC-Short 拼 prompt 最有效；检索时保留 3~5 行作查询就够了，贪多反而有害。</p>
+<p><strong>从模型能力层面：</strong> StarCoder 与 Codex 的对比暴露了一个值得深挖的问题——<strong>不同模型对上下文长度的适应能力差异巨大</strong>。这为未来研究长上下文代码模型指明了方向：光有长上下文窗口不够，模型还得真正学会利用长上下文里的有用信息，而不是被噪声淹没。</p>
+<p>本质上，RepoBench 的最大价值在于——<strong>它第一次把&#x27;仓库级代码补全&#x27;这个真实但被忽视的场景，拆解成可测量、可对比、可分析的标准任务。</strong> 这为后续长上下文代码模型的研发与评测，搭好了一把可靠的标尺。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三个子任务互相支撑，共同覆盖检索→补全→端到端的完整工作流</span> | <span class="highlight-tag">RepoBench-P 三条核心结论对实践最具指导意义</span> | <span class="highlight-tag">不同模型对上下文长度的适应能力差异是未来研究的关键方向</span> | <span class="highlight-tag">RepoBench 首次把仓库级补全场景标准化，为长上下文代码模型评测提供标尺</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最佳 prompt 策略：XFC+IS+IFC-Short</span> | <span class="data-tag">最佳检索查询长度：保留 3~5 行</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>RepoBench 是首个专门面向仓库级（跨文件）代码自动补全评估的基准，填补了以往评测只关注单文件场景的空白，更贴近真实编程中跨文件调用与导入的实际情况。</li>
+<li>该基准将补全任务系统拆分为三个互联子任务：RepoBench-R（检索，从项目其他文件找出真正会被用到的代码片段）、RepoBench-C（补全，基于已拼好的上下文预测下一行）、RepoBench-P（端到端流水线，将检索与补全串联，最贴近真实场景）。</li>
+<li>评测设计了三种遮盖设置——Cross-File-First（XF-F，遮住跨文件行的首次出现，最难，无文件内先例可参考）、Cross-File-Random（XF-R，遮住非首次随机出现）等，用以区分模型对长距离跨文件上下文的真实理解能力。</li>
+<li>数据来源分工明确：github-code 数据集（截至2022年3月）用于构建训练数据，同时支持 Python 和 Java 两种语言；微调是可选的，强模型可能本身已具备跨文件能力。</li>
+<li>检索任务的核心发现：UniXcoder 全面领先，得益于多模态对比学习（MCL）和跨模态生成（CMG）训练方式，语义检索显著优于随机与词法检索，且检索是整个流水线的第一环，检索不准则后续补全无从谈起。</li>
+<li>端到端流水线（RepoBench-P）实验揭示了不同检索策略对最终补全效果的显著影响，并通过 Prompt 构建消融实验（文件内上下文、导入语句、跨文件上下文的不同组合）解释了如何拼接上下文最有效。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">问题定位精准：抓住了'真实编程跨文件'与'现有评测局限于单文件'之间的核心矛盾，具有明确的现实动机和填补空白的价值。</li>
+<li class="strength-item">基准设计系统而模块化：将补全拆解为检索、补全、端到端三个互联子任务，既能独立诊断各环节能力，又能评估整体流水线，方法论清晰。</li>
+<li class="strength-item">实验充分且具有实践指导性：覆盖多种检索方法与不同规模补全模型，并配有 Prompt 构建消融实验，为后续研究提供了可复现的实证参考与工程建议。</li>
+<li class="strength-item">双语言支持（Python 和 Java）提升了基准的通用性和适用范围。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">数据截止于2022年3月，且多个被评测模型（StarCoder、CodeGen）本身就用 github-code 训练过，存在潜在的数据污染/训练-测试重叠风险，可能高估模型表现。</li>
+<li class="weakness-item">'下一行预测 + Exact Match'的评测粒度较窄，EM 指标过于严格，可能无法充分反映语义正确但表述不同的补全，实际编程中的多行/块级补全场景未被覆盖。</li>
+<li class="weakness-item">仅支持 Python 和 Java 两种语言，对弱类型脚本语言、C/C++ 等编译型语言的泛化能力未验证。</li>
+<li class="weakness-item">检索片段的'黄金标准'（真正会被用到的片段）如何界定与标注，其客观性和噪声情况在概要中未充分说明，可能影响 RepoBench-R 评测的可靠性。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为仓库级代码补全工具（如 Copilot 类系统）的研发与迭代提供了标准化评测标尺，推动评测从单文件走向更真实的跨文件场景。</li>
+<li class="question-item">验证了检索环节在端到端补全中的关键地位，提示业界应重视高质量语义检索器（如 UniXcoder）的构建，而非仅堆叠更大的补全模型。</li>
+<li class="question-item">Prompt 构建消融的结论对 RAG 式代码补全的工程实践有直接指导意义，明确了跨文件上下文与导入语句拼接的价值。</li>
+<li class="question-item">为后续研究长距离依赖建模、跨文件上下文理解与检索增强生成提供了明确的基准与改进方向。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告完整度高、可读性极佳、洞察有深度，但存在部分数字缺乏原文依据的准确性风险，以及附录章节内容重复的结构问题，需重点核查事实并精简冗余。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告语言通俗、类比出色、对附录消融分析的解读深入且诚实，但严重遗漏了原文第 4 章三大子任务的主实验结果，且 section 编号断档暴露结构缺陷，补齐主实验内容后可达优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">报告清晰度和价值性突出，通俗解读到位、批判分析严谨，但存在 section_6 与 7/8/9 的整体性重复这一重大结构缺陷，以及表号引用错误和疑似编造的推理配置等准确性问题，需重点修改后方能达到优秀水平。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:54
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

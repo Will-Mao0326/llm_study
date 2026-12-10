@@ -1,0 +1,374 @@
+/* ============================================================
+   Light Theme Override
+   Default: light (set by theme.js on <html>)
+   Dark: original :root values remain untouched
+   ============================================================ */
+
+:root[data-theme="light"] {
+  /* Backgrounds */
+  --bg-primary: #f8f9fb;
+  --bg-secondary: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f0f2f5;
+  --bg-glass: rgba(255, 255, 255, 0.85);
+  --bg: #f0f1f5;
+
+  /* Borders */
+  --border: #e2e4e9;
+  --border-subtle: #eef0f3;
+  --border-hi: rgba(0, 0, 0, 0.1);
+  --border-glow: #7c3aed;
+
+  /* Text */
+  --text-primary: #1a1a2e;
+  --text-secondary: #4a4a60;
+  --text-muted: #8888a0;
+  --text: #1a1a2e;
+  --text2: #4a4a60;
+  --text3: #6a6a80;
+
+  /* Shadows */
+  --shadow-soft: 0 4px 24px rgba(0, 0, 0, 0.06);
+  --shadow-glow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  --shadow-glow-gold: 0 4px 20px rgba(212, 175, 55, 0.1);
+  --shadow-glow-ink: 0 4px 20px rgba(74, 111, 165, 0.1);
+
+  /* Accent colors — deeper for contrast on white */
+  --accent-purple: #7c3aed;
+  --accent-blue: #2563eb;
+  --accent-cyan: #0891b2;
+  --accent-green: #16a34a;
+  --accent-orange: #ea580c;
+  --accent-red: #dc2626;
+  --accent-pink: #db2777;
+  --accent-gold: #b8860b;
+  --accent-gold-light: #d4a017;
+  --accent-ink: #2563eb;
+  --accent-ink-light: #3b82f6;
+  --accent-jade: #059669;
+  --accent-jade-light: #10b981;
+  --accent-vermillion: #dc2626;
+  --accent-teal: #0d9488;
+  --gold: #b8860b;
+  --gold-l: #d4a017;
+  --gold-d: #8b6914;
+
+  /* Gradients */
+  --gradient-gold: linear-gradient(135deg, #d4af37, #f4d47c);
+  --gradient-ink: linear-gradient(135deg, #2563eb, #3b82f6);
+  --gradient-jade: linear-gradient(135deg, #059669, #10b981);
+  --gradient-purple: linear-gradient(135deg, #7c3aed, #a78bfa);
+  --gradient-agentic: linear-gradient(135deg, #7c3aed, #db2777);
+  --gradient-illustrated: linear-gradient(135deg, #6366f1, #a855f7, #ec4899);
+  --gradient-blue: linear-gradient(135deg, #2563eb, #0891b2);
+  --gradient-green: linear-gradient(135deg, #16a34a, #059669);
+  --gradient-warm: linear-gradient(135deg, #ea580c, #dc2626);
+  --gradient-premium: linear-gradient(135deg, #d4af37, #c4a962, #f4d47c, #c4a962, #d4af37);
+}
+
+/* Reduce body::before glow overlays in light mode */
+[data-theme="light"] body::before {
+  opacity: 0.15;
+}
+
+/* ============================================================
+   Hero title gradient fix — all report pages
+   The dark theme uses white→color gradients which are
+   invisible on white. Override with deep colored gradients.
+   ============================================================ */
+[data-theme="light"] .hero-title {
+  background: linear-gradient(135deg, #1a1a2e 0%, #4f46e5 50%, #7c3aed 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+/* Nav logo gradient text — make readable on white */
+[data-theme="light"] .nav-logo {
+  background: var(--gradient-purple) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+/* Card close button & interactive elements */
+[data-theme="light"] .card-x {
+  background: rgba(0, 0, 0, 0.05);
+  color: #4a4a60;
+}
+[data-theme="light"] .card-x:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: #1a1a2e;
+}
+[data-theme="light"] .card-tag {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.08);
+}
+
+/* Legend row hover in light mode */
+[data-theme="light"] .legend-row:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+[data-theme="light"] .legend-row.active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* Tip (tooltip) shadow fix */
+[data-theme="light"] .tip {
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.04) inset;
+}
+[data-theme="light"] .tip::after {
+  background: var(--bg-card);
+  border-right-color: var(--border-hi);
+  border-bottom-color: var(--border-hi);
+}
+
+/* ============================================================
+   Treasure Map — light mode deep overhaul
+   ============================================================ */
+
+/* Give the map viewport a warm parchment-like background */
+[data-theme="light"] .map-viewport {
+  background: #e8e4dc;
+}
+
+/* Make the map image more vivid and saturated */
+[data-theme="light"] .bg-image.loaded {
+  opacity: 0.75;
+  filter: saturate(1.2) brightness(1.05);
+}
+
+/* Tone down the nebula but keep subtle color */
+[data-theme="light"] .bg-nebula {
+  opacity: 0.25;
+  mix-blend-mode: multiply;
+}
+
+/* Grid lines — subtle warm tone */
+[data-theme="light"] .bg-grid {
+  background-image:
+    linear-gradient(rgba(120, 100, 60, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 100, 60, 0.06) 1px, transparent 1px);
+}
+
+/* Vignette — warm edge darkening for parchment feel */
+[data-theme="light"] .bg-vignette {
+  background: radial-gradient(ellipse 80% 70% at 50% 50%, transparent 40%, rgba(180, 170, 150, 0.3) 100%);
+}
+
+/* Topbar — warm tinted glass */
+[data-theme="light"] .topbar {
+  background: rgba(248, 245, 240, 0.92) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+}
+
+/* Search input in light mode */
+[data-theme="light"] .search-wrap input {
+  background: rgba(0, 0, 0, 0.04);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1a1a2e;
+}
+[data-theme="light"] .search-wrap input:focus {
+  border-color: #b8860b;
+  background: rgba(0, 0, 0, 0.02);
+  box-shadow: 0 0 0 3px rgba(184, 134, 11, 0.1);
+}
+[data-theme="light"] .search-wrap input::placeholder {
+  color: #8a8778;
+}
+
+/* Legend panel — solid white with shadow */
+[data-theme="light"] .legend {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+}
+
+/* Minimap */
+[data-theme="light"] .minimap {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  opacity: 0.85;
+}
+
+/* Zoom control buttons */
+[data-theme="light"] .cbtn {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #4a4a60;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .cbtn:hover {
+  border-color: #b8860b;
+  color: #b8860b;
+  background: rgba(255, 255, 255, 1);
+}
+
+/* Detail card overlay */
+[data-theme="light"] .card {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.08);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.15);
+}
+
+/* Loading screen */
+[data-theme="light"] .loading {
+  background: #f0f1f5;
+}
+
+/* ============================================================
+   Nav / Topbar overrides (report pages hardcode dark bg)
+   ============================================================ */
+[data-theme="light"] .nav {
+  background: rgba(255, 255, 255, 0.95) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+[data-theme="light"] .nav a {
+  color: #4a4a60;
+}
+[data-theme="light"] .nav a:hover {
+  color: #7c3aed;
+}
+
+/* ============================================================
+   Report sections & cards
+   ============================================================ */
+[data-theme="light"] .section {
+  border-color: rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .section-card,
+[data-theme="light"] .insight-card,
+[data-theme="light"] .metric-card {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+}
+
+/* ============================================================
+   History mode buttons — match top mode selector vibrancy
+   ============================================================ */
+[data-theme="light"] .history-mode.xray {
+  background: rgba(212, 175, 55, 0.15);
+  color: #92700c;
+  border-color: rgba(212, 175, 55, 0.4);
+}
+[data-theme="light"] .history-mode.xray:hover {
+  background: rgba(212, 175, 55, 0.25);
+}
+[data-theme="light"] .history-mode.read {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.3);
+}
+[data-theme="light"] .history-mode.read:hover {
+  background: rgba(37, 99, 235, 0.18);
+}
+[data-theme="light"] .history-mode.agentic {
+  background: rgba(192, 132, 252, 0.12);
+  color: #7c3aed;
+  border-color: rgba(192, 132, 252, 0.35);
+}
+[data-theme="light"] .history-mode.agentic:hover {
+  background: rgba(192, 132, 252, 0.22);
+}
+[data-theme="light"] .history-mode.threepass {
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.3);
+}
+[data-theme="light"] .history-mode.threepass:hover {
+  background: rgba(22, 163, 74, 0.18);
+}
+[data-theme="light"] .history-mode.eli5 {
+  background: rgba(234, 88, 12, 0.1);
+  color: #c2410c;
+  border-color: rgba(234, 88, 12, 0.3);
+}
+[data-theme="light"] .history-mode.eli5:hover {
+  background: rgba(234, 88, 12, 0.18);
+}
+[data-theme="light"] .history-mode.illustrated {
+  background: rgba(99, 102, 241, 0.1);
+  color: #4f46e5;
+  border-color: rgba(99, 102, 241, 0.3);
+}
+[data-theme="light"] .history-mode.illustrated:hover {
+  background: rgba(99, 102, 241, 0.2);
+}
+[data-theme="light"] .history-link.source-link {
+  background: rgba(37, 99, 235, 0.08);
+  color: #1d4ed8;
+}
+[data-theme="light"] .history-link.source-link:hover {
+  background: rgba(37, 99, 235, 0.15);
+}
+[data-theme="light"] .history-link.arxiv-link {
+  background: rgba(22, 163, 74, 0.08);
+  color: #15803d;
+}
+[data-theme="light"] .history-link.arxiv-link:hover {
+  background: rgba(22, 163, 74, 0.15);
+}
+
+/* ============================================================
+   Treasure Map — move toggle button to left of zoom controls
+   ============================================================ */
+body.has-ctrls #theme-toggle {
+  top: 24px;
+  right: 70px;
+}
+
+/* ============================================================
+   Theme Toggle — text tab label (day/night)
+   ============================================================ */
+
+/* In-nav variant: right-most text tab, matches nav link styling */
+#theme-toggle.in-nav {
+  margin-left: auto;
+  position: static;
+  color: var(--text-muted);
+  font-size: 0.8em;
+  font-weight: 500;
+  padding: 6px 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  line-height: 1.4;
+  transition: color 0.3s, border-color 0.3s;
+}
+#theme-toggle.in-nav:hover {
+  color: var(--accent-blue, #2563eb);
+  border-bottom-color: var(--accent-blue, #2563eb);
+}
+
+/* Fallback variant: fixed text pill in the top-right corner (pages with no nav) */
+#theme-toggle:not(.in-nav) {
+  position: fixed;
+  top: 80px;
+  right: 24px;
+  z-index: 9999;
+  border: 1px solid var(--border, #e2e4e9);
+  background: var(--bg-card, #ffffff);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #1a1a1a);
+  padding: 8px 14px;
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  line-height: 1;
+  white-space: nowrap;
+}
+#theme-toggle:not(.in-nav):hover {
+  transform: scale(1.05);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
+}
+#theme-toggle:not(.in-nav):active {
+  transform: scale(0.97);
+}

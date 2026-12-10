@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 深入探究大语言模型的持续预训练：洞见与启示</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 深入探究大语言模型的持续预训练：洞见与启示">
+<meta property="og:description" content="作者用一个覆盖159个领域的大规模新基准，系统揭示了大语言模型在持续预训练中如何积累知识、遗忘旧知识以及在领域间迁移，并发现随机领域顺序整体上更利于迁移与抗遗忘，而相似顺序只在专精单一领域时占优。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者用一个覆盖159个领域的大规模新基准，系统揭示了大语言模型在持续预训练中如何积累知识、遗忘旧知识以及在领域间迁移，并发现随机领域顺序整体上更利于迁移与抗遗忘，而相似顺序只在专精单一领域时占优。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">深入探究大语言模型的持续预训练：洞见与启示</div>
+  <div class="hero-meta">Çağatay Yıldız, Nishaanth Kanna Ravichandran, Nitin Sharma, Matthias Bethge, Beyza Ermis | arXiv:2402.17400v2 (University of Tübingen & Cohere for AI)</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理实证研究）</span>
+    <span class="tag">持续学习</span> <span class="tag">大语言模型</span> <span class="tag">领域自适应预训练</span> <span class="tag">灾难性遗忘</span> <span class="tag">知识迁移</span>
+  </div>
+  <div class="hero-sentence">作者用一个覆盖159个领域的大规模新基准，系统揭示了大语言模型在持续预训练中如何积累知识、遗忘旧知识以及在领域间迁移，并发现随机领域顺序整体上更利于迁移与抗遗忘，而相似顺序只在专精单一领域时占优。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2402.17400" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 9 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么要研究大模型的“持续学习”？</h4>
+<p>想象一下，你花了几个月、烧了几十万美元训练出一个大语言模型（LLM）。可是世界在不断变化，新知识、新领域层出不穷。难道每来一批新数据，就要把整个模型推倒重来、从头再训一遍吗？</p>
+<p><strong>这显然太贵、也太不环保了。</strong> 作者指出，从零训练大模型的财务和生态成本已经引起了广泛担忧。于是，一个更聪明的思路应运而生——<strong>持续学习（Continual Learning, CL）</strong>：让模型像人一样，在原有知识的基础上不断学习新东西，而不用每次都从头开始。</p>
+<h4 class="md-h3">两条技术路线</h4>
+<p>在大模型的语境下，持续学习主要分成两派：</p>
+<ol class="md-list" start="1">
+<li><strong>持续微调（continual fine-tuning）</strong>：在一连串下游任务上一个接一个地微调模型。</li>
+<li><strong>持续领域自适应预训练（continual domain-adaptive pretraining）</strong>：不断用新领域的原始文本更新模型，让它适应新领域，而无需彻底重训。</li>
+</ol>
+<p>本文聚焦的是<strong>第二条路线</strong>。</p>
+<h4 class="md-h3">一个容易被忽略的挑战</h4>
+<p>这里有个关键点：真正理想的持续学习，不仅要做到知识在领域间顺畅迁移、不发生<strong>灾难性遗忘</strong>（catastrophic forgetting，即学了新的就忘了旧的），还要能在<strong>不需要为每个任务显式标注“这是哪个领域”</strong>的情况下正常工作。换句话说，模型得自己“悟”出该用什么知识，而不是靠人手把手告诉它。这正是现实场景中最难的地方。</p>
+<h4 class="md-h3">现有工作的三大局限</h4>
+<p>作者梳理后发现，之前的研究普遍存在几个问题：</p>
+<ul class="md-list">
+<li><strong>规模太小</strong>：大多只研究小模型，或只用了很少几个训练领域。</li>
+<li><strong>最相关的工作也不够全面</strong>：即便是最接近的 Gururangan 等人（2020）的工作，也只在 RoBERTa 上用了<strong>四个大领域</strong>评估迁移能力。</li>
+<li><strong>传统基准不适用</strong>：像 split CIFAR-100、Tiny ImageNet 这些经典的持续学习基准，数据和模型规模都太小，根本反映不出大模型持续预训练的独特挑战。</li>
+</ul>
+<p><strong>正是这些空白，催生了本文的工作。</strong> 作者想回答一个根本问题：当我们让一个大模型在几百个真实领域上不断学习时，它到底是怎么积累知识、又是怎么遗忘的？</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">从零重训大模型成本高昂且不环保，持续学习是保持模型与时俱进的关键策略</span> | <span class="highlight-tag">本文聚焦'持续领域自适应预训练'，而非更常见的'持续微调'</span> | <span class="highlight-tag">理想的持续学习应无需为每个任务显式识别领域，这是现实场景的核心难点</span> | <span class="highlight-tag">现有研究普遍局限于小模型或少数领域，缺乏跨架构、跨规模的系统评估</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最相关的Gururangan等(2020)工作仅在RoBERTa上评估了4个大领域</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与新基准
+            </h3>
+            <div class="section-content"><h4 class="md-h2">本文到底做了什么新东西？</h4>
+<p>作者最大的贡献，是搭建了一个<strong>远超以往规模的持续预训练基准</strong>。他们没有像前人那样只用几个领域，而是基于 <strong>M2D2 数据集</strong>（Massively Multi-Domain Dataset），构建了一个横跨 <strong>159 个领域、约 66 亿 token</strong> 的实验平台。这些领域来自维基百科和语义学者数据库（Semantic Scholar），并且是<strong>层级化组织</strong>的——大领域下面还细分了小领域。</p>
+<h4 class="md-h3">领域之间有多相似？</h4>
+<p>为了后续研究“训练顺序”的影响，作者先量化了各领域之间的语义相似度。他们用 Sentence-BERT 给每个领域算出一个“语义指纹”（嵌入向量），然后两两计算余弦相似度。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig1.png" alt="Figure 1 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>从上图可以清楚看到，对角线上有<strong>两个大方块</strong>，分别对应维基百科（Wiki）部分和学术论文（S2ORC）部分——<strong>同一大类内部的领域彼此更相似</strong>，这很符合直觉。</p>
+<p>如果把这些领域的平均嵌入用 t-SNE 降到二维平面看，就更直观了：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>维基领域和自然科学领域各自聚成了清晰的两簇。有趣的是，“艺术”和“哲学”虽然来自 S2ORC 学术部分，却离维基更近——因为它们本质上是社会科学，而 S2ORC 的其余部分都是自然科学。</p>
+<h4 class="md-h3">论文的五点核心发现</h4>
+<p>作者在引言（Introduction）中明确列出了五点主要论断（注意：这与摘要中的措辞略有不同，此处以引言版本为准）：</p>
+<ol class="md-list" start="1">
+<li><strong>持续预训练能改善所有尺寸的 GPT2 模型，但 Llama2-7B 反而受损</strong>。原因是绝大多数训练领域对 Llama2-7B 来说太小了，不足以让它进一步适应。</li>
+<li><strong>持续预训练在所有模型家族和尺寸上都胜过单独的领域自适应预训练</strong>。而且在相关领域上训练能增强知识迁移，从而在打造某个领域的“专家模型”时表现更好。</li>
+<li><strong>最终性能与模型规模正相关</strong>，但令人意外的是，<strong>越小的模型学习和遗忘的幅度都越大</strong>。</li>
+<li><strong>随机打乱训练领域的顺序，能带来正向迁移并减少遗忘</strong>。</li>
+<li><strong>持续预训练的“课程安排”（curriculum）决定了下游任务的表现</strong>。</li>
+</ol>
+<p>&gt; 补充说明：摘要中曾提到“本文研究的都是小于 1.5B 的模型”，但正文明确指出，最大的 GPT2-XL 与 Llama2-7B 在<strong>模型规模和架构上其实相当</strong>，二者的关键差异在训练数据量。因此把结论简单概括为“只研究小模型”并不严谨。</p>
+<p><strong>这五点发现，构成了理解全文的骨架。</strong> 后续各章节都是在为这些论断提供细致的实证支撑。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基于M2D2数据集构建了横跨159个领域、约66亿token的大规模持续预训练基准</span> | <span class="highlight-tag">同一大类内部的领域语义更相似，Wiki与S2ORC形成两个清晰聚类</span> | <span class="highlight-tag">五点核心发现：GPT2受益而Llama2-7B受损、持续预训练优于DAPT、性能与规模正相关但小模型学得快忘得也快、随机顺序利于迁移、课程安排决定下游表现</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">M2D2数据集共236个领域、8.5B token，本文筛选后使用159个领域、约6.6B token</span> | <span class="data-tag">计算领域相似度时每个领域采样10K样本，OpenWebText采样50K样本</span> | <span class="data-tag">GPT2-XL与Llama2-7B规模相当，但训练数据分别为9B token与2T token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                方法与实验设置
+            </h3>
+            <div class="section-content"><h4 class="md-h2">实验是怎么搭起来的？</h4>
+<h4 class="md-h3">训练流程：一个接一个地学</h4>
+<p>持续预训练的流程其实很直白。作者从一个已经在通用语料 D0（比如网页、书籍）上训练好的模型 M0 出发，然后准备一串领域语料 {D1, D2, …, DN}。</p>
+<p><strong>每一步，模型都在前一步的基础上继续学新领域。</strong> 具体来说：模型 M(i-1) 在新语料 Di 上训练一轮（一个 epoch），得到更新后的模型 Mi。训练目标就是模型本来的目标——比如自回归模型用的“预测下一个词”。</p>
+<p>换句话说，模型像一个学生，先学第一门课，再在此基础上学第二门、第三门……我们关心的是：学到后面，前面的还记得吗？新学的能帮上未来的忙吗？</p>
+<h4 class="md-h3">两种训练顺序：这是本文的一大巧思</h4>
+<p>为了研究“上课顺序”对学习效果的影响，作者设计了两种领域排列方式：</p>
+<ul class="md-list">
+<li><strong>相似顺序（similar-order）</strong>：语义相近的领域一个接一个排列。起点是与 OpenWebText 最相似的“文化”领域，然后按相似度依次挑选下一个。就像先学微积分再学线性代数，循序渐进。</li>
+<li><strong>随机顺序（random-order）</strong>：把所有领域完全打乱。就像今天学数学、明天学历史、后天学物理，跳来跳去。</li>
+</ul>
+<h4 class="md-h3">用到的模型</h4>
+<p>作者测试了两大类架构：</p>
+<ul class="md-list">
+<li><strong>仅解码器模型（decoder-only）</strong>：GPT2-S、GPT2-M、GPT2-L、GPT2-XL，以及 Llama2-7B。</li>
+<li><strong>RoBERTa 系列（RoBERTa-base 和 RoBERTa-large）</strong>：需要特别指出，<strong>RoBERTa 本质上是仅编码器（encoder-only）的掩码语言模型</strong>——它通过“完形填空”的方式学习，而非像 GPT 那样逐词生成。（原文正文中曾将其表述为 encoder-decoder，这一措辞并不精确，本报告统一按其真实架构 encoder-only 来理解。）</li>
+</ul>
+<h4 class="md-h3">评估指标：如何量化“学会了”和“忘掉了”</h4>
+<p>这是理解后续结果的钥匙。作者先设了两条基线：</p>
+<ul class="md-list">
+<li><strong>零样本困惑度（ZS）</strong>：原始模型不做任何领域调整时的表现，是最低的“及格线”。</li>
+<li><strong>领域自适应预训练困惑度（DAPT）</strong>：单独为每个领域训练一个专用模型后的表现，是持续学习要努力<strong>超越</strong>的目标。<strong>超越 DAPT 正是持续预训练的首要目标</strong>——它意味着“长期不断地学”比“为每个领域单独训一个模型”更划算。</li>
+</ul>
+<p>然后是核心的持续学习指标：</p>
+<ul class="md-list">
+<li><strong>持续预训练困惑度（CPT）</strong>：模型 Mi 在它刚学完的最新领域 Di 上的表现，反映“当下学得好不好”。</li>
+<li><strong>最后检查点（LC）</strong>：最终模型 MN 在<strong>所有</strong>训练过的领域上的表现，反映“最后到底记住了多少、迁移了多少”。</li>
+<li><strong>遗忘（FG）</strong>：某个旧领域上，当前表现与历史最好表现之间的差距——差得越多，忘得越狠。</li>
+<li><strong>前向/后向迁移</strong>：把某个检查点拿到<strong>未见过（前向）</strong>或<strong>见过（后向）</strong>的领域上测，看知识能否迁移。</li>
+</ul>
+<p>所有指标都用<strong>中位数</strong>而非平均值来汇总。为什么？因为偶尔某个领域会出现异常高的困惑度（离群值），中位数能有效抵抗这种干扰。作者也验证过：除了离群样本，中位数和平均值的差异不到 1%。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">持续预训练即在前一步模型基础上依次学习新领域，每领域训练一个epoch后保存检查点</span> | <span class="highlight-tag">设计相似顺序与随机顺序两种领域排列，是研究训练课程影响的核心手段</span> | <span class="highlight-tag">RoBERTa是仅编码器（encoder-only）掩码语言模型，原文'encoder-decoder'的表述不够精确</span> | <span class="highlight-tag">超越DAPT基线是持续预训练的首要目标，意味着长期训练优于逐领域单独适应</span> | <span class="highlight-tag">所有指标用中位数汇总以抵抗离群值，中位数与均值差异小于1%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">使用Adam优化器，batch size为16，在NVIDIA A100 GPU上训练</span> | <span class="data-tag">DeepSpeed自动配置：dropout率0.2，自动学习率选择</span> | <span class="data-tag">每个验证/测试集包含超过100万token</span></div>
+            <div class="sec-formulas"><div class="formula-item">ZS = median(z_1:N)，DAPT = median(f_1:N)</div><div class="formula-item">CPT = median(p_1^1, ..., p_N^N)，LC = median(p_1:N^N)</div><div class="formula-item">FG = median(f_2, ..., f_N)，其中 f_c ≡ p_n^c − min(p_n^{1:c−1})</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                核心发现：持续学习效能与模型规模
+            </h3>
+            <div class="section-content"><h4 class="md-h2">持续预训练到底有没有用？</h4>
+<h4 class="md-h3">对 GPT2 家族：稳赚不赔</h4>
+<p>先看最基本的问题：持续学习值不值得做？作者对比了“最后检查点”和“零样本”两个面板，结果很明确——<strong>GPT2 系列模型在持续学习结束后，在所有训练过的领域上的困惑度都变得更好了</strong>，说明它们确实积累了大量知识。而且这种改善在<strong>随机顺序</strong>训练下更明显。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig3.png" alt="Figure 3 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>上图展示了不同模型尺寸、不同训练顺序下的测试困惑度（越低越好），并标出了零样本和领域自适应两条基线作参照。更关键的是：<strong>持续预训练的困惑度始终优于领域自适应预训练（DAPT）</strong>。</p>
+<p><strong>这带来一个非常实用的结论</strong>：如果你想得到一批覆盖多个领域的“专家模型”，与其为每个领域单独训一个，不如做持续学习、在领域切换处保存检查点——后者是更优的策略。</p>
+<h4 class="md-h3">对 Llama2-7B：反而越训越差</h4>
+<p>可是当作者转向 Llama2-7B 时，出现了一个令人意外的反转：<strong>额外训练（包括领域自适应）总是让它的困惑度变糟</strong>，和 GPT2 的结论完全相反。</p>
+<p>为什么会这样？作者深挖后发现：GPT2-XL 和 Llama2-7B 尺寸相当、架构相似，但<strong>训练数据天差地别</strong>——GPT2-XL 只用了 90 亿 token 的网页数据，而 Llama2-7B 用的是 <strong>2 万亿 token 的互联网级基础数据</strong>。</p>
+<p><strong>直觉上，一个见多识广的“学霸”，你再拿一小本笔记去教它，反而可能把它教糊涂了。</strong> 作者据此推测：在相对很小的语料上做额外训练，会拖累 Llama2-7B。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig17.png" alt="Figure 17 (论文原图, 第19页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 17 (论文原图, 第19页)</figcaption>
+</figure></p>
+<p>上图验证了这个假设：横轴是领域大小，纵轴是自适应后的困惑度（相对零样本归一化，正值表示变差）。左边的 Llama2-7B 在领域小于 75 MB 时几乎从不改善，超过 100 MB 后才收敛到有益；而 GPT2-XL 在几乎所有领域（仅 6 个例外）上都能获得改善。<strong>结论：Llama2-7B 只在相对大的领域（&gt;100 MB）上做额外预训练才有用。</strong></p>
+<h4 class="md-h2">模型规模如何影响学习、遗忘与最终表现？</h4>
+<h4 class="md-h3">规律一：越大越强</h4>
+<p>与近年的“缩放定律”研究一致，模型尺寸与性能<strong>完美正相关</strong>——无论 DAPT、CPT 还是 LC 指标，也无论哪种顺序，都是越大越好（随机顺序取得更好的最终性能）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig4.png" alt="Figure 4 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>上图展示了持续预训练过程中的中位后向迁移困惑度。可以看到，<strong>任何训练阶段的后向表现都与模型尺寸正相关</strong>，这也与初始的零样本困惑度一致。</p>
+<h4 class="md-h3">规律二：小模型学得最猛，也忘得最狠</h4>
+<p>那持续学习对哪种模型帮助更大？作者把持续学习中的困惑度减去零样本困惑度，看改善幅度。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig5.png" alt="Figure 5 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>在随机顺序下，<strong>改善幅度与模型尺寸成反比</strong>——这其实很好理解：大模型本来就表现很好，提升空间自然小；小模型底子薄，一学就进步明显。平均下来的改善趋势是 GPT2-S &gt; GPT2-M &gt; GPT2-L，唯独 GPT2-XL 意外排到了第二。</p>
+<h4 class="md-h3">规律三：越大越不容易遗忘</h4>
+<p>最后看遗忘。<strong>Figure 3 的“forgetting”面板</strong>显示：最小的模型忘得最多，最大的模型忘得最少（GPT2-M 和 GPT2-L 在换顺序时会互换位置）。</p>
+<p><strong>本质上，扩大模型规模是缓解遗忘的一条可行途径</strong>——尽管即便是最大的模型，也仍会遗忘一部分。需要提醒的是，Llama2-7B 的遗忘数字要谨慎看待，因为它的困惑度整体上根本没改善。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT2家族持续预训练后所有领域困惑度都改善，且始终优于DAPT基线</span> | <span class="highlight-tag">持续学习+领域切换处检查点，是打造多领域专家模型的更优策略</span> | <span class="highlight-tag">Llama2-7B反而越训越差，因其2T token的雄厚底子让小领域数据反成干扰</span> | <span class="highlight-tag">模型越大最终性能越好（正相关），但越小的模型学习和遗忘幅度都越大</span> | <span class="highlight-tag">扩大模型规模可缓解遗忘，但即便最大模型也仍有一定遗忘</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT2-XL训练数据9B token，Llama2-7B为2T token</span> | <span class="data-tag">Llama2-7B在领域<75MB时几乎不改善，>100MB后才收敛为有益</span> | <span class="data-tag">GPT2-XL仅在6个领域上领域自适应会变差</span> | <span class="data-tag">随机顺序下持续学习改善幅度与模型尺寸成反比</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                领域顺序与知识迁移分析
+            </h3>
+            <div class="section-content"><h4 class="md-h2">领域出场顺序真的会影响学习吗？</h4>
+<p>这是本文最有意思、也最需要小心解读的一部分。</p>
+<p>设想你要连续学习159门课程。一种排法是把内容相近的课排在一起（比如先学完所有数学课，再学所有物理课），我们叫它<strong>相似顺序（similar order）</strong>。另一种排法是完全打乱，随机穿插，我们叫它<strong>随机顺序（random order）</strong>。直觉上你可能觉得，相近的课排在一起会学得更顺、更扎实。那模型也是这样吗？</p>
+<p>答案出人意料：<strong>从整体的知识迁移和抗遗忘来看，随机顺序反而更好。</strong></p>
+<h4 class="md-h3">为什么随机顺序整体更优？</h4>
+<p>作者通过大量实验发现了一个关键的辩证结论，这里必须说清楚，因为它很反直觉：</p>
+<ul class="md-list">
+<li><strong>随机顺序</strong>：模型在训练过程中不断被迫在不同领域之间切换。这种&quot;东学一点西学一点&quot;的方式，让模型学到的知识更通用、更不容易遗忘旧领域。最终的整体性能（cumulative perplexity）和向后迁移（backward transfer）表现都更好。</li>
+<li><strong>相似顺序</strong>：把相近领域集中训练，确实能让模型在&quot;当下正在专攻的那个领域&quot;表现更强，也就是<strong>领域专精（domain specialization）更好</strong>。但代价是，当训练切换到差异较大的新领域时，之前专精的领域会遭遇明显的性能滑坡（遗忘更严重）。</li>
+</ul>
+<p>换句话说，<strong>相似顺序像&quot;填鸭式集训&quot;——短期内某科很强，但容易顾此失彼；随机顺序像&quot;交叉复习&quot;——每科都不至于太拔尖，但整体记得更牢、迁移得更广。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig18.png" alt="Figure 18 (论文原图, 第20页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 18 (论文原图, 第20页)</figcaption>
+</figure></p>
+<p>上图（Figure 18，GPT2-L）非常直观地展示了这一点。图中粉色线是向后迁移的困惑度（越低越好），黄色是零样本基线，绿色是持续预训练基线。左列是相似顺序，右列是随机顺序。可以清楚看到：<strong>在相似顺序下，当训练从Wiki部分切换到S2ORC（学术文献）部分时，Wiki相关领域的困惑度会剧烈恶化</strong>——这就是集中训练后切换领域造成的遗忘。而右列的随机顺序，向后困惑度的波动要平缓得多。</p>
+<h4 class="md-h3">迁移的正负还取决于&quot;目标领域是什么&quot;</h4>
+<p>作者进一步观察到一个细节：迁移是正向还是负向，很大程度上由<strong>被测试的那个领域自身的特性</strong>决定。有些领域天然容易从其他领域受益，有些则不然。这说明知识迁移不是一个简单的&quot;顺序好坏&quot;二元问题，而是领域之间语义关系的复杂函数。</p>
+<p>Figure 4 展示了持续预训练过程中向后迁移困惑度的中位数变化，灰色背景标注了不同训练阶段的边界，帮助我们看清领域切换时刻发生了什么。</p>
+<h4 class="md-h3">一句话记住这节</h4>
+<p>如果你的目标是<strong>打造一个在某个特定领域极强的专家模型</strong>，相似顺序（集中训练）是合理的。但如果你希望模型<strong>广泛、稳健地积累知识且不遗忘</strong>，那么随机穿插各领域的数据反而是更聪明的做法。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心辩证结论：随机顺序整体利于知识迁移与抗遗忘，相似顺序仅在领域专精上占优</span> | <span class="highlight-tag">相似顺序下，从Wiki切换到S2ORC会导致Wiki领域困惑度剧烈恶化（遗忘）</span> | <span class="highlight-tag">迁移的正负由被测试领域自身特性决定，而非单纯由训练顺序决定</span> | <span class="highlight-tag">随机顺序下向后困惑度波动更平缓，说明遗忘更轻</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 18显示GPT2-L相似顺序切换领域时Wiki困惑度显著退化</span> | <span class="data-tag">随机顺序的向后迁移困惑度波动明显小于相似顺序</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                下游任务表现与知识积累量化
+            </h3>
+            <div class="section-content"><h4 class="md-h2">困惑度降低了，模型真的&quot;更聪明&quot;了吗？</h4>
+<p>前面几节都在用<strong>困惑度（perplexity）</strong>衡量模型好坏。困惑度低，意味着模型对文本的预测更准。但一个自然的疑问是：困惑度的改善，能否真正转化为<strong>下游任务的实际能力</strong>？这才是我们真正关心的。</p>
+<p>为此，作者引入了 BIG-Bench 中五个与基准领域对应的下游任务来做检验：</p>
+<ul class="md-list">
+<li><strong>Arithmetic（算术）</strong>：1到5位数的加减乘除。</li>
+<li><strong>General Knowledge（常识问答）</strong>：例如&quot;一匹马有几条腿？&quot;。</li>
+<li><strong>Physics（物理）</strong>：给出物理应用题，让模型选出该用哪个公式（多选题形式）。</li>
+<li><strong>CS Algorithms（算法）</strong>：考察递归、栈使用和动态规划等计算思维。</li>
+<li><strong>Few-shot NLG（结构化数据生成语言）</strong>：从结构化数据生成连贯自然语言，模拟任务型对话助手。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig9.png" alt="Figure 9 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>Figure 9 展示了 GPT2-M 在两个下游任务上、在 L1 领域切换点捕捉到的表现。结果显示，随着相关领域的持续预训练，某些任务（如 CS Algorithms 和 Physics）的表现确实随之提升，说明<strong>领域知识的积累是能够转化为下游能力的</strong>。</p>
+<h4 class="md-h3">一个值得警惕的反例：Llama2-7B</h4>
+<p>但故事并非一路向好。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig12.png" alt="Figure 12 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p>Figure 12 给出了一个相当刺眼的结果：Llama2-7B 在 BIG-Bench 全部下游任务上，<strong>只训练了几个 L2 领域后，性能就立刻下滑，并且再也没能恢复到基座模型的水平</strong>。这提醒我们：对于本身已经很强的大模型，粗放的持续预训练反而可能损害它原有的通用能力。这与小模型（如 GPT2）上看到的&quot;越训越好&quot;形成了鲜明对比。</p>
+<h4 class="md-h3">一个新颖的方法：基于排名（rank-based）的知识迁移分析</h4>
+<p>这是本文方法论上的一个亮点。</p>
+<p>问题在于：很多细分（niche）领域根本没有现成的下游任务可以测。比如 cs.AI 这样一个具体子领域，你没法找到一个标准考试来评它。那怎么衡量模型在这些领域上到底学到了没有？</p>
+<p>作者设计了一套<strong>领域无关的排名分析法</strong>，大致流程是：</p>
+<ol class="md-list" start="1">
+<li>用 <strong>Sentence-BERT</strong> 对领域文本做句向量表示并聚类，找出每个语义簇的中心。</li>
+<li>从聚类中心提取<strong>关键词（keyword）</strong>——它代表这个领域的核心语义。</li>
+<li>再为关键词找一个语义相近的<strong>目标词（target word）</strong>。</li>
+<li>让模型在关键词的上下文下预测，看目标词在模型预测排名（rank）中的位置。<strong>排名越靠前，说明模型越&quot;理解&quot;这个领域的语义关联。</strong></li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig10.png" alt="Figure 10 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>Figure 10 展示了对持续预训练后的 Llama2-7B 检查点做这种排名分析的结果。这套方法的巧妙之处在于：<strong>它不依赖任何现成的下游任务，因此可以用来评估那些没有对应基准的冷门领域</strong>，极大扩展了知识积累量化的适用范围。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig14.png" alt="Figure 14 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p>Figure 14（GPT2-M）进一步印证了前面的核心发现：<strong>随机顺序的持续预训练，整体上帮助模型在 cs.AI 测试集上取得了更好的排名</strong>——这与下游任务分析的结论完全一致，形成了交叉验证。</p>
+<h4 class="md-h3">小结</h4>
+<p>困惑度的改善<strong>大体上</strong>能转化为下游能力，但并非绝对（Llama2-7B是反例）。而排名分析法则为&quot;看不见摸不着&quot;的细分领域知识提供了一把可量化的尺子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">困惑度改善大体能转化为下游任务能力（GPT2上CS Algorithms、Physics提升明显）</span> | <span class="highlight-tag">Llama2-7B持续预训练后下游性能骤降且不可恢复，是重要反例</span> | <span class="highlight-tag">提出领域无关的排名分析法，可评估无对应下游任务的冷门领域</span> | <span class="highlight-tag">排名分析交叉验证了随机顺序整体更利于知识积累的结论</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">使用BIG-Bench五个任务：Arithmetic、General Knowledge、Physics、CS Algorithms、Few-shot NLG</span> | <span class="data-tag">Llama2-7B仅训练几个L2领域后性能立即下降且不恢复</span> | <span class="data-tag">排名分析法流程：Sentence-BERT聚类→提取关键词→找语义相近目标词→看预测排名</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                补充观察：架构差异与RoBERTa的反常表现
+            </h3>
+            <div class="section-content"><h4 class="md-h2">换一种模型架构，结论还成立吗？</h4>
+<p>前面的实验主要基于 GPT 系列和 Llama2 这类<strong>解码器（decoder-only）</strong>模型。作者很负责任地追问了一个问题：如果换成另一类架构，规律还一样吗？</p>
+<p>于是他们把全部实验在 <strong>RoBERTa</strong> 上重跑了一遍。这里需要澄清一个概念：<strong>RoBERTa 是纯编码器（encoder-only）模型，本质上是一个掩码语言模型（masked language model）</strong>，通过预测被遮挡的词来学习。（说明：原文在个别地方使用了 &quot;encoder-decoder&quot; 的措辞，但这一表述并不够精确，RoBERTa 严格来说属于 encoder-only 架构，本报告统一采用 encoder-only 的说法。）</p>
+<h4 class="md-h3">一个技术前提：困惑度对掩码模型&quot;不太合身&quot;</h4>
+<p>作者诚实地指出，<strong>困惑度这个指标对 RoBERTa 这类掩码语言模型其实定义得并不严格</strong>。为了可比，他们仍沿用了和 GPT2 一样的困惑度计算方式：</p>
+<p>$$\text{perplexity} = \exp\left\{-\frac{1}{t}\sum_{i}\log p_\theta(x_i \mid x_{&lt;i})\right\}$$</p>
+<p>即对每个词在其前文条件下的对数似然取平均后再取指数。这个口径本是为自回归模型设计的，用在掩码模型上属于&quot;借用&quot;，读者需知道这个背景。</p>
+<h4 class="md-h3">反常发现一：RoBERTa 几乎不遗忘</h4>
+<p>最惊人的结果是：<strong>RoBERTa 家族在持续训练中几乎观察不到对旧任务的遗忘。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig23.png" alt="Figure 23 (论文原图, 第23页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 23 (论文原图, 第23页)</figcaption>
+</figure></p>
+<p>Figure 23 展示了 RoBERTa-large 在相似顺序（左列）和随机顺序（右列）下、对四个随机选取领域的向后迁移表现。可以看到，<strong>RoBERTa-large 的向后迁移困惑度始终贴近微调性能，几乎不退化</strong>——这与 GPT 系列切换领域就掉性能的行为截然不同。类似的&quot;不遗忘&quot;现象此前在其他一些非自回归架构上也有报告。</p>
+<p>作者对此的猜想是：<strong>架构中引入的瓶颈层（bottleneck layer）可能是关键</strong>。这类结构上的差异，可能改变了模型存储与更新知识的方式。</p>
+<h4 class="md-h3">反常发现二：编码器模型只需少量领域就能迁移</h4>
+<p>RoBERTa 还表现出几个和解码器模型相反的特点：</p>
+<ol class="md-list" start="1">
+<li><strong>只训练第一个 L1 领域，就足以超过零样本表现</strong>——哪怕预训练领域和测试领域分属训练集的不同部分（Wiki vs S2ORC），这一点依然成立。</li>
+<li><strong>前向迁移在前十个 L1 领域持续改善，之后略有下降</strong>，但始终远高于零样本水平。</li>
+<li><strong>模型规模对前向迁移几乎没有影响</strong>——这又和解码器模型形成对照（解码器模型中规模影响显著）。</li>
+</ol>
+<h4 class="md-h3">为什么这节很重要？</h4>
+<p>它告诉我们一个深刻的道理：<strong>关于持续预训练的很多&quot;规律&quot;，其实是与模型架构强绑定的。</strong> 解码器模型会遗忘、对规模敏感；而编码器（掩码）模型几乎不遗忘、对规模不敏感。因此，任何关于&quot;持续学习该怎么做&quot;的结论，都必须说明它适用于哪类架构，不能一概而论。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RoBERTa是纯编码器（encoder-only）掩码语言模型，全套实验在其上重跑</span> | <span class="highlight-tag">RoBERTa家族几乎不出现灾难性遗忘，与GPT系列形成鲜明对比</span> | <span class="highlight-tag">作者猜想瓶颈层结构是RoBERTa不遗忘的关键原因</span> | <span class="highlight-tag">编码器模型仅需少量领域即可超越零样本，且规模对前向迁移几乎无影响</span> | <span class="highlight-tag">持续预训练的规律与模型架构强绑定，结论不可跨架构一概而论</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">困惑度公式：exp{-1/t·Σ log p_θ(x_i|x_<i)}，对掩码模型定义并不严格</span> | <span class="data-tag">RoBERTa-large向后迁移困惑度始终贴近微调性能</span> | <span class="data-tag">前向迁移在前10个L1领域改善后略降，但始终高于零样本</span> | <span class="data-tag">模型规模对编码器前向迁移几乎无影响，与解码器相反</span></div>
+            <div class="sec-formulas"><div class="formula-item">perplexity = exp{-(1/t)·Σ_i log p_θ(x_i|x_&lt;i)}</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                消融实验与稳健性检验
+            </h3>
+            <div class="section-content"><h4 class="md-h2">这些结论靠谱吗？作者做了哪些&quot;压力测试&quot;？</h4>
+<p>一个好的实证研究，不能只报告一个漂亮结果就收工，还得回答：<strong>换个设置，结论会不会崩？</strong> 作者做了一系列消融实验，逐一排除&quot;结论只是碰巧&quot;的可能。</p>
+<h4 class="md-h3">检验一：多次随机重排，结论稳不稳？</h4>
+<p>随机顺序整体更优，是本文的核心结论之一。但会不会只是某一次&quot;运气好&quot;的随机排列造成的？</p>
+<p>为了排除这一点，作者<strong>把随机顺序又重新打乱了两次，重复实验</strong>。结果非常令人安心：三次随机重排得到的持续预训练困惑度分别约为 <strong>16.4 / 16.78 / 16.69</strong>，彼此非常接近。这说明<strong>随机顺序的优势不是偶然，而是稳健可复现的</strong>。</p>
+<h4 class="md-h3">检验二：批大小（batch size）的影响</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig19.png" alt="Figure 19 (论文原图, 第20页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 19 (论文原图, 第20页)</figcaption>
+</figure></p>
+<p>Figure 19 比较了 GPT2-S 在批大小 16（默认）和 64 下的表现，覆盖随机和相似两种顺序。结论是主要规律在不同批大小下依然成立。</p>
+<h4 class="md-h3">检验三：数据量是否影响结论</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig20.png" alt="Figure 20 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 20 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p>Figure 20 比较了两种数据设置：用全部可用数据（默认）与每个 L2 领域采样等量数据点。这排除了&quot;结论只是因为某些领域数据多&quot;的干扰。</p>
+<h4 class="md-h3">检验四：调换训练部分的先后</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig21.png" alt="Figure 21 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 21 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p>Figure 21 做了一个巧妙的对照：默认相似顺序是先 Wiki 再 S2ORC，而对照版本反过来先 S2ORC 再 Wiki。通过调换先后，作者验证了观察到的遗忘现象确实来自&quot;领域切换&quot;这一机制，而非某个特定领域的固有属性。</p>
+<h4 class="md-h3">检验五：领域自适应到底改善了多少？</h4>
+<p>Figure 17 分析了领域自适应对 Llama2-7B 和 GPT2-XL 困惑度的改善程度。每个点是一个 L2 领域，横轴是领域数据量，纵轴是自适应后（相对零样本归一化的）困惑度。<strong>注意：纵轴为正的点，代表那些自适应预训练反而让困惑度变差的领域</strong>——这再次印证了持续预训练并非对所有领域都有益。</p>
+<h4 class="md-h3">小结</h4>
+<p>通过这一整套消融——<strong>多次随机重排、批大小、数据量、训练部分先后、自适应增益量</strong>——作者把&quot;结论是否只是巧合&quot;这个疑问基本堵死了。核心发现（随机顺序整体更优、遗忘与领域切换相关、部分领域自适应反而有害）在多种设置下都稳定成立。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三次随机重排的持续预训练困惑度约16.4/16.78/16.69，非常接近，证明随机顺序优势稳健</span> | <span class="highlight-tag">批大小16与64下主要规律不变</span> | <span class="highlight-tag">等量采样数据排除了数据量差异的干扰</span> | <span class="highlight-tag">调换Wiki与S2ORC先后，验证遗忘源于领域切换机制而非特定领域属性</span> | <span class="highlight-tag">部分领域的自适应预训练反而使困惑度变差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多次随机重排CPT困惑度：约16.4、16.78、16.69</span> | <span class="data-tag">Figure 19：GPT2-S批大小16 vs 64对比</span> | <span class="data-tag">Figure 20：全量数据 vs 每领域等量采样对比</span> | <span class="data-tag">Figure 21：Wiki→S2ORC vs S2ORC→Wiki对比</span> | <span class="data-tag">Figure 17：部分L2领域自适应后困惑度反而上升（纵轴为正）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                讨论、局限与展望
+            </h3>
+            <div class="section-content"><h4 class="md-h2">我们到底学到了什么？</h4>
+<p>把整篇研究拉到高处看，作者贡献了几条相互印证的核心洞见（以下为原文观点）：</p>
+<ol class="md-list" start="1">
+<li><strong>持续领域自适应预训练总体是有效的</strong>——模型能够在不断到来的新领域上积累知识，多数情况下下游能力也随之提升。</li>
+<li><strong>领域出场顺序至关重要，且存在辩证权衡</strong>：随机顺序整体上更利于知识迁移和抗遗忘，而相似（集中）顺序只在打造某个领域的专家时占优。</li>
+<li><strong>架构决定遗忘行为</strong>：解码器模型（GPT、Llama2）会遗忘、对规模敏感；编码器/掩码模型（RoBERTa）几乎不遗忘、对规模不敏感。这提醒我们，持续学习的结论必须绑定架构来谈。</li>
+<li><strong>困惑度大体能反映下游能力，但存在例外</strong>（Llama2-7B 持续预训练后性能骤降）。</li>
+</ol>
+<h4 class="md-h3">一个不能忽视的现实：成本</h4>
+<p>这项研究的规模是惊人的，也因此格外昂贵。原文提到，完整的实验流程需要约 <strong>6 天</strong>的计算时间，而如果换一种低效的方式，代价可能高达 <strong>4 个月</strong>；整个基准评估涉及多达 <strong>12,561 次评估</strong>。这组数字一方面体现了工作的扎实与全面，另一方面也坦诚地暴露了这类系统性研究的高门槛。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./f92835dc_fig15.png" alt="Figure 15 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 15 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p>Figure 15 对主结果表做了更细致的拆解，把 Wiki 与 S2ORC 两部分的测试困惑度分开可视化，帮助读者看清整体数字背后不同领域的贡献差异。</p>
+<h4 class="md-h3">方法论上的意义（原文观点）</h4>
+<ul class="md-list">
+<li>提供了一个<strong>159领域的大规模持续预训练基准</strong>，填补了以往研究领域数量有限的空白。</li>
+<li>提出了<strong>领域无关的排名分析法</strong>，使得那些没有现成下游任务的冷门领域也能被量化评估。</li>
+<li>系统性地把&quot;顺序、规模、架构、遗忘、迁移&quot;这些维度放在同一框架下比较，为后续研究提供了坐标系。</li>
+</ul>
+<h4 class="md-h3">诚实的局限</h4>
+<p>作者也没有回避研究的边界：</p>
+<ul class="md-list">
+<li><strong>困惑度对掩码模型定义不严格</strong>，RoBERTa 的相关结论需谨慎解读。</li>
+<li>RoBERTa 随机顺序下<strong>偶发的困惑度跳变</strong>尚未被充分解释，留作未来工作。</li>
+<li>对&quot;瓶颈层导致不遗忘&quot;目前只是<strong>猜想</strong>，还没有机制层面的严格证明。</li>
+<li>高昂的计算成本限制了实验的可复现性和扩展性。</li>
+</ul>
+<h4 class="md-h3">报告的引申解读（非原文，供读者参考）</h4>
+<p>结合上述发现，笔者认为对实践者有几点启发（<strong>这部分属于本报告的引申，并非原文明确主张</strong>）：</p>
+<ul class="md-list">
+<li>若你要构建<strong>通用型</strong>持续学习系统，不妨让训练数据在领域间充分混合，而非按主题集中喂入。</li>
+<li>若你要构建<strong>领域专家</strong>（如法律、医疗专用模型），相似顺序的集中训练可能是更高效的路径，但要警惕对通用能力的侵蚀。</li>
+<li>对已经很强的大模型（如 Llama2-7B）做持续预训练要格外小心，粗放训练可能得不偿失。</li>
+</ul>
+<h4 class="md-h3">结语</h4>
+<p>这篇论文最大的价值，不在于给出一个&quot;标准答案&quot;，而在于用一个足够大、足够系统的实验平台，把持续预训练中那些相互纠缠的因素一一拆解开来，并诚实地告诉我们：<strong>很多流行的直觉（比如&quot;相近内容排一起更好&quot;）在整体迁移的尺度上并不成立，而结论还高度依赖于你用的是哪种架构。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四条核心洞见：持续预训练有效、顺序存在辩证权衡、架构决定遗忘、困惑度大体反映下游能力但有例外</span> | <span class="highlight-tag">完整实验约需6天（低效方式可达4个月），涉及12,561次评估</span> | <span class="highlight-tag">方法论贡献：159领域基准 + 领域无关排名分析法</span> | <span class="highlight-tag">诚实局限：困惑度对掩码模型不严格、RoBERTa跳变未解释、瓶颈层假说仅为猜想、成本高昂</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">完整实验约6天计算，低效方式可达4个月</span> | <span class="data-tag">整个基准涉及12,561次评估</span> | <span class="data-tag">Figure 15将Wiki与S2ORC困惑度分开可视化</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>持续领域自适应预训练总体上是有效的：模型能够在不断到来的新领域上持续积累知识，多数情况下困惑度的改善也能转化为下游任务的实际能力提升，从而避免了从零训练的高昂财务和生态成本。</li>
+<li>领域出场顺序至关重要且存在辩证权衡：随机（打乱穿插）顺序整体上更有利于知识迁移和抗遗忘，而相似（集中）顺序仅在需要打造某一特定领域专家时占优，这与'相近内容排在一起学得更好'的直觉相反。</li>
+<li>模型架构决定遗忘行为：结论主要在GPT/Llama2等解码器（decoder-only）模型上成立，而纯编码器的RoBERTa（掩码语言模型）表现出反常规律，说明架构类型是影响持续学习动态的关键变量。</li>
+<li>研究构建了一个远超以往规模的持续预训练基准，基于M2D2数据集横跨159个领域、约66亿token，采用层级化组织，为持续学习研究提供了大规模、系统化的实验平台。</li>
+<li>作者通过多次随机重排、跨模型规模、跨架构等一系列消融和稳健性检验，验证了核心结论并非源于偶然的运气或单一设置，增强了实证结论的可信度。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">基准规模领先：159个领域、66亿token的层级化基准显著超越以往仅用少数领域的研究，为持续预训练提供了更贴近真实世界知识演进的测试环境。</li>
+<li class="strength-item">实证严谨性高：通过多次随机重排验证顺序效应、跨模型规模对比、引入BIG-Bench下游任务将困惑度改善与实际能力挂钩，形成了多角度相互印证的证据链。</li>
+<li class="strength-item">架构对比意识强：负责任地将实验在RoBERTa上重跑，主动检验结论的架构普适性，并诚实报告了反常结果，而非选择性呈现。</li>
+<li class="strength-item">问题动机明确且现实意义强：直接回应从零训练LLM的高成本与生态问题，研究结论对工程实践具有直接指导价值。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">领域数据主要来自维基百科和语义学者数据库，偏学术与百科文本，可能无法代表更广泛、更嘈杂的真实持续学习场景（如新闻、社交媒体、代码）。</li>
+<li class="weakness-item">每个领域仅训练一个epoch，训练强度和超参设置相对固定，学习率、重放策略等对遗忘/迁移的影响未充分展开，可能限制结论的边界。</li>
+<li class="weakness-item">RoBERTa的反常表现被归因于架构差异，但对其内在机制的解释相对有限，缺乏对'为何编码器模型行为不同'的深入理论分析。</li>
+<li class="weakness-item">下游任务仅选取与基准领域对应的五个BIG-Bench任务，评估覆盖面较窄，困惑度改善向通用能力迁移的结论仍需更广泛任务验证。</li>
+<li class="weakness-item">对'随机顺序更优'的因果机制解释偏经验性，缺少对知识迁移与遗忘背后表征动态的深层分析。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为LLM的持续更新提供了实践指导：在追求通用知识积累时应打乱领域顺序训练，而在打造领域专家时才采用集中顺序，实现成本与效果的平衡。</li>
+<li class="question-item">提示模型选型需考虑持续学习特性：由于架构影响遗忘行为，在设计需长期迭代更新的系统时，应将架构类型纳入决策因素。</li>
+<li class="question-item">所构建的大规模层级化基准可作为未来持续学习、灾难性遗忘、知识迁移研究的标准评测平台，推动领域方法论的可比性。</li>
+<li class="question-item">对绿色AI与可持续训练具有意义：验证持续预训练可替代部分从零重训，为降低大模型训练的财务和碳成本提供了可行路径。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、语言生动、洞察深入，是一份高质量的阅读报告，但存在明显的章节重复（主体与附录展开形成两套平行叙述）和个别措辞准确性问题，需通过合并冗余章节和修正术语来提升。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告结构清晰、可读性强、覆盖全面，白话讲解与类比出色，但存在一处关于'相似顺序vs随机顺序孰优'的核心结论性偏差和RoBERTa架构表述不一致，需重点修正后即为优秀报告。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完整、准确、结构清晰且学术诚信意识突出的高质量报告，多处主动纠正原文措辞并区分原文与引申，仅需修正一处成本数据的事实误读并补充少量关键量化证据即可臻于优秀。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 16:36
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | PALOMA：给语言模型做一次全面的"体检"——546个领域的困惑度评估基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | PALOMA：给语言模型做一次全面的"体检"——546个领域的困惑度评估基准">
+<meta property="og:description" content="PALOMA是一个覆盖546个英语和代码细粒度领域的困惑度评估基准，它用严格的实验控制打破了&quot;在单一数据集上测困惑度就够了&quot;的惯例，揭示出模型在不同领域上的拟合表现差异巨大。">
+<meta property="og:type" content="article">
+<meta name="description" content="PALOMA是一个覆盖546个英语和代码细粒度领域的困惑度评估基准，它用严格的实验控制打破了&quot;在单一数据集上测困惑度就够了&quot;的惯例，揭示出模型在不同领域上的拟合表现差异巨大。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">PALOMA：给语言模型做一次全面的"体检"——546个领域的困惑度评估基准</div>
+  <div class="hero-meta">Ian Magnusson, Akshita Bhagia, Valentin Hofmann, Luca Soldaini, Jesse Dodge 等（Allen Institute for AI & 华盛顿大学） | NeurIPS 2024 Datasets and Benchmarks Track (arXiv:2312.10523v2)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习基准数据集论文，NeurIPS 2024 Datasets and Benchmarks Track）</span>
+    <span class="tag">语言模型评估</span> <span class="tag">困惑度</span> <span class="tag">基准数据集</span> <span class="tag">预训练语料</span> <span class="tag">细粒度领域</span>
+  </div>
+  <div class="hero-sentence">PALOMA是一个覆盖546个英语和代码细粒度领域的困惑度评估基准，它用严格的实验控制打破了"在单一数据集上测困惑度就够了"的惯例，揭示出模型在不同领域上的拟合表现差异巨大。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2312.10523" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 14 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机：为什么单一困惑度不够用
+            </h3>
+            <div class="section-content"><h4 class="md-h3">从一个常见做法说起</h4>
+<p>评估一个语言模型好不好，最常用的老办法是：留出一部分训练数据不给模型看，训练完再让模型在这批&quot;没见过&quot;的数据上算一个<strong>困惑度（perplexity）</strong>。困惑度越低，说明模型对这批文本的预测越准，一般就认为模型越好。</p>
+<p>换句话说，困惑度衡量的是&quot;模型对这段文字有多惊讶&quot;。模型越不惊讶（预测得越准），困惑度越低。</p>
+<p>这套做法之所以流行，还有两个诱人的理由：一是研究发现困惑度会随着训练算力增加而<strong>可预测地下降</strong>（这就是著名的&quot;缩放定律&quot;）；二是有工作认为困惑度低往往能预示模型在下游任务上表现好。</p>
+<h4 class="md-h3">问题出在哪里</h4>
+<p>但作者一针见血地指出了一个被大家忽略的隐患：<strong>我们留出的那批&quot;测试数据&quot;其实不是铁板一块，它内部混合着很多不同的&quot;领域&quot;</strong>。</p>
+<p>什么是领域？直觉上，维基百科的文章、Reddit上讨论抑郁症的帖子、GitHub上的Java代码、学术论文——这些都是风格和分布截然不同的语言。当我们把它们揉成一团算一个总的困惑度时，就等于给一个人做体检只测一个&quot;综合健康分&quot;，却看不出他到底是心脏有问题还是肝有问题。</p>
+<p>作者提出了一连串尖锐的问题：</p>
+<ul class="md-list">
+<li>模型性能上升时，是所有领域雨露均沾，还是少数领域吃掉了大部分进步？</li>
+<li>不同的预训练数据到底让模型学会了哪些语言分布？</li>
+<li>如果想研究&quot;困惑度和下游任务的关系&quot;，到底该在哪些领域上测困惑度？</li>
+</ul>
+<p><strong>这里埋一个伏笔</strong>：论文后面（结论部分）会发现，&quot;困惑度低就一定下游表现好&quot;这个假设其实站不住脚——不同领域的困惑度和下游任务的相关性有正有负，关系远比想象中复杂。这正是细粒度评估才能揭示的东西。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>上图就是PALOMA的一个典型用法：6个1B参数的基线模型，除了预训练数据不同，其他条件全部控制一致，我们能清楚地看到它们的困惑度差异随训练进程如何演变。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">传统困惑度评估把多个领域混成一团测一个数，掩盖了模型在不同领域上的真实差异</span> | <span class="highlight-tag">困惑度衡量的是模型对文本的"惊讶程度"，越低表示预测越准</span> | <span class="highlight-tag">作者质疑"性能上升是否惠及所有领域"，主张跨多领域测量模型拟合度</span> | <span class="highlight-tag">埋下伏笔：后文将发现困惑度与下游性能的关系并非简单的线性正相关</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PALOMA覆盖546个英语和代码领域</span> | <span class="data-tag">6个基线模型均为1B参数，训练约150B tokens</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                PALOMA的四大贡献：不只是一个数据集
+            </h3>
+            <div class="section-content"><h4 class="md-h3">PALOMA到底提供了什么</h4>
+<p>PALOMA的全称是 <strong>Perplexity Analysis for Language Model Assessment</strong>（语言模型评估的困惑度分析）。它的野心不止是&quot;多给几个测试集&quot;，而是要为语言建模研究搭建一整套公平比较的基础设施。具体来说有四样产物：</p>
+<p><strong>1. 迄今最细粒度的困惑度评估数据 + 评估规范</strong></p>
+<p>它把评估数据切分到546个领域这么细，同时配上一套&quot;该怎么公平测困惑度&quot;的操作指南和代码。这是核心价值——让不同团队的困惑度结果第一次真正可比。</p>
+<p><strong>2. 两个全新的评估数据集</strong></p>
+<p>作者从DOLMA语料中专门构建了两个新数据集，填补了空白：</p>
+<ul class="md-list">
+<li><strong>DOLMA-100-SUBREDDITS</strong>：Reddit上按评论数排名前100的板块（比如 r/depression 抑郁症讨论区）</li>
+<li><strong>DOLMA-100-PROGRAMMING-LANGUAGES</strong>：按token数排名前100的编程语言（比如GitHub上的Java）</li>
+</ul>
+<p>这两类数据在当今的大模型语料中极为常见，却一直缺乏专门的细粒度评估工具。</p>
+<p><strong>3. 六个可复现的基线模型</strong></p>
+<p>作者亲自训练并公开发布了6个1B参数模型，分别用6种流行语料预训练：C4、mC4-en、Falcon RefinedWeb、The Pile、RedPajama、DOLMA。</p>
+<p>关键在于&quot;亲自训练&quot;——<strong>这样才能对这些模型的预训练数据统一施加去污染、固定训练顺序、统一分词器等控制</strong>，让&quot;到底哪个预训练语料最好&quot;这个问题第一次能被公平回答。对社区来说，这些模型可下载、可复现，任何人都能在此基础上做对照实验，价值极高。</p>
+<p><strong>4. 案例研究</strong></p>
+<p>论文用两个案例展示PALOMA能做什么样的分析（下文详述）。</p>
+<h4 class="md-h3">一句话概括</h4>
+<p>本质上，PALOMA把语言模型评估从&quot;测一个综合分&quot;升级成了&quot;做一次分科室的全面体检&quot;，并且把体检的仪器和标准流程都开源了出来。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PALOMA提供四大产物：细粒度评估数据+规范、两个新数据集、六个基线模型、案例研究</span> | <span class="highlight-tag">六个基线模型统一施加了去污染、固定训练顺序、统一分词器等控制，可下载可复现</span> | <span class="highlight-tag">两个新数据集聚焦Reddit板块和编程语言，填补了当代语料评估的空白</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">6个基线模型分别用C4、mC4-en、Falcon RefinedWeb、The Pile、RedPajama、DOLMA预训练</span> | <span class="data-tag">新增数据集：前100 subreddits + 前100编程语言</span> | <span class="data-tag">全部资源在 https://paloma.allen.ai 公开</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                评估数据从哪来：16个数据源与领域的定义
+            </h3>
+            <div class="section-content"><h4 class="md-h3">先分清两个词：源（Source）和领域（Domain）</h4>
+<p>理解PALOMA，得先分清两个概念：</p>
+<ul class="md-list">
+<li><strong>源（Source）</strong>：就是研究界现成使用的数据集，比如C4、维基百科等。</li>
+<li><strong>领域（Domain）</strong>：是在一个源内部，根据元数据进一步切出来的、有独特语言分布的细分块。比如&quot;维基百科里关于视觉艺术的文章&quot;，或&quot;一个讨论装机的subreddit&quot;。</li>
+</ul>
+<p>PALOMA由<strong>16个源</strong>组成，进一步切分成<strong>546个领域</strong>。切分的依据来自现成的元数据——有的是社区维护的维基百科分类体系，有的是专家整理，有的是自动分类，从Reddit和GitHub自建的领域则用subreddit名称和文件扩展名来划分。</p>
+<h4 class="md-h3">16个源，按四个目的组织</h4>
+<p>作者把16个源按&quot;为什么要收它&quot;分成了四类：</p>
+<table class="md-table"><thead><tr>
+<th>目的</th>
+<th>代表数据源</th>
+<th>领域数</th>
+<th>说明</th>
+</tr></thead><tbody>
+<tr>
+<td>标准语言建模基准</td>
+<td>C4, mC4-en, WikiText-103, Penn Treebank, RedPajama, Falcon RefinedWeb, DOLMA</td>
+<td>1~7</td>
+<td>沿用几十年的经典困惑度测试集</td>
+</tr>
+<tr>
+<td>细粒度领域基准</td>
+<td>M2D2 (S2ORC+维基), C4-100-Domains, DOLMA-100-Subreddits, DOLMA-100-PLs</td>
+<td>49~167</td>
+<td>提供成百上千个细分领域，是PALOMA的主力</td>
+</tr>
+<tr>
+<td>群体差异</td>
+<td>Twitter AAE</td>
+<td>2</td>
+<td>非裔美国英语 vs 白人对齐英语，衡量方言公平性</td>
+</tr>
+<tr>
+<td>边缘社区源</td>
+<td>Manosphere, Gab, 4chan</td>
+<td>1~9</td>
+<td>含大量仇恨言论/毒性内容的边缘论坛</td>
+</tr>
+</tbody></table>
+<p>合计546个领域、约1.24亿token。作者定了一个平衡点：<strong>每个领域至少10万token，每个源至少100万token</strong>——这是在推理成本和指标方差之间做的权衡（token太少，困惑度会抖得厉害）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig2.png" alt="Figure 2 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第8页)</figcaption>
+</figure></p>
+<h4 class="md-h3">一个重要的态度：看模型&quot;在学什么&quot;，而非&quot;该学什么&quot;</h4>
+<p>作者特别提醒了一个容易踩的坑：<strong>困惑度低，不代表模型真的掌握了那个领域人类所看重的技能</strong>。</p>
+<p>举个让人印象深刻的例子：同一个模型，在RedPajama里的arXiv领域上困惑度高达 <strong>391,171</strong>，而在DOLMA里内容高度重叠的学术领域peS2o上困惑度只有 <strong>14</strong>。这么夸张的差距，主要不是因为模型对学术知识的掌握不同，而是因为两个源在收集文本时的<strong>预处理方式不同</strong>（比如是否保留LaTeX公式）。</p>
+<p>所以作者的立场是：不要用困惑度去衡量&quot;模型应该学到什么&quot;，而要通过观察领域拟合上的异常，去发现&quot;模型实际学到了什么&quot;。</p>
+<p>此外，PALOMA目前只聚焦英语和代码——因为当今大多数大模型也主要针对这两类数据。作者鼓励未来工作扩展到其他语言。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PALOMA = 16个源 → 546个领域，按标准基准、细粒度、群体差异、边缘社区四类目的组织</span> | <span class="highlight-tag">困惑度差异可能主要来自数据预处理方式，而非模型对领域知识的掌握程度</span> | <span class="highlight-tag">同一模型在arXiv上困惑度391,171，在内容重叠的peS2o上仅14，差距惊人</span> | <span class="highlight-tag">核心态度：观察模型"实际在学什么"，而不是假设它"应该学什么"</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">16个源，546个领域，共约1.24亿（123,683,201）token</span> | <span class="data-tag">目标：每领域≥10万token，每源≥100万token</span> | <span class="data-tag">M2D2 S2ORC含167个领域，是领域数最多的源</span> | <span class="data-tag">token数默认用GPT-NeoX-20B分词器计算</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                把困惑度测对：五项准则（G1-G5）与实验控制
+            </h3>
+            <div class="section-content"><h4 class="md-h3">公平比较困惑度，比想象中难</h4>
+<p>作者点出一个残酷的现实：<strong>要用困惑度公平地比较两个模型，其实非常难</strong>。因为有太多干扰因素会污染结果。为此他们提炼出五项准则，前两项管训练，后三项管评估。</p>
+<h4 class="md-h3">五项准则一览</h4>
+<p><strong>G1 去污染（Decontamination）</strong>：把泄漏了评估数据的预训练内容删掉。否则模型是&quot;背过答案&quot;，困惑度自然虚低。</p>
+<p><strong>G2 训练顺序（Training Order）</strong>：尽量保持训练数据的顺序一致，控制&quot;近因效应&quot;（模型对最后见到的数据记得更牢）带来的差异。</p>
+<p><strong>G3 子采样（Subsampling）</strong>：采样量是个权衡——样本少推理便宜但方差大。要让每个领域的方差都被同等地容忍。</p>
+<p><strong>G4 词表（Vocabulary）</strong>：词表决定了&quot;可能出现的序列&quot;这个事件空间，直接影响困惑度能不能比较。最好固定词表。</p>
+<p><strong>G5 评估格式（Evaluation Format）</strong>：用统一的困惑度实现方式，比如怎么处理超长序列，避免工程细节造成的不可比。</p>
+<h4 class="md-h3">作者是怎么落地这五项的</h4>
+<p>针对每一项，作者都在代码库里给出了具体实现：</p>
+<ul class="md-list">
+<li><strong>G1</strong>：用<strong>布隆过滤器（Bloom filter）</strong>检测预训练和评估数据的精确重叠，在段落级别匹配。为避免小字符串的巧合碰撞，忽略少于13个token的段落，也忽略纯标点/空格/表情的段落。代码数据因为行短又常重复，干脆不做去污染。只要一个预训练文档含有任何一个被污染的段落，整篇删掉。</li>
+<li><strong>G2</strong>：通过固定分词方式、最大序列长度和随机种子来固定训练实例的拼接顺序。</li>
+<li><strong>G3</strong>：作者实测发现困惑度方差随样本量增大而反比缩小，据此选定源1百万token、领域10万token为目标。</li>
+<li><strong>G4</strong>：尽量固定用GPT-NeoX-20B词表；当必须换词表（比如对比现成模型）时，改用<strong>每字节比特数（bits per byte, BPB）</strong>来保证可比。</li>
+<li><strong>G5</strong>：沿用The Pile的输入格式——逐文档评估，而不是把文档拼成最大长度再评估。</li>
+</ul>
+<h4 class="md-h3">PALOMA相比前人强在哪</h4>
+<p>作者把PALOMA和以往基准（The Pile、M2D2、C4-100-Domains、HELM）在这五项上做了对比，结果很说明问题：</p>
+<ul class="md-list">
+<li><strong>PALOMA是第一个在全部预训练数据上做去污染的困惑度基准</strong>。相比之下，The Pile只对22个领域中的2个做了文档级去重。</li>
+<li>PALOMA也是第一个推荐并实现&quot;固定训练顺序&quot;、&quot;对评估领域分层采样&quot;、&quot;固定词表&quot;的当代困惑度基准。</li>
+<li>HELM虽然也详细说明了评估格式，但它依赖对专有API的调用，对某些模型可能无法长期复现。</li>
+</ul>
+<h4 class="md-h3">用PALOMA能得出哪些结论</h4>
+<p>作者还建议比较模型时要考虑两个&quot;成本&quot;维度：<strong>模型参数量</strong>和<strong>训练token数</strong>。这两个是硬件无关的抽象成本，让效率比较不依赖具体的GPU型号。</p>
+<p>有了这套控制，PALOMA能支持四类严谨的论断：(1) 算力相同时哪个模型最好；(2) 哪个模型用最少算力达到给定性能；(3) 哪种预训练语料产出最好的模型；(4) 量化性能随规模变化的趋势。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">五项准则G1-G5：去污染、训练顺序、子采样、词表、评估格式，前两项管训练后三项管评估</span> | <span class="highlight-tag">PALOMA是首个对全部预训练数据做去污染的困惑度基准，而The Pile仅对22个领域中的2个去重</span> | <span class="highlight-tag">用布隆过滤器在段落级检测数据泄漏，代码数据因行短且重复不做去污染</span> | <span class="highlight-tag">建议以参数量和训练token数这两个硬件无关的成本维度来比较模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">G1去污染忽略少于13个unicode token的段落以避免巧合碰撞</span> | <span class="data-tag">G3选定源1百万token、领域10万token为采样目标</span> | <span class="data-tag">PALOMA覆盖546个领域，远超The Pile(22)、M2D2(216)、C4-100-Domains(99)、HELM(14)</span> | <span class="data-tag">词表默认GPT-NeoX-20B，换词表时改用bits per byte (BPB)</span></div>
+            <div class="sec-formulas"><div class="formula-item">困惑度定义：ℓ = Σ_t Σ_i ln p(t_i | t_&lt;i)，perplexity = e^(-ℓ/T(N))，其中T(N)为文档总token数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                案例研究一：缩放不会让所有领域雨露均沾
+            </h3>
+            <div class="section-content"><p>我们常听到一个说法：模型越大、训练数据越多，性能就越好。这是过去缩放规律研究（如 Kaplan 等人 2020 年、Hoffmann 等人 2022 年的工作）给我们的直觉。但作者提出了一个更尖锐的问题：<strong>当整体性能上升时，是不是所有领域都跟着一起上升？</strong> 还是说，某些领域进步飞快，另一些却原地踏步甚至倒退？</p>
+<p>PALOMA 的细粒度设计正好能回答这个问题。作者利用一个关键发现——<strong>损失的对数和训练 token 数的对数大致呈线性关系</strong>。换句话说，只要知道模型在两个训练检查点上的困惑度，就能估算出每增加 10 倍训练量，损失会下降多少。作者用这个斜率来衡量每个领域的&quot;进步速度&quot;。</p>
+<h4 class="md-h3">更多训练，有时反而更糟</h4>
+<p>结果相当出人意料。在 C4 和 MC4-EN 这两个数据集上训练的模型，随着训练时间变长，竟然分别在 <strong>65 个和 43 个领域上表现变差了</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig6.png" alt="Figure 6 (论文原图, 第26页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第26页)</figcaption>
+</figure></p>
+<p>从上图可以看到，作者把每个领域按&quot;进步速度&quot;从低到高排列。柱子低于零线的部分，就代表训练越久、拟合越差的领域。除了 C4 和 MC4-EN 这两个&quot;问题选手&quot;，其他模型只有 6 对（模型-领域）出现了恶化。这已经暗示了后面要讲的核心发现：<strong>只用 Common Crawl 这类网络爬取数据训练的模型，行为可能不太稳定。</strong></p>
+<h4 class="md-h3">即使都在进步，进步的速度也天差地别</h4>
+<p>更微妙的是，就算某个模型在所有领域上都在进步，进步的&quot;快慢&quot;也大不相同。作者统计发现：<strong>进步最快的领域，改善速度是进步最慢领域的 1.57 倍</strong>；如果把捣乱的 C4 和 MC4-EN 排除掉，这个差距进一步拉大到 <strong>1.94 倍</strong>。</p>
+<p>换句话说，模型的进步是&quot;偏科&quot;的。有些领域吃得饱饱的，有些领域却营养不良。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig7.png" alt="Figure 7 (论文原图, 第27页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第27页)</figcaption>
+</figure></p>
+<p>上图展示了三种典型情况，帮我们理解&quot;进步不均&quot;到底意味着什么：</p>
+<ul class="md-list">
+<li><strong>左图</strong>：一个领域在改善，另一个却在恶化。作者猜测这可能是 MC4-EN 的内容过滤器屏蔽了约会、性话题的常用词，导致相关领域拟合变差。</li>
+<li><strong>中图</strong>：两个领域都在进步，只是一快一慢。这可能反映了训练数据里地球科学和视觉艺术内容的多寡。</li>
+<li><strong>右图</strong>：进步最慢的领域，绝对困惑度反而更低——这可能是因为该领域（DM Mathematics 数学题）已经&quot;学饱和&quot;了。</li>
+</ul>
+<p>作者特别强调：<strong>进步不均本身不是需要修复的&quot;缺陷&quot;，而是一扇窗口，让我们窥见语言模型学习过程中那些被单一验证集掩盖的微妙动态。</strong></p>
+<h4 class="md-h3">换个角度：把模型做大，结论一样吗？</h4>
+<p>作者自己训练的 6 个基线模型都是 10 亿参数。为了看&quot;模型变大&quot;的效果，他们借用了 Pythia 系列的不同尺寸模型（160M、1B、7B）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig8.png" alt="Figure 8 (论文原图, 第28页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第28页)</figcaption>
+</figure></p>
+<p>结果显示，<strong>参数越多，困惑度始终越低</strong>，而且不同尺寸模型的性能曲线之间的相对差距在所有数据源上都惊人地稳定。这里有一个提醒：Pythia 模型没有做过&quot;去污染&quot;处理（后文会讲这是什么），所以这些结果要比作者自己训练的 6 个基线更谨慎看待。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig9.png" alt="Figure 9 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>和训练量的分析一样，把模型做大也<strong>普遍带来进步</strong>（这次没有领域倒退），但进步速度依然不均——最快和最慢领域之间的差距约为 <strong>2.02 倍</strong>。</p>
+<p><strong>这个案例研究的核心结论是</strong>：评估语言模型的拟合度，必须按领域拆开来看。模型绝不会在所有领域上以同样的速度进步。单看一个综合的验证集损失，你永远发现不了这种&quot;偏科&quot;现象。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">在 C4 和 MC4-EN 上训练的模型，随训练时间变长竟分别在 65 和 43 个领域上表现变差</span> | <span class="highlight-tag">进步最快与最慢领域的改善速度差距达 1.57 倍（排除 C4/MC4-EN 后为 1.94 倍）</span> | <span class="highlight-tag">增大模型参数普遍改善所有领域，但领域间进步速度差距约 2.02 倍</span> | <span class="highlight-tag">缩放不会让所有领域均匀进步，这是单一验证集无法发现的现象</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">损失对数与 token 对数呈线性关系，用于估算改善速度</span> | <span class="data-tag">训练量分析基于约 20B 到约 150B token 的两个检查点</span> | <span class="data-tag">模型尺寸分析使用 Pythia 160M/1B/7B（非嵌入参数 85M/805M/6.4B）</span></div>
+            <div class="sec-formulas"><div class="formula-item">Δt(i,f) = [ln(ln(ppl(θi))) − ln(ln(ppl(θf)))] / [log10(f) − log10(i)]</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                案例研究二：高频词主导困惑度，低频词却出现逆向缩放
+            </h3>
+            <div class="section-content"><p>第二个案例研究揭示了困惑度这个指标的&quot;内在机制&quot;——它究竟是被什么驱动的？答案会改变你解读困惑度结果的方式。</p>
+<h4 class="md-h3">先搞清楚两个词：类型（type）与出现（token）</h4>
+<p>在 NLP 里，&quot;类型&quot;指的是词表中一个具体的字符串（比如单词 &quot;the&quot;），而&quot;出现&quot;指的是这个字符串在语料中实际冒出来的每一次。就像字典里&quot;苹果&quot;这个词条只有一个（类型），但一篇文章里&quot;苹果&quot;可能出现二十次（token）。</p>
+<p>作者定义了一个新指标：<strong>每个词表类型的平均似然</strong>。简单说，就是分别统计模型对每一个词表类型的&quot;惊讶程度&quot;，而不是把所有 token 混在一起算。</p>
+<h4 class="md-h3">关键观察：少数高频词吞掉了大部分损失</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig4.png" alt="Figure 4 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>作者发现一个重要事实：<strong>困惑度里的大部分损失，其实来自那些最常见的高频词。</strong> 这就像一场考试，你的总分几乎完全由几道分值最高的题决定，其他几百道小题加起来影响都很小。</p>
+<p>这个观察有深远含义：如果两个模型的整体困惑度不同，你<strong>不能</strong>简单地认为分数高的模型在所有词上都更好。真相要复杂得多。</p>
+<h4 class="md-h3">惊人发现：小模型在某些词上反而打败大模型</h4>
+<p>作者对比了 Pythia-1B 和 Pythia-7B。虽然 7B 模型在所有领域的整体困惑度都更低，但深挖下去却发现——<strong>总有一部分词，是 1B 小模型预测得更好！</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig10.png" alt="Figure 10 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>这个&quot;小模型更强&quot;的词的比例，在不同数据源上从 8.5%（C4-100-Domains）到 32.1%（TwitterAAE）不等。在 TwitterAAE 上，平均超过 30% 的词都是小模型预测得更准。</p>
+<p>那么，是哪些词呢？</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig11.png" alt="Figure 11 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p>上图按词频高低（用 type ID 表示，ID 越大越低频）来看，规律非常清晰：<strong>大模型 Pythia-7B 几乎总是在高频词上更好，而小模型 Pythia-1B 却在大量低频词上更好。</strong> 由于困惑度主要被高频词主导，这种&quot;小模型在低频词上占优&quot;的现象，就被整体困惑度指标完全掩盖了。</p>
+<p>值得注意的是，即便在高频词区间，仍有约 10% 的词是小模型预测更好，而且其中不少是真正的高频词——比如代词 &quot;I&quot; 在 ICE 语料里出现了 14703 次，但最终检查点上它的平均损失竟然是 1B 模型更低。这说明这不是测量噪声，而是真实存在的现象。</p>
+<h4 class="md-h3">什么是&quot;类型级逆向缩放&quot;？</h4>
+<p>&quot;逆向缩放&quot;（inverse scaling）指的是模型越大、表现反而越差的反常现象。此前 Mckenzie 等人（2023）描述过任务层面的逆向缩放。而作者在这里首次发现了<strong>词表类型层面的逆向缩放</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig12.png" alt="Figure 12 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p>上图展示了几种不同的训练动态模式：</p>
+<ul class="md-list">
+<li><strong>恒定差距型</strong>：小模型从一开始就更好，差距始终保持（如 FALCON RefinedWeb 中的 &quot;Boat&quot;）。</li>
+<li><strong>大模型退化型</strong>：小模型损失稳定，大模型却越训越差（如 DOLMA 中的 &quot;schedule&quot;）。</li>
+<li><strong>小模型改善型</strong>：大模型损失稳定，小模型越训越好（如 The Pile 中的 &quot;exchanged&quot;）。</li>
+<li><strong>典型逆向缩放型</strong>：小模型损失在下降，大模型损失反而在上升（如 C4 中的 &quot;BR&quot;）。</li>
+</ul>
+<p>最后这种模式，正是经典逆向缩放效应在词表层面的体现。作者明确指出：<strong>据他们所知，这是首次有工作描述这种词表类型级别的逆向缩放。</strong></p>
+<p><strong>这个案例研究给我们的启示是</strong>：困惑度是一个被高频词主导的&quot;粗粒度&quot;指标。当你看到模型 A 的困惑度低于模型 B，千万不要以为 A 在所有词上都赢了。细粒度的类型级分析，才能揭示出隐藏在平均值背后的真实动态。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">困惑度里的大部分损失来自少数最高频的词表类型</span> | <span class="highlight-tag">尽管 Pythia-7B 整体困惑度更低，但总有一部分词是 Pythia-1B 预测得更好（比例 8.5%-32.1%）</span> | <span class="highlight-tag">大模型在高频词上更强，小模型却在大量低频词上更强</span> | <span class="highlight-tag">首次发现词表类型级别的逆向缩放现象——大模型在某些词上越训越差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">小模型更优的词比例：C4-100-Domains 为 8.5%，TwitterAAE 为 32.1%</span> | <span class="data-tag">TwitterAAE 上平均超过 30% 的词由小模型预测更准</span> | <span class="data-tag">代词 'I' 在 ICE 中出现 14703 次，但 1B 模型损失更低</span> | <span class="data-tag">高频区间仍有约 10% 的词由小模型预测更好</span></div>
+            <div class="sec-formulas"><div class="formula-item">μ(ℓv) = (1/Tv(N)) · Σ_{t∈N} Σ_i 1(v=ti) · ln p(ti|t&lt;i)：词表类型 v 的平均似然</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                严格评估的实现细节：训练控制与推理控制
+            </h3>
+            <div class="section-content"><p>PALOMA 与以往基准最大的区别，在于它把&quot;公平比较困惑度&quot;这件事做到了极致。作者把这些控制分成两类：<strong>训练时必须做的</strong>，和<strong>推理时应用的</strong>。下面我们逐一拆解这些看似琐碎、实则关键的工程细节。</p>
+<h4 class="md-h3">训练控制一：去污染（Decontamination）</h4>
+<p>机器学习有一条铁律：<strong>测试数据不能出现在训练数据里</strong>，否则评估结果就是自欺欺人。但现实是，海量预训练语料里常常混入了评估数据，而大模型又特别擅长&quot;死记硬背&quot;训练内容。</p>
+<p>Lee 等人（2022）发现，如果训练数据里有和评估文档近乎重复的内容，模型在这些文档上的困惑度会被低估好几个点。所以，<strong>光靠按文档划分训练/测试集是不够的</strong>——污染可能藏在一个不相关的大文档中间的某个段落里。</p>
+<p>PALOMA 是<strong>首个要求移除被污染训练数据的语言模型基准</strong>。技术上，作者用了一种叫&quot;布隆过滤器&quot;（Bloom filter）的轻量方法，在段落级别匹配污染文本。为什么选段落级？因为只看整篇文档会漏掉嵌入式污染，而检查所有 n-gram 又太琐碎。段落是语言中自然的单位，恰好折中。</p>
+<p>作者还设了几个小规矩来避免误判：忽略少于 13 个 token 的段落（13 是 Brown 等人 2020 和 Rae 等人 2021 用的 n-gram 大小），忽略纯标点/空格/表情的段落，以及对代码数据不做去污染（因为代码全是短小重复的行）。</p>
+<table class="md-table"><thead><tr>
+<th>数据集</th>
+<th>文档移除率</th>
+</tr></thead><tbody>
+<tr>
+<td>DOLMA</td>
+<td>0.062%</td>
+</tr>
+<tr>
+<td>REDPAJAMA</td>
+<td>0.099%</td>
+</tr>
+<tr>
+<td>THEPILE</td>
+<td>2.753%</td>
+</tr>
+<tr>
+<td>FALCON REFINEDWEB</td>
+<td>0.733%</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>0.010%</td>
+</tr>
+<tr>
+<td>MC4-EN</td>
+<td>0.002%</td>
+</tr>
+</tbody></table>
+<p>从上表可以看到，移除率虽然差异很大（The Pile 最高，可能因为它故意做了过采样），但最多也就 2.753%，<strong>不会大幅缩减训练集</strong>，因此这个方法是实际可行的。作者也坦承一个局限：整篇移除会不成比例地删掉那些被频繁引用的长文档（比如马丁·路德·金的&quot;我有一个梦想&quot;演讲），而实际部署的模型其实应该熟悉这些经典文本。</p>
+<h4 class="md-h3">训练控制二：固定数据顺序</h4>
+<p>训练文档的&quot;喂入顺序&quot;也会影响结果。大多数模型只是随机打乱顺序，但如果所有对比实验用<strong>同一个随机顺序</strong>，可比性就更强，还方便研究&quot;某个检查点到底见过哪些数据&quot;。作者建议直接使用他们的训练代码来保证这一点。这里有个技术细节：现代模型是把多个文档拼接成固定长度的实例来训练的，所以固定顺序不能只固定文档顺序，还要固定分词方式和最大序列长度。</p>
+<h4 class="md-h3">推理控制一：子采样（Subsampling）</h4>
+<p>评估用多少数据？这是成本和稳定性之间的权衡。以往基准在整个语料上均匀采样，导致某些领域只剩很少数据。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig5.png" alt="Figure 5 (论文原图, 第23页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第23页)</figcaption>
+</figure></p>
+<p>作者用 Pythia 1.4B 在 C4 上做了实验，每个点是 20 次不同子采样的平均值，阴影是标准差。结论符合直觉：<strong>评估样本越大，方差越小</strong>；而且模型训练得越充分，方差也越小。</p>
+<p>基于这个规律，PALOMA 采用<strong>分层采样</strong>——不是在整个语料上均匀采样，而是把每个领域单独拿出来，从每个领域采集相同数量的 token。这样保证没有领域在采样后消失或变得过小。具体目标是每个数据源至少 100 万 token，每个领域至少 10 万 token（DOLMA 更高，每领域 50 万）。</p>
+<h4 class="md-h3">推理控制二：词表与分词器</h4>
+<p><strong>不同词表或分词器之间的困惑度是不可直接比较的</strong>（Jelinek 1998）。因为模型是在词表上分配概率的，词表越大的模型困惑度往往越高。最严格的解法是所有实验用同一个词表——PALOMA 采用 GPT-NeoX-20B 的词表（外加 DOLMA 为屏蔽个人信息添加的 3 个特殊 token）。</p>
+<p>如果研究本身就要比较不同分词器（比如改进分词器的研究），那怎么办？作者沿用 The Pile 的做法，改用 <strong>BPB（每字节比特数）</strong> 这个指标，它把似然按 UTF-8 字节数归一化，从而跨词表可比。虽然 BPB 理论上仍有细微问题，但实证表明这个误差通常低于 0.5%。</p>
+<h4 class="md-h3">推理控制三：评估格式</h4>
+<p>最后一个细节是文档怎么&quot;喂&quot;给模型。PALOMA 沿用 The Pile 的格式：<strong>每个文档单独评估</strong>（&quot;&lt;BOS&gt;文档1&quot; 然后 &quot;&lt;BOS&gt;文档2&quot;），而不是把多个文档拼在一起。为什么？因为拼接本质上是一种&quot;少样本上下文学习&quot;——模型能利用同领域文档间共享的信息，这会污染纯粹的困惑度测量。此外，单独评估也更贴近模型在实际推理时的使用方式。对于超长文档，则按最大序列长度切成互不重叠的片段（非重叠推理），这是最省算力的做法。</p>
+<p><strong>总结一下</strong>：正是这五类控制（去污染、固定数据顺序、分层子采样、统一词表、统一评估格式）的严格实现，才让 PALOMA 的跨领域困惑度比较真正做到了公平。这也是它区别于以往所有基准的核心价值所在。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PALOMA 是首个要求移除被污染训练数据的语言模型基准</span> | <span class="highlight-tag">去污染采用段落级布隆过滤器，最多移除 2.753% 文档，实际可行</span> | <span class="highlight-tag">采用分层采样保证每个领域都有足够数据，不会被均匀采样淹没</span> | <span class="highlight-tag">统一使用 GPT-NeoX-20B 词表；跨词表比较时用 BPB 指标</span> | <span class="highlight-tag">每个文档单独评估而非拼接，避免变相的少样本上下文学习</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">去污染移除率：DOLMA 0.062%、THEPILE 2.753%、C4 0.010%、MC4-EN 0.002%</span> | <span class="data-tag">忽略小于 13 个 unicode token 的段落（对齐 Brown 2020 和 Rae 2021）</span> | <span class="data-tag">子采样目标：每源至少 100 万 token，每领域至少 10 万 token（DOLMA 50 万）</span> | <span class="data-tag">BPB 与边缘概率的误差通常低于 0.5%</span></div>
+            <div class="sec-formulas"><div class="formula-item">BPB = (1/B)·log2(e^(−ℓ)) = −ℓ/(B·ln(2))：每字节比特数，B 为 UTF-8 字节数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                下游任务相关性、局限性与结论
+            </h3>
+            <div class="section-content"><p>在收尾部分，作者做了一个探索性分析，并诚实地讨论了 PALOMA 的适用边界。</p>
+<h4 class="md-h3">探索性发现：困惑度与下游任务的关系并不简单</h4>
+<p>还记得开头我们埋的伏笔吗——&quot;损失可以预测下游性能&quot;这个说法。作者在附录 A 中对此做了一番辨析。他们计算了 6 个基线模型在 16 个 PALOMA 数据源上的排名，与它们在 8 个下游任务（如 ARC、HellaSwag、PIQA、Winogrande 等）上排名的斯皮尔曼相关系数。</p>
+<p>结果揭示了一些有趣的关联，比如 m2d2-wikipedia 与 ARC Challenge 相关，c4-en 与 HellaSwag 相关。但<strong>最重要的结论是：没有任何单一的困惑度评估能与所有下游任务都强相关。</strong> 这恰恰再次印证了论文的核心主张——<strong>必须跨多个多样化的困惑度评估来测量，而不是依赖单一的、笼统的验证损失。</strong></p>
+<p>不过作者也非常克制地提醒：<strong>不要过度解读这些相关性。</strong> 因为在这 6 个预训练实验中，相邻检查点之间按下游任务排名的相关性平均只有 0.513（中等水平）。这说明在当前规模和数据配比下，这些模型的下游性能差异本身就不太稳定。作者希望未来的使用者能在更大规模、数据配比差异更明显的受控实验中重新验证这些关系。</p>
+<p>&gt; <strong>划重点</strong>：这部分是探索性发现，来自附录，而非论文正文的核心结论。它的价值在于&quot;提出问题&quot;而非&quot;给出定论&quot;。</p>
+<h4 class="md-h3">诚实的局限性讨论</h4>
+<p>作者对 PALOMA 的边界非常坦诚：</p>
+<p><strong>关于去污染</strong>：整篇移除文档的做法会不成比例地删掉被频繁引用的长文档（如经典演讲、著作）。这对做&quot;语言建模科学研究&quot;是合适的，但<strong>实际部署的生产模型应当谨慎使用这一去污染技术</strong>，因为它们本该熟悉这些经典文本。</p>
+<p><strong>关于子采样</strong>：作者用&quot;文档&quot;作为基本单位，在平衡每个领域的 token 数时，仍然是按文档采样直到达标。这导致某些领域（尤其是书籍）可能只由几十个文档代表，难以充分捕捉该领域的完整分布。此外，方差与子采样的关系还依赖于文档平均长度、数据异质性、模型能力等因素——作者用 C4 上的观察做了简化外推，这只是一个启发式的近似。</p>
+<p><strong>关于成本约束</strong>：一个现实的两难是，由于要求对预训练数据做去污染，任何对评估数据的改动都意味着必须重新训练所有基线模型——代价高昂。这也解释了为什么某些实验（如误差棒）无法多次运行。</p>
+<p><strong>关于受限数据源</strong>：附录中的部分结果用到了 The Pile 和 ICE 两个额外数据源，但由于访问限制，作者无法重新托管它们，因此把它们从 PALOMA 正式内容中移除，只作为辅助结果分享。</p>
+<h4 class="md-h3">结论</h4>
+<p>PALOMA 的核心贡献可以浓缩成一句话：<strong>它把语言模型的评估从&quot;一个笼统的分数&quot;拆解成&quot;546 个领域的细粒度画像&quot;。</strong></p>
+<p>这带来了两个案例研究中那些单一验证集永远发现不了的洞察——缩放对不同领域的改善是不均匀的，困惑度这个指标被高频词主导并掩盖了低频词上的逆向缩放。配合五项严格的实验控制，PALOMA 让不同模型之间的困惑度比较第一次做到了真正公平。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_img_0.png" alt="一张概念性总结图，左侧是传统方法用单一验证集得到一个笼统的困惑度分数，右侧是 PALOMA 将评估拆解为 546 个细粒度领域的雷达图或热力图，中间用箭头连接，配以&amp;quot;从一个数字到一幅画像&amp;quot;的视觉隐喻，风格简洁现代，蓝橙配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念性总结图，左侧是传统方法用单一验证集得到一个笼统的困惑度分数，右侧是 PALOMA 将评估拆解为 546 个细粒度领域的雷达图或热力图，中间用箭头连接，配以&amp;quot;从一个数字到一幅画像&amp;quot;的视觉隐喻，风格简洁现代，蓝橙配色</figcaption>
+</figure></p>
+<p>作者也把接力棒交给了社区：希望未来的研究者能在更大规模、更多样数据配比上运用这个基准，进一步探索&quot;领域间进步不均何时是可取的、何时需要干预&quot;这些开放问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">没有任何单一困惑度评估能与所有下游任务强相关，印证了跨领域评估的必要性</span> | <span class="highlight-tag">作者克制地提醒不要过度解读相关性——相邻检查点下游排名相关性仅 0.513</span> | <span class="highlight-tag">去污染的整篇移除会删掉经典长文档，生产模型应谨慎使用</span> | <span class="highlight-tag">The Pile 和 ICE 因访问限制被移出 PALOMA 正式内容，仅作辅助结果</span> | <span class="highlight-tag">PALOMA 的本质是把评估从'一个分数'拆解为'546 个领域的细粒度画像'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">8 个下游任务：ARC(Easy/Challenge)、BoolQ、HellaSwag、OpenBookQA、PIQA、SciQ、Winogrande</span> | <span class="data-tag">相邻检查点按下游任务排名的平均相关性仅 0.513</span> | <span class="data-tag">Table 3 中相关系数绝对值大于 0.5 的被加粗标注</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                案例研究二深化：词表级逆向缩放的三种模式
+            </h3>
+            <div class="section-content"><p>在上篇我们已经知道，困惑度这个指标很大程度上被高频词决定。这一节把镜头拉得更近，直接盯着<strong>单个词表类型</strong>（也就是词表里的每一个具体字符串）来看，模型规模变大时到底发生了什么。</p>
+<p>直觉上我们会认为：模型越大越聪明，任何词都应该预测得更准。但作者发现事情没那么简单。</p>
+<p><strong>核心发现：小模型在相当一部分词上反而更强。</strong> 作者比较了 Pythia-1B 和 Pythia-7B（一个10亿参数，一个70亿参数）。结果显示，对于所有考察的数据源，即使训练到最后一个检查点，仍有<strong>不可忽视比例</strong>的词表类型是小模型预测得更好。</p>
+<p>换句话说，把模型放大7倍，并不是所有词都跟着变好。这种&#x27;越大越差&#x27;的现象，在其他研究里被称为<strong>逆向缩放（inverse scaling）</strong>。但作者强调，<strong>在词表类型这个层级上观察到的逆向缩放，此前没有任何工作描述过</strong>。</p>
+<p>更值得注意的是，这个现象在不同数据源之间差异很大。在 TWITTER AAE（推特上的非裔美国英语数据）上，小模型更好的词比例平均超过 <strong>30%</strong>，是所有数据源里最高的。</p>
+<p><strong>训练过程中的四种动态。</strong> 作者进一步追踪了训练过程，发现小模型胜过大模型的原因可以分成四种情况：</p>
+<ol class="md-list" start="1">
+<li><strong>小模型从一开始就更好</strong>（例如 FALCON REFINEDWEB 里的 &quot;Boat&quot;）；</li>
+<li><strong>小模型损失稳定，大模型却越训越差</strong>（例如 DOLMA 里的 &quot;schedule&quot;）；</li>
+<li><strong>大模型损失稳定，小模型越训越好</strong>（例如 THEPILE 里的 &quot;exchanged&quot;）；</li>
+<li><strong>小模型损失在下降，大模型损失却在上升</strong>（例如 C4 里的 &quot;BR&quot;）。</li>
+</ol>
+<p>第四种模式最有意思，它和其他研究中报告的逆向缩放最为相似——性能不是随规模变好，而是变差。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">在词表类型这一最细粒度上，作者首次记录了此前无人描述的'逆向缩放'现象</span> | <span class="highlight-tag">即使训练到最后，仍有相当比例的词是小模型（Pythia-1B）预测得比大模型（Pythia-7B）更准</span> | <span class="highlight-tag">小模型胜过大模型的动态可分为四种，最引人注目的是'小模型越训越好、大模型越训越差'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">在 TWITTER AAE 数据源上，小模型预测更好的词比例平均超过30%</span> | <span class="data-tag">比较对象为 Pythia-1B（10亿参数）与 Pythia-7B（70亿参数）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                逆向缩放为何值得警惕：频率、方言与公平性
+            </h3>
+            <div class="section-content"><p>上一节说到小模型在部分词上更强，那到底是哪些词？这一节给出了两个更精确的答案，而且触及了<strong>AI公平性</strong>这个敏感话题。</p>
+<p><strong>答案一：词频越低，小模型越占优。</strong> 作者把词表类型按 ID 分成三档——低 ID（≤1000，高频词）、中 ID（1000到10000）、高 ID（&gt;10000，低频词）。结果非常清晰：</p>
+<ul class="md-list">
+<li>在<strong>高频词</strong>上，大模型 Pythia-7B 几乎总是更好；</li>
+<li>在<strong>低频词</strong>上，小模型 Pythia-1B 却在很多词上占上风。</li>
+</ul>
+<p><strong>本质上，模型放大带来的收益主要落在那些出现频繁的常见词上，而对罕见词的帮助有限，甚至适得其反。</strong> 这和上篇讲的&#x27;困惑度被高频词主导&#x27;的结论互相印证。</p>
+<p><strong>答案二：逆向缩放在弱势方言上更严重。</strong> 这是最令人警觉的发现。在 TWITTER AAE 数据源里，作者进一步区分了&#x27;非裔美国英语&#x27;域和&#x27;白人对齐英语&#x27;域：</p>
+<ul class="md-list">
+<li>在<strong>非裔美国英语</strong>域，小模型在 <strong>77.6%</strong> 的词上更好；</li>
+<li>在<strong>白人对齐英语</strong>域，小模型只在 <strong>71.3%</strong> 的词上更好。</li>
+</ul>
+<p>换句话说，把模型放大后，白人对齐英语的表现按预期变好了，但<strong>逆向缩放的负面效应主要集中在非裔美国英语上</strong>。这意味着盲目追求&#x27;更大模型&#x27;，可能会在无意中加剧对少数群体方言的服务质量差距。</p>
+<p><strong>这一节的总结意义：</strong> 如果只报告一个聚合后的困惑度数字，上面这些细微而重要的动态——源级、域级、乃至词表类型级——都会被完全掩盖。这正是 PALOMA 坚持细粒度评估的根本理由。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">模型规模的收益集中在高频词，罕见词上小模型反而常常更好</span> | <span class="highlight-tag">逆向缩放在非裔美国英语（77.6%）上比白人对齐英语（71.3%）更严重，暴露了公平性隐忧</span> | <span class="highlight-tag">只看聚合困惑度会掩盖源、域、词三个层级上的关键动态</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">词表按ID分三档：低ID≤1000、中ID 1000-10000、高ID>10000</span> | <span class="data-tag">非裔美国英语域：小模型在77.6%词上更好；白人对齐英语域：71.3%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                16个数据源的完整地图与领域清单
+            </h3>
+            <div class="section-content"><p>这一节是 PALOMA 的&#x27;数据说明书&#x27;，把附录中 16 个数据源的来源、用途和领域划分讲清楚。所有数据源都是已有的公开研究数据集，采用宽松许可证，因此作者可以合法地重新托管小规模子样本。</p>
+<p>作者按<strong>四大用途</strong>把这些数据源分类，理解这个分类能帮你快速把握基准的设计意图：</p>
+<p><strong>用途一：标准语言建模基准（7个源）</strong></p>
+<ul class="md-list">
+<li><strong>C4</strong>：从2019年4月单次 Common Crawl 抓取过滤而来，是最常用的预训练语料，无标记子域；</li>
+<li><strong>MC4-EN</strong>：方法同C4但扩展到2022年8月前的全部抓取，可测试模型对&#x27;时间异质&#x27;网页文本的拟合；</li>
+<li><strong>WIKITEXT-103</strong> 与 <strong>PENN TREEBANK</strong>：两个经典基准，因为在大模型评估中最常出现而被纳入；</li>
+<li><strong>REDPAJAMA</strong>：复现 LLaMA 数据混合，含7个域（arxiv、books、c4、commoncrawl、github、stackexchange、wikipedia）；</li>
+<li><strong>FALCON REFINEDWEB</strong>：过滤和去重比 C4 更激进，用来考察&#x27;过滤方式差异&#x27;如何影响困惑度；</li>
+<li><strong>DOLMA</strong>：三万亿token的开放语料，含6个域（books、common-crawl、pes2o、reddit、stack、wiki）。</li>
+</ul>
+<p><strong>用途二：细粒度领域基准（5个源）</strong></p>
+<ul class="md-list">
+<li><strong>M2D2 S2ORC</strong>：学术论文按学科层级分类，实际含167个域（比原论文报告的106个更多）；</li>
+<li><strong>M2D2 Wikipedia</strong>：维基百科按本体层级分类，实际含49个域；</li>
+<li><strong>C4-100-DOMAINS</strong>：C4中页面最多的100个网址域；</li>
+<li><strong>DOLMA-100-SUBREDDITS</strong>：帖子数最多的100个子版块；</li>
+<li><strong>DOLMA-100-PROGRAMMING-LANGUAGES</strong>：token数最多的100种编程语言。</li>
+</ul>
+<p><strong>用途三：社区差异</strong></p>
+<ul class="md-list">
+<li><strong>TWITTER AAE</strong>：区分非裔美国英语与白人对齐英语两个域，用来测量对弱势方言的性能差距。</li>
+</ul>
+<p><strong>用途四：此前研究过的边缘/问题话语源</strong></p>
+<ul class="md-list">
+<li><strong>MANOSPHERE CORPUS</strong>：9个男性主义论坛（分析中作为单一域处理）；</li>
+<li><strong>GABCORPUS</strong>：极右翼社交平台Gab的数据；</li>
+<li><strong>4CHAN CORPUS</strong>：4chan政治版块，含极高比例的有毒内容。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig13.png" alt="Figure 13 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p><strong>关于 THEPILE 和 ICE 的重要澄清（全文仅此说明一次）：</strong> 这两个源在 PALOMA 早期版本中被包含，但因<strong>访问限制无法重新托管</strong>，最终被移出正式基准。它们的结果仍作为附录中的辅助结果分享。THEPILE 含22个域，ICE 含来自全球9个地区的英语变体。请注意，凡涉及这两个源的分析都属于&#x27;辅助发现&#x27;，不是 PALOMA 的正式组成部分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">16个数据源按四大用途分类：标准基准、细粒度领域、社区差异、问题话语</span> | <span class="highlight-tag">M2D2实际域数（S2ORC 167个、Wikipedia 49个）比原论文报告的更多</span> | <span class="highlight-tag">THEPILE和ICE因访问限制被移出正式基准，其结果仅作附录辅助参考</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">标准语言建模基准7个源，细粒度领域基准5个源，社区差异1个源，问题话语3个源</span> | <span class="data-tag">C4-100-DOMAINS、DOLMA-100-SUBREDDITS、DOLMA-100-PL 各含100个域</span> | <span class="data-tag">M2D2 S2ORC含167个域，M2D2 Wikipedia含49个域，REDPAJAMA含7个域，DOLMA含6个域</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                困惑度重加权：如何跨分布比较
+            </h3>
+            <div class="section-content"><p>PALOMA 对每个域采样<strong>相同数量的token</strong>（这叫分层采样），这样每个域的权重相等，便于公平比较。但有时使用者想按某个语料的<strong>原始域分布</strong>来算困惑度，比如为了和以前在 THEPILE 上做过的评估对齐。</p>
+<p>这一节给出一个巧妙的做法：<strong>不需要重新跑一遍推理</strong>，直接用已经算好的每域平均负对数似然（NLL）来重新加权。</p>
+<p>先看每个域的负对数似然是怎么算的。对于语料 c 中的域 d，它包含一组文档，NLL 就是所有token的对数概率取负后按token数平均：</p>
+<p>直觉上，NLL 衡量的是&#x27;模型对这个域的文本有多惊讶&#x27;——越惊讶，NLL 越大。</p>
+<p>要换到另一个域分布 c′，只需算出每个域的token占比 α，然后用这个比例给各域的 NLL 加权求和，再取指数即可得到新的困惑度。</p>
+<p><strong>这个技巧的价值在于：一次推理，多种加权。</strong> 你不必为&#x27;均匀采样版&#x27;和&#x27;分层采样版&#x27;各跑一遍模型，省下大量算力。作者本文并未使用这种重加权数字，但把方法写出来供有需要的使用者参考。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PALOMA默认对每个域采样相同token数（分层采样），保证域间权重相等</span> | <span class="highlight-tag">提供重加权公式，可在不重新推理的情况下换算到任意域分布</span> | <span class="highlight-tag">本文自身未使用重加权结果，仅作为工具提供给使用者</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">重加权基于已算好的每域平均负对数似然 NLL_{d,c}</span> | <span class="data-tag">域权重 α 定义为该域token数占总token数的比例</span></div>
+            <div class="sec-formulas"><div class="formula-item">NLL_{d,c} = -1/T(N_{d,c}) · Σ_t Σ_i ln p(t_i | t_{&lt;i})</div><div class="formula-item">α_{d,c&#x27;} = T(N_{d,c&#x27;}) / Σ_{d&#x27;} T(N_{d&#x27;,c&#x27;})</div><div class="formula-item">perplexity = exp( Σ_d α_{d,c&#x27;} · NLL_{d,c} )</div></div>
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                基线模型的训练细节与可复现性
+            </h3>
+            <div class="section-content"><p>PALOMA 的一大社区价值在于：作者不只给出评估基准，还<strong>完整公开了训练配置</strong>，让别人能复现。这一节列出关键细节。</p>
+<p><strong>作者自己训练的6个10亿参数基线模型</strong>采用如下架构：</p>
+<ul class="md-list">
+<li>最大序列长度 2048，模型维度 2048，16层，16个注意力头；</li>
+<li>RoPE 位置编码、SwiGLU 激活函数、混合精度训练；</li>
+<li>非参数化层归一化，注意力与前馈网络采用顺序块结构。</li>
+</ul>
+<p>分词器用的是 EleutherAI 的 GPT-NeoX，额外加了3个特殊token用于在 DOLMA 中屏蔽个人隐私信息（PII）。</p>
+<p><strong>训练规模：</strong> 训练到 35k 步（约1500亿token），使用 LionW 优化器，峰值学习率 2.0e-4，2000步预热，余弦衰减到 70k 步（约3000亿token），权重衰减0.1。每5k步（约200亿token）保存一次检查点。</p>
+<p><strong>一个务实的细节：</strong> 这6个模型分两组在不同硬件上训练。DOLMA 和 FALCON REFINEDWEB 用24块A100训练9天；REDPAJAMA、THEPILE、C4、MC4-EN 用64块AMD Instinct MI250X训练2天。这体现了真实科研中的资源约束。</p>
+<p><strong>关于 Pythia 模型：</strong> 作者还纳入了 Pythia 系列作为额外基线。需要说明的是，Pythia <strong>不完全符合</strong> PALOMA 的训练准则。但它用的 GPTNeoX-20B 分词器和作者自己的模型词表几乎一致（仅少3个特殊token），而且学习率调度同样设定在3000亿token结束——这让部分训练的检查点之间可以互相比较。正是靠 Pythia 不同规模（160M、1B、7B）的检查点，作者才得以完成前面关于模型缩放和逆向缩放的分析。</p>
+<p><strong>关于评估格式的一个警示（拼接问题）：</strong> 作者发现，&#x27;方差随数据量增加而单调下降&#x27;这个规律，依赖于使用<strong>非拼接</strong>的推理输入格式。当把多个随机文档拼接成最大序列长度的输入时，这个规律就失效了。</p>
+<p>原因是：拼接会在文档的开头和结尾把文本&#x27;切断&#x27;，而切断位置取决于同一批里其他随机文档的长度，从而引入额外的随机性。而非拼接格式下，文档即使因超长被切分，切分位置在所有随机打乱中都是一致的。<strong>这个发现提醒使用者：评估时输入的组织方式会显著影响结果稳定性，必须谨慎处理。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者完整公开了6个1B基线模型的架构、优化器、训练步数等全部配置，支持社区复现</span> | <span class="highlight-tag">Pythia模型虽不完全符合训练准则，但分词器和学习率调度的一致性使其可用于跨规模比较</span> | <span class="highlight-tag">'方差随数据量单调下降'的规律依赖非拼接输入格式，拼接会因文档切断引入额外随机性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">6个1B模型：2048序列长度/维度，16层16头，训练至35k步约1500亿token</span> | <span class="data-tag">DOLMA与FALCON用24块A100训练9天；其余4个用64块MI250X训练2天</span> | <span class="data-tag">每5k步（约200亿token）保存检查点；Pythia规模为160M/1B/7B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                最受益与最不受益的领域：缩放收益的不均衡
+            </h3>
+            <div class="section-content"><p>最后一节回到一个核心问题：<strong>当模型变大、或看的数据变多时，各个领域受益的程度一样吗？</strong> 答案是明确的&#x27;不一样&#x27;。</p>
+<p>作者用两个维度来考察&#x27;改进率&#x27;：</p>
+<ul class="md-list">
+<li>随<strong>看到的token数</strong>增加（∆t，从约200亿到约1500亿token）；</li>
+<li>随<strong>模型参数</strong>增加（∆p，从85M到805M，以及805M到6.4B）。</li>
+</ul>
+<p><strong>关键结论：增大模型总能改进每个领域的性能，但改进速度天差地别。</strong> 从改进最慢到最快的领域，损失下降速度相差约<strong>两倍</strong>。也就是说，同样是把模型放大10倍，有的领域收益丰厚，有的领域只是勉强跟上。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./e236aa0e_fig14.png" alt="Figure 14 (论文原图, 第39页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第39页)</figcaption>
+</figure></p>
+<p>作者通过画出&#x27;性能随规模变化的曲线&#x27;，把这些极端领域的具体行为揭示出来。上篇提到的几种训练动态（图7）在这里得到了更细致的展开：有些领域一路平滑下降，有些则出现波动甚至上升。</p>
+<p><strong>这一节和整篇论文的呼应：</strong> 这正好回应了开篇埋下的伏笔——&#x27;损失可预测下游性能&#x27;这一常见假设，在细粒度视角下并不总成立。因为损失的改进在领域之间高度不均衡，一个聚合的困惑度数字既无法告诉你模型在哪些领域进步神速，也无法警示你在哪些领域甚至出现了退步。<strong>这就是 PALOMA 存在的意义：把被平均值掩盖的真相重新呈现出来。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">增大模型总能改进每个领域，但从最慢到最快的领域，损失下降速度相差约两倍</span> | <span class="highlight-tag">改进率的极端领域揭示出平滑下降、波动、甚至上升等多样化动态</span> | <span class="highlight-tag">缩放收益的高度不均衡说明单一聚合困惑度无法预测领域级的真实表现</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">改进率考察两个维度：token数（∆t，约200亿→1500亿）与参数量（∆p，85M→805M→6.4B）</span> | <span class="data-tag">从最不受益到最受益领域，损失下降速度约相差2倍</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>PALOMA（Perplexity Analysis for Language Model Assessment）将困惑度评估从传统的单一分布拓展到546个细粒度英语和代码领域，来自16个数据源，突破了'一个数字定优劣'的评估局限。</li>
+<li>作者提出五项评估准则（G1去污染、G2训练顺序、G3-G5推理控制），把'公平比较困惑度'这件事系统化、工程化，指出干扰因素众多，公平比较远比想象困难。</li>
+<li>案例研究一发现缩放并非雨露均沾：整体性能提升时，不同领域进步速度差异巨大，某些领域甚至停滞或倒退，细粒度评估才能暴露这一现象。</li>
+<li>案例研究二揭示困惑度指标主要被高频词主导，而低频词上出现'逆向缩放'——小模型（如Pythia-1B）在相当一部分词上反而优于大模型（Pythia-7B）。</li>
+<li>词表级分析表明词频越低小模型越占优，且逆向缩放现象与方言、AI公平性等敏感议题相关，提示大模型可能在边缘语言分布上退化。</li>
+<li>作者诚实地指出附录探索性分析显示困惑度与下游任务性能的相关性并不简单，为'损失可预测下游性能'这一流行假设提供了辨析视角。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">细粒度设计（546个领域）是真正的方法论创新，能揭示聚合指标掩盖的领域间差异和逆向缩放等反直觉现象。</li>
+<li class="strength-item">不只提供数据集，而是配套评估规范、去污染流程和训练/推理控制标准，为语言建模研究搭建了可复现、可公平比较的基础设施。</li>
+<li class="strength-item">将技术指标（困惑度）与AI公平性、方言表征等社会议题联系起来，拓展了评估研究的深度和现实意义。</li>
+<li class="strength-item">对困惑度指标本身进行'机制解剖'（类型vs出现、高频vs低频词），提升了研究者对该指标解读方式的认知。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">基准聚焦英语和代码，语言覆盖有限，对多语言场景的适用性未充分展开，与其强调的公平性诉求存在一定张力。</li>
+<li class="weakness-item">困惑度与下游任务相关性的分析仅为探索性，样本量小（6个基线模型、8个下游任务），结论稳健性有待更大规模验证。</li>
+<li class="weakness-item">逆向缩放的观察主要基于Pythia系列模型，是否为特定模型家族或训练配置的产物、能否推广到其他架构尚不明确。</li>
+<li class="weakness-item">领域切分依赖源数据的元数据，其质量和一致性可能影响'领域'定义的合理性，细粒度是否总是有意义值得商榷。</li>
+<li class="weakness-item">严格的去污染和训练/推理控制对研究者要求较高，实际采用门槛和工程成本可能限制基准的广泛应用。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">推动语言模型评估从单一聚合指标转向细粒度、多领域诊断，类似给模型做'全面体检'而非只看一个总分。</li>
+<li class="question-item">提醒研究者警惕'越大越好'的简单缩放叙事，缩放收益在领域和词频层面分布不均，需关注被牺牲的长尾分布。</li>
+<li class="question-item">为AI公平性研究提供了新的量化切入点：低频词和方言上的逆向缩放可能反映大模型对边缘群体语言的系统性劣势。</li>
+<li class="question-item">为后续基准建设树立了'控制变量+可复现'的规范标杆，促使社区重视困惑度比较中的方法论严谨性。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告清晰度和可读性极为出色，讲解通俗生动，但在准确性上存在严重隐患——多处具体数字和'The Pile被移除'等表述无法从原文核实甚至与原文矛盾，疑似附录内容混入或幻觉，必须逐项溯源核查后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告内容完整、表述通俗、对正文与附录的边界处理专业严谨，但章节划分过细导致多处主题重复（逆向缩放、准则、数据表、The Pile澄清），结构冗余明显且有一节正文中断，需重组整合以提升组织性。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告可读性和价值传达出色、完整性高，但存在多个章节内容严重重复、部分关键数据来源不明且将附录分析当作正文核心的问题，需通过合并章节、核实数据来源和补充正文重点来提升准确性与结构性。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:59
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

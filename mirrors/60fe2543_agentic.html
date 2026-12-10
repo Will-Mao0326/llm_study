@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>灵犀解读 | DataComp-LM：面向语言模型下一代训练集的标准化基准测试平台</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦄</text></svg>">
+<!-- Open Graph meta tags -->
+<meta property="og:title" content="灵犀解读 | DataComp-LM：面向语言模型下一代训练集的标准化基准测试平台">
+<meta property="og:description" content="DCLM提出标准化数据策划基准，通过基于模型的过滤方法构建高质量训练集，使7B模型以更少计算达到接近SOTA性能。">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="灵犀解读 | DataComp-LM：面向语言模型下一代训练集的标准化基准测试平台">
+<meta name="twitter:description" content="DCLM提出标准化数据策划基准，通过基于模型的过滤方法构建高质量训练集，使7B模型以更少计算达到接近SOTA性能。">
+<meta name="twitter:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="description" content="DCLM提出标准化数据策划基准，通过基于模型的过滤方法构建高质量训练集，使7B模型以更少计算达到接近SOTA性能。">
+<link rel="stylesheet" href="../static/katex.min.css">
+<script>window.addEventListener("load",function(){var s=document.createElement("script");s.src="../static/katex.min.js";document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  /* fonts loaded via link tag below */
+
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #c084fc;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --accent-purple: #c084fc;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-agentic: linear-gradient(135deg, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(192, 132, 252, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(192, 132, 252, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🦄';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #e0c3fc 50%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-agentic);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(192,132,252,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(192, 132, 252, 0.12);
+    border: 1px solid rgba(192, 132, 252, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-agentic);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p {
+    margin-bottom: 12px;
+  }
+
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .section-content em {
+    color: var(--accent-orange);
+    font-style: italic;
+  }
+
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+
+  .section-content ul.md-list {
+    list-style: none;
+  }
+
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+
+  .section-content ol.md-list {
+    list-style: decimal;
+    list-style-position: outside;
+  }
+
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .section-content .code-block code {
+    background: none;
+    padding: 0;
+  }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .section-content .md-table th {
+    background: rgba(192, 132, 252, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  .section-content .md-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .section-content .md-table tr:hover td {
+    background: rgba(192, 132, 252, 0.05);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+
+  .takeaways-box ul {
+    list-style: none;
+  }
+
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+
+  .takeaways-box li:last-child {
+    border-bottom: none;
+  }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .analysis-box ul {
+    list-style: none;
+  }
+
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .iter-item:last-child { border-bottom: none; }
+
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  /* Markdown content */
+  .md-content { line-height: 1.9; }
+  .md-content p { margin-bottom: 0.8em; }
+  .md-content strong { color: var(--accent-cyan); font-weight: 600; }
+  .md-content em { color: var(--accent-orange); font-style: italic; }
+  .md-content code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .md-content pre {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+  .md-content pre code { background: none; padding: 0; }
+  .md-content ul, .md-content ol { margin: 0.5em 0 0.5em 1.5em; }
+  .md-content li { margin-bottom: 0.3em; }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">灵犀解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">DataComp-LM：面向语言模型下一代训练集的标准化基准测试平台</div>
+  <div class="hero-meta">Jeffrey Li, Alex Fang, Georgios Smyrnis, Maor Ivgi 等（共同第一作者），Yair Carmon, Achal Dave, Ludwig Schmidt, Vaishaal Shankar（共同最后作者），来自 University of Washington, Apple, Toyota Research Institute, UT Austin, Tel Aviv University 等 23 家机构 | arXiv:2406.11794v4 [cs.LG]</div>
+  <div>
+    <span class="hero-type">学术论文</span>
+    <span class="tag">语言模型</span> <span class="tag">数据策划</span> <span class="tag">基准测试</span> <span class="tag">模型过滤</span> <span class="tag">预训练数据集</span> <span class="tag">开源</span>
+  </div>
+  <div class="hero-sentence">DCLM提出标准化数据策划基准，通过基于模型的过滤方法构建高质量训练集，使7B模型以更少计算达到接近SOTA性能。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2406.11794" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>内容解读</h2>
+  <p class="section-desc">AI 自主规划的 8 个主题板块</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与问题定义
+            </h3>
+            <div class="section-content"><p>语言模型训练数据研究领域面临一个核心问题：<strong>缺乏受控比较（controlled comparisons）</strong>。尽管研究者提出了大量数据策划方法（过滤、去重、数据混合、合成数据等），这些工作通常在不同的模型架构、计算预算和超参数设置下进行评估，导致无法明确判断性能差异究竟来自数据质量还是其他因素。</p>
+<p><strong>问题的具体表现</strong>：例如，当研究者声称训练集A优于训练集B时，可能是因为在A上训练的模型使用了更好的学习率调度、更大的计算预算或不同的模型架构。论文中通过Table 2的实验直接说明了这一点：RefinedWeb仅使用Common Crawl过滤就优于混合了Wikipedia等高质量源的RedPajama和Dolma-V1，但如果各方使用不同训练配置，这一发现可能被遮蔽。类似地，C4、The Pile、RefinedWeb、Dolma等开源数据集虽然都面向类似目标，但由于训练配方的差异，社区难以从中得出关于数据策划策略的可靠结论。</p>
+<p><strong>DCLM的解决方案</strong>：论文提出了一个标准化的基准测试平台，固定模型架构（decoder-only Transformer）、超参数和训练代码（基于OpenLM框架），使得数据集成为唯一变量。这种设计允许研究者在公平条件下比较不同数据策划策略的效果，类似于ImageNet之于视觉模型或DataComp之于多模态模型的作用。论文还将此比作一个开放竞赛，降低参与门槛以加速社区研究。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心问题：训练数据研究中缺乏受控比较，无法区分数据质量与其他因素的贡献</span> | <span class="highlight-tag">DCLM通过固定架构、超参数和训练代码，将数据集隔离为唯一自变量</span> | <span class="highlight-tag">借鉴DataComp for CLIP的成功经验，将竞赛基准模式引入语言模型领域</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DCLM-POOL包含240T tokens，是目前最大的公开语言模型训练语料库</span> | <span class="data-tag">评估套件包含53个下游任务</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                DCLM基准框架设计
+            </h3>
+            <div class="section-content"><p>DCLM的框架设计包含五个核心组件，形成完整的实验流水线：</p>
+<p><strong>1. DCLM-POOL（数据池）</strong>：基于2023年之前的所有Common Crawl数据构建，包含200B文档（gzip压缩后370TB），使用resiliparse从HTML重新提取文本（而非使用Common Crawl提供的WET文件），总计240T GPT-NeoX tokens。这是目前最大的公开语言模型训练语料库。论文还提供了去污染工具而非直接去污染数据池，允许研究者自行评估和处理污染问题。</p>
+<p><strong>2. 竞赛规模（Competition Scales）</strong>：为适应不同计算预算的研究者，DCLM设计了五个规模等级：400M-1x、1B-1x、3B-1x、7B-1x和7B-2x。每个规模的训练token数为 $D = 20 \times N \times \text{Chinchilla multiplier}$，其中1x对应Hoffmann等人发现的近似最优计算分配。五个规模跨越约600倍的计算范围（从2.0e19到1.1e22 FLOPs）。Pool大小也随规模增长，从469B到15.7T tokens。</p>
+<p><strong>3. 赛道设计</strong>：</p>
+<ul class="md-list">
+<li><strong>Filtering Track（过滤赛道）</strong>：参与者从指定规模的DCLM-POOL随机子集中选择训练数据，池大小按规模限制以鼓励可扩展的过滤策略</li>
+<li><strong>Mixing Track（混合赛道）</strong>：参与者可将DCLM-POOL中的数据与外部来源（如Wikipedia、StackExchange、自定义爬取数据）组合</li>
+</ul>
+<p><strong>4. 训练</strong>：基于OpenLM框架实现，采用decoder-only Transformer架构（类似GPT-2/Llama），每个规模的超参数固定。OpenLM是一个开源的语言模型训练框架，提供统一的数据处理工具和标准化的训练配方，确保不同参与者的实验条件一致。</p>
+<p><strong>5. 评估</strong>：基于LLM-Foundry的评估套件包含53个下游任务，涵盖问答、开放生成、数学、常识推理等领域。主要指标包括：MMLU 5-shot准确率、CORE centered accuracy（22个低方差任务的归一化平均，0对应随机猜测，1对应完美准确）、EXTENDED centered accuracy（53个任务的完整平均）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">240T tokens的DCLM-POOL是目前最大公开语料库</span> | <span class="highlight-tag">五个竞赛规模跨越600倍计算范围，最小仅需26 H100小时</span> | <span class="highlight-tag">固定架构和超参数确保数据是唯一变量</span> | <span class="highlight-tag">OpenLM框架是开源语言模型训练工具，提供统一实验环境</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">400M-1x: 412M参数, 8.2B tokens, 26 H100小时</span> | <span class="data-tag">1B-1x: 1.4B参数, 28.8B tokens, 240 H100小时</span> | <span class="data-tag">7B-2x: 6.9B参数, 276B tokens, 7,300 H100小时</span> | <span class="data-tag">DCLM-POOL: 200B文档, 370TB压缩, 240T tokens</span></div>
+            <div class="sec-formulas"><div class="formula-item">$D = 20 \times N \times \text{Chinchilla multiplier}$</div><div class="formula-item">$\text{Train FLOPs} = 6ND$</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                跨规模一致性验证
+            </h3>
+            <div class="section-content"><p>DCLM能否实际使用的关键前提是：<strong>小规模实验的结论能否迁移到大规模</strong>。如果数据策划方法的排名随规模变化，那么研究者在小规模上的迭代将失去意义。</p>
+<p><strong>实验设计</strong>：论文比较了10种数据策划方法在不同规模（400M-1x、1B-1x、3B-1x）上的性能与它们在7B-1x规模上的性能的相关性。这10种方法涵盖了论文中探索的主要策略类别，包括不同的过滤方法（如RefinedWeb heuristics、fastText过滤的不同配置）、不同的文本提取方式以及数据混合策略等（论文在Figure 3中展示了这些方法的散点图，但未给出完整的10种方法列表名称）。</p>
+<p><strong>核心结果</strong>：三个较小规模与7B-1x规模的Pearson相关系数分别为：</p>
+<ul class="md-list">
+<li>400M-1x vs 7B-1x: $r = 0.838$</li>
+<li>1B-1x vs 7B-1x: $r = 0.956$</li>
+<li>3B-1x vs 7B-1x: $r = 0.982$</li>
+</ul>
+<p>相关性随规模增大而单调增强，表明越接近目标规模的实验越具预测力。即使是最小的400M规模，$r = 0.838$ 的相关性也意味着在小规模排名前列的方法在大规模上大概率仍然表现优异。</p>
+<p><strong>对相关系数的讨论</strong>：论文使用Pearson相关系数衡量跨规模一致性。需要注意的是，Pearson r 衡量的是线性关系强度，对非线性关系和异常值敏感。对于排名一致性的评估，Spearman秩相关可能更直接（衡量排名单调性而非线性关系）。然而，从Figure 3的散点图来看，各方法的性能关系近似线性，且论文的结论主要是&quot;小规模信号有效&quot;这一定性判断，$r &gt; 0.95$ 的高相关性在实践中已充分支撑该结论。论文未报告Spearman秩相关系数。</p>
+<p><strong>实际意义</strong>：这一发现使DCLM对计算资源有限的研究者具有实用价值——研究者可以在400M或1B规模上快速迭代数据策划方法（仅需26-240 H100小时），然后有信心将最优方法扩展到7B规模。附录H还提供了额外消融实验，表明数据集改进与训练超参数的影响在很大程度上是正交的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">小规模实验的数据策划方法排名可以有效预测大规模效果</span> | <span class="highlight-tag">相关性随规模增大单调增强：0.838 → 0.956 → 0.982</span> | <span class="highlight-tag">实际意义：研究者可在400M规模（26 H100小时）快速迭代</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">400M-1x vs 7B-1x: Pearson r = 0.838</span> | <span class="data-tag">1B-1x vs 7B-1x: Pearson r = 0.956</span> | <span class="data-tag">3B-1x vs 7B-1x: Pearson r = 0.982</span> | <span class="data-tag">数据集改进与超参数优化大体正交（附录H）</span></div>
+            <div class="sec-formulas"><div class="formula-item">$r_{400M} = 0.838, \quad r_{1B} = 0.956, \quad r_{3B} = 0.982$</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据策划方法的系统性实验
+            </h3>
+            <div class="section-content"><p>论文对数据处理流水线的各个环节进行了系统性消融实验，最终确定了DCLM-BASELINE的构建方案。</p>
+<p><strong>4.1 基线数据集比较（7B-1x规模）</strong></p>
+<p>比较C4、Dolma-V1、RedPajama和RefinedWeb四个开源数据集。结果显示RefinedWeb在CORE（36.9）和EXTENDED（19.8）上最优，尽管它只使用Common Crawl过滤而未混合Wikipedia等高质量源。这表明有效过滤比简单混合高质量源更重要。</p>
+<p><strong>4.2 文本提取（1B-1x规模）</strong></p>
+<p>比较三种HTML文本提取方法：resiliparse、trafilatura和Common Crawl WET文件。resiliparse（CORE 24.1）和trafilatura（CORE 24.5）均显著优于WET文件（CORE 20.7），提升超过2.5个百分点。resiliparse运行速度是trafilatura的8倍，因此被选为DCLM-POOL的文本提取工具。这也部分解释了为什么使用WET文件的C4、RedPajama和Dolma-V1表现较差。</p>
+<p><strong>4.3 去重</strong></p>
+<p>探索了MinHash（作为后缀数组流水线的一部分）和近似Bloom filter去重。两种方法在7B-2x规模上的性能差异在0.2 CORE百分点以内。Bloom filter在超过10TB的数据集上更易扩展，因此被DCLM-BASELINE采用；MinHash用于其他实验。论文未给出Bloom filter的具体假阳性率或MinHash的详细参数配置。</p>
+<p><strong>4.4 基于模型的质量过滤（1B-1x规模的方法对比）</strong></p>
+<p>这是论文最核心的技术贡献。比较了7种过滤方法：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>核心机制</th>
+<th>CORE</th>
+<th>EXTENDED</th>
+</tr></thead><tbody>
+<tr>
+<td>RefinedWeb reproduction（基线）</td>
+<td>启发式规则过滤</td>
+<td>27.5</td>
+<td>14.6</td>
+</tr>
+<tr>
+<td>PageRank Top 20%</td>
+<td>按文档被链接的概率排序保留</td>
+<td>26.1</td>
+<td>12.9</td>
+</tr>
+<tr>
+<td>SemDedup</td>
+<td>移除嵌入空间中语义相似的冗余文档</td>
+<td>27.1</td>
+<td>13.8</td>
+</tr>
+<tr>
+<td>BGE嵌入分类器</td>
+<td>在预训练BGE文本嵌入上训练线性分类器判断质量</td>
+<td>27.2</td>
+<td>14.0</td>
+</tr>
+<tr>
+<td>AskLLM</td>
+<td><strong>提示语言模型判断文档是否适合作为训练数据</strong>，通过LLM的回答概率为文档评分</td>
+<td>28.6</td>
+<td>14.3</td>
+</tr>
+<tr>
+<td>困惑度过滤</td>
+<td><strong>使用在高质量数据（Wikipedia+Books+peS2o）上训练的154M参数因果Transformer的困惑度作为质量代理</strong>，保留低困惑度文档（遵循CCNet方法）</td>
+<td>29.0</td>
+<td>15.0</td>
+</tr>
+<tr>
+<td>Top-k平均logits</td>
+<td>使用相同154M模型，计算文档中所有词的top-k logits平均值，衡量模型对正确词在k个合理选择中的置信度</td>
+<td>29.2</td>
+<td>14.7</td>
+</tr>
+<tr>
+<td><strong>fastText OH-2.5+ELI5</strong></td>
+<td><strong>训练二分类fastText模型区分高/低质量文档</strong></td>
+<td><strong>30.2</strong></td>
+<td><strong>15.4</strong></td>
+</tr>
+</tbody></table>
+<p><strong>fastText胜出的深层原因</strong>：fastText相比AskLLM和困惑度过滤具有几个优势：(1) 计算效率极高，可以在240T tokens规模上实际部署；(2) 通过选择高质量正例数据（如OpenHermes 2.5和ELI5），直接学习目标数据分布的特征，而非依赖通用语言模型的间接信号；(3) AskLLM虽然利用了LLM的强大判断力，但推理成本极高难以扩展到全池规模；(4) 困惑度过滤假设&quot;低困惑度=高质量&quot;，但这可能偏向于简单/重复文本而非真正有信息量的内容。</p>
+<p><strong>注意</strong>：上述方法对比实验在<strong>1B-1x规模</strong>进行，而下面的fastText消融实验在<strong>7B-1x规模</strong>进行（因为已确定fastText为最优方法后需在更大规模上精调配置）。</p>
+<p><strong>4.5 fastText消融实验（7B-1x规模）</strong></p>
+<p>探索正例数据选择和过滤阈值：</p>
+<ul class="md-list">
+<li>正例数据：OH-2.5+ELI5（CORE 41.0, MMLU 29.2）&gt;&gt; GPT-3 Approx（37.5, 24.4）&gt; Wikipedia（35.7, 27.0）&gt; OpenWebText2（34.7, 25.0）</li>
+<li>过滤阈值：top 10%（CORE 41.0）&gt; top 15%（39.8）&gt; top 20%（38.7）</li>
+</ul>
+<p>最终选择：<strong>fastText OH-2.5+ELI5分类器，保留评分前10%的文档</strong>，约400k训练样本（正负各半）。</p>
+<p><strong>4.6 数据混合（1B-1x规模）</strong></p>
+<p>将CC数据与高质量源（RPJ extras: Wikipedia、Books、Stack Exchange、arXiv、Github）按Llama 1比例（67:33）混合。结果显示：对低质量CC子集（C4、RedPajama-CC、RefinedWeb），混合带来+1.4到+2.2 CORE提升；但对DCLM-BASELINE，混合反而降低性能（-1.2 CORE），表明高效过滤已覆盖了混合所能提供的信息。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">fastText分类器在所有7种过滤方法中表现最优，CORE 30.2 vs 次优的Top-k logits 29.2</span> | <span class="highlight-tag">OH-2.5+ELI5作为正例数据显著优于Wikipedia和OpenWebText2</span> | <span class="highlight-tag">top 10%过滤阈值最优，更宽松的阈值降低性能</span> | <span class="highlight-tag">对高质量过滤数据，混合额外源反而有害</span> | <span class="highlight-tag">resiliparse文本提取比WET文件提升3.4 CORE百分点</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">fastText CORE: 30.2 vs RefinedWeb基线 27.5（+2.7）</span> | <span class="data-tag">resiliparse vs WET: CORE 24.1 vs 20.7（+3.4）</span> | <span class="data-tag">OH-2.5+ELI5 vs Wikipedia: 7B-1x CORE 41.0 vs 35.7</span> | <span class="data-tag">Top 10% vs 20%: CORE 41.0 vs 38.7</span> | <span class="data-tag">DCLM-BASELINE混合RPJ extras: CORE从31.1降至29.9（-1.2）</span> | <span class="data-tag">分类器训练数据：约400k文档，正负各半</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                DCLM-BASELINE的构建与关键结果
+            </h3>
+            <div class="section-content"><p><strong>DCLM-BASELINE的构建流程</strong>（如Figure 4所示）：</p>
+<ol class="md-list" start="1">
+<li>从Common Crawl使用resiliparse提取文本 → DCLM-POOL（240T tokens）</li>
+<li>应用RefinedWeb启发式过滤</li>
+<li>使用Bloom filter进行去重</li>
+<li>使用fastText OH-2.5+ELI5分类器保留top 10%文档</li>
+</ol>
+<p>最终得到<strong>3.8T tokens的DCLM-BASELINE数据集</strong>。</p>
+<p><strong>7B-2x规模核心结果</strong>（Table 8）：</p>
+<p>在7B-2x规模（276B tokens训练）下的对比：</p>
+<ul class="md-list">
+<li>DCLM-BASELINE 7B/0.28T: CORE 48.9, MMLU 50.8, EXTENDED 31.8</li>
+<li>DCLM-BASELINE 7B/0.14T: CORE 44.1, MMLU 38.3, EXTENDED 25.0</li>
+<li>FineWeb-Edu 7B/0.28T: CORE 41.9, MMLU 37.3, EXTENDED 24.5</li>
+<li>FineWeb-Edu 7B/0.14T: CORE 38.7, MMLU 26.3, EXTENDED 22.1</li>
+</ul>
+<p><strong>与FineWeb-Edu的直接对比</strong>：在相同的训练配置和token数量下（均为论文自行训练），DCLM-BASELINE在0.28T tokens时在MMLU上领先FineWeb-Edu 13.5个百分点（50.8 vs 37.3），在CORE上领先7.0个百分点（48.9 vs 41.9）。FineWeb-Edu是HuggingFace发布的高质量教育内容子集（1.3T tokens），使用LLM对FineWeb进行教育质量评分过滤得到。DCLM-BASELINE的优势可能源于：(1) 更大的池和更严格的top 10%过滤提供了更好的质量-多样性权衡；(2) fastText分类器的正例选择（OH-2.5+ELI5包含对话式知识内容）可能比教育质量评分更契合下游评估任务的分布。</p>
+<p><strong>与MAP-Neo的对比</strong>：MAP-Neo是此前开放数据语言模型的SOTA（7B/4.5T tokens, MMLU 57.1）。DCLM-BASELINE在最终的2.6T tokens训练配置下达到MMLU 63.7，提升6.6个百分点，且使用的计算量减少40%。</p>
+<p><strong>关于MMLU 64% vs 63.7%的说明</strong>：摘要中提到的&quot;64% MMLU&quot;对应Table 8中DCLM-BASELINE+StarCoder+ProofPile2模型的最终结果63.7%（5-shot）。0.3个百分点的差异可能来自四舍五入（63.7%在摘要中被约为64%），或者包含了模型汤（model soup）和上下文长度扩展等后处理步骤的微小额外增益。论文原文未明确解释这一差异。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DCLM-BASELINE包含3.8T tokens，是迄今最强的开源预训练数据集</span> | <span class="highlight-tag">相同条件下DCLM-BASELINE在MMLU上领先FineWeb-Edu 13.5pp（0.28T训练）</span> | <span class="highlight-tag">相比MAP-Neo，MMLU提升6.6pp且计算减少40%</span> | <span class="highlight-tag">DCLM-BASELINE证明了系统化数据策划可替代大规模计算投入</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DCLM-BASELINE 7B/0.28T: MMLU 50.8, CORE 48.9</span> | <span class="data-tag">FineWeb-Edu 7B/0.28T: MMLU 37.3, CORE 41.9</span> | <span class="data-tag">MAP-Neo 7B/4.5T: MMLU 57.1, CORE 50.2</span> | <span class="data-tag">DCLM-BASELINE+StarCoder+ProofPile2 7B/2.6T: MMLU 63.7, CORE 57.1</span> | <span class="data-tag">3.8T tokens DCLM-BASELINE数据集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                去污染分析
+            </h3>
+            <div class="section-content"><p>测试集污染是评估语言模型时的重要关切。如果训练数据包含评估数据的答案，模型可能通过记忆而非真正学习来获得高分。论文专门验证了DCLM-BASELINE的性能不是由数据污染导致的。</p>
+<p><strong>去污染方法</strong>：</p>
+<ul class="md-list">
+<li>针对MMLU：检测训练数据中同时包含问题文本（为减少因格式差异导致的漏检，只检测每个问题的最后一句）和至少一个对应选项的页面，然后移除匹配的问题和选项字符串</li>
+<li>针对Hellaswag：采用类似策略检测并移除重叠内容</li>
+<li>论文承认此方法倾向于产生较多假阳性（即可能误标一些实际无害的文档）</li>
+</ul>
+<p><strong>去污染实验结果（7B-2x规模）</strong>：</p>
+<table class="md-table"><thead><tr>
+<th>数据集</th>
+<th>MMLU</th>
+<th>Hellaswag</th>
+</tr></thead><tbody>
+<tr>
+<td>DCLM-BASELINE</td>
+<td>51.8</td>
+<td>77.9</td>
+</tr>
+<tr>
+<td>DCLM-BASELINE（移除E重叠后）</td>
+<td>52.7</td>
+<td>78.4</td>
+</tr>
+</tbody></table>
+<p>去污染后性能不降反升（MMLU +0.9, Hellaswag +0.5），说明检测到的重叠样本对模型性能没有正面贡献，排除了污染驱动性能的假设。</p>
+<p><strong>关于MMLU数值一致性的说明</strong>：Table 7中DCLM-BASELINE在7B-2x规模的MMLU基线为51.8，而Table 8中相同规模（7B/0.28T）的MMLU为50.8。这1.0个百分点的差异可能源于：(1) 去污染实验和Table 8的实验是不同训练批次（run-to-run variation），论文在局限性中承认未充分探索运行间方差；(2) 去污染实验可能使用了略有不同的实验配置（如数据子集版本或评估设置的微小差异）。论文未明确解释这一差异，读者应注意这反映了约1pp的实验噪声范围。</p>
+<p><strong>去污染方法的局限性</strong>：论文的去污染方法仅基于精确文本匹配（检测问题+选项的共现），存在以下局限：(1) 无法检测改写形式的污染（如对MMLU问题进行释义后出现在训练集中）；(2) 无法检测近似重复（如仅改变格式或标点的变体）；(3) 只检测最后一句可能遗漏其他形式的泄露。论文还将去污染分析扩展到Dolma-V1.7和FineWeb-Edu（附录Table 25），发现DCLM-BASELINE的污染水平与这些高性能数据集大致相当。</p>
+<p><strong>额外验证</strong>：论文在附录O中提供了扩展到完整53个评估任务的去污染分析，进一步确认结果的稳健性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去污染后MMLU性能不降反升（51.8→52.7），排除污染驱动假设</span> | <span class="highlight-tag">DCLM-BASELINE的污染水平与Dolma-V1.7和FineWeb-Edu相当</span> | <span class="highlight-tag">Table 7与Table 8中7B-2x的MMLU基线存在约1pp差异（51.8 vs 50.8），可能反映运行间方差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">去污染后MMLU: 51.8 → 52.7（+0.9）</span> | <span class="data-tag">去污染后Hellaswag: 77.9 → 78.4（+0.5）</span> | <span class="data-tag">Table 8中7B/0.28T MMLU: 50.8</span> | <span class="data-tag">Table 7中7B-2x MMLU基线: 51.8</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                大规模训练验证与SOTA对比
+            </h3>
+            <div class="section-content"><p>论文将DCLM-BASELINE扩展到万亿token规模训练，验证其在实际部署场景中的竞争力。</p>
+<p><strong>训练配置</strong>：</p>
+<ul class="md-list">
+<li><strong>数据混合</strong>：3.8T DCLM-BASELINE + StarCoder（代码数据）+ ProofPile2（数学数据）= 约4.1T tokens。注：这一数值分解（3.8T + StarCoder + ProofPile2 = 4.1T）基于论文明确给出的3.8T DCLM-BASELINE数据量和最终4.1T总量推算，StarCoder和ProofPile2合计约0.3T tokens。</li>
+<li><strong>主训练</strong>：7B模型在4.1T数据上训练2.5T tokens，超参数与7B-2x竞赛规模相同</li>
+<li><strong>两阶段冷却（Cool-down）</strong>：分别进行200B和270B tokens的冷却训练，使用修改后的数据分布——70% DCLM-BASELINE（使用比主训练的top 10%更严格的fastText阈值，论文未量化具体百分位数）+ 30%数学数据集</li>
+<li><strong>模型汤（Model Soup）</strong>：对两次冷却得到的模型进行参数平均。这一技术来自Wortsman等人的工作，通过平均多个训练检查点的权重来提升鲁棒性和泛化能力。论文未明确报告模型汤相对于单次冷却模型的具体增益数据。</li>
+<li><strong>上下文长度扩展</strong>：采用Pouransari等人的持续预训练方法，在相同数据分布上额外训练100B tokens，将上下文长度从2048扩展到8192。论文未讨论更长上下文对53个评估任务性能的具体影响——考虑到大部分评估任务的输入较短（如MMLU的选择题），8192上下文的主要受益场景可能是长文档理解和代码生成等任务。</li>
+</ul>
+<p><strong>SOTA对比（Table 8）</strong>：</p>
+<p>与闭源数据模型对比：</p>
+<ul class="md-list">
+<li>Llama 3 8B (15T tokens): CORE 57.6, MMLU 66.2 — DCLM用5.8倍少的tokens达到接近性能</li>
+<li>Mistral-0.3 7B: CORE 57.0, MMLU 62.7 — DCLM性能相当</li>
+<li>Gemma 8B (6T tokens): CORE 57.8, MMLU 64.3 — DCLM性能接近</li>
+</ul>
+<p>与开源数据模型对比：</p>
+<ul class="md-list">
+<li>MAP-Neo 7B (4.5T): CORE 50.2, MMLU 57.1</li>
+<li>OLMo-1.7 7B (2.1T): CORE 47.0, MMLU 54.0</li>
+<li>DCLM-BASELINE 7B (2.6T): <strong>CORE 57.1, MMLU 63.7</strong> — 大幅领先所有开源数据模型</li>
+</ul>
+<p><strong>与Llama 3 8B的详细对比</strong>：DCLM在53个自然语言理解任务的平均表现上与Llama 3 8B相当，但计算量仅为后者的1/6.6。相比Llama 2 7B，在仅280B tokens上训练就实现MMLU提升5pp，同时计算量减少7倍。</p>
+<p><strong>指令微调验证（附录P）</strong>：在公开IT数据集上微调后，AlpacaEval2.0 LC Win-rate达到16.6，优于Gemma-Instruct（10.4），接近Mistral-v0.2-7B（17.1）和Llama3-Instruct（22.9）。</p>
+<p><strong>小模型验证（附录Q.3）</strong>：1B模型在4.3T tokens上训练，超越Gemma-2B和Qwen2-1.5B。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DCLM-BASELINE 7B在2.6T tokens训练后达到MMLU 63.7，超越所有开源数据模型</span> | <span class="highlight-tag">与Llama 3 8B性能相当但计算量仅为1/6.6</span> | <span class="highlight-tag">两阶段冷却+模型汤+上下文扩展是最终性能的关键技术</span> | <span class="highlight-tag">指令微调后AlpacaEval2.0达16.6，验证了预训练质量的迁移性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DCLM 7B/2.6T: MMLU 63.7, CORE 57.1, EXTENDED 45.4</span> | <span class="data-tag">Llama 3 8B/15T: MMLU 66.2, CORE 57.6（6.6x更多计算）</span> | <span class="data-tag">Mistral-0.3/?: MMLU 62.7, CORE 57.0</span> | <span class="data-tag">MAP-Neo 7B/4.5T: MMLU 57.1, CORE 50.2（DCLM提升6.6pp MMLU）</span> | <span class="data-tag">计算效率：相比Llama 3 8B减少6.6x计算</span> | <span class="data-tag">AlpacaEval2.0 LC Win-rate: 16.6</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                局限性与未来方向
+            </h3>
+            <div class="section-content"><p>论文明确指出了多个局限性，并讨论了有价值的后续研究方向。</p>
+<p><strong>核心局限性</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>计算约束</strong>：由于计算资源有限，各设计维度只能单独消融，未能测试所有方法在大规模上的表现，也未训练超过7B参数的模型。无法充分探索运行间方差（run-to-run variation），这意味着某些性能差异可能处于噪声范围内（如前述Table 7/8中约1pp的不一致）。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>探索空间未穷尽</strong>：DCLM-BASELINE的许多变体未被探索，包括：分片去重的替代方案、使用不同方式训练的过滤模型、非fastText架构的分类器等。此外，大部分实验仅使用GPT-NeoX tokenizer，其他tokenizer可能在多语言或数学任务上表现更好。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>代码和数学能力不足</strong>：虽然最终模型通过混合StarCoder和ProofPile2部分弥补了这一缺陷，但DCLM的核心设计聚焦于语言理解，代码和数学评估未被纳入主要竞赛指标。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>固定架构/超参数假设的局限</strong>：DCLM的核心假设是固定一切非数据变量来隔离数据的影响。然而在实际应用中，数据与架构/超参数之间可能存在协同效应——例如，某些数据策划方法可能在特定学习率调度或架构变体下表现更好。附录H的正交性实验虽然提供了部分证据，但无法完全排除交互效应。</li>
+</ol>
+<p><strong>多语言未探索的原因</strong>：尽管DCLM-POOL包含大量非英语数据（Common Crawl本身是多语言的），当前版本专注于英语，原因包括：(1) 评估基础设施的限制——53个评估任务主要面向英语；(2) 多语言过滤增加了复杂性（不同语言的质量标准不同）；(3) 计算预算的约束使团队优先确保英语方向的深度探索。</p>
+<p><strong>基准可持续性问题</strong>：论文未讨论DCLM-POOL是否会随Common Crawl的持续更新而定期更新。DCLM-POOL基于2023年之前的所有CC数据，后续CC数据的加入可能需要新版本的POOL，但这会影响结果的可比性。自初始发布以来，WebOrganizer、Nemotron-CC和OLMo-2等后续工作已开始在DCLM基础上构建，表明基准具有一定的社区活力。</p>
+<p><strong>未来方向</strong>：</p>
+<ul class="md-list">
+<li>将DCLM扩展到代码和数学领域的专门评估</li>
+<li>多语言支持和跨语言数据策划</li>
+<li>公平性、安全性维度的数据策划研究</li>
+<li>探索数据与架构/超参数的联合优化</li>
+<li>更大模型规模（&gt;7B）的验证</li>
+<li>合成数据在数据策划中的角色</li>
+<li>多模态数据的整合</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">计算约束限制了组合消融和大规模验证</span> | <span class="highlight-tag">固定变量假设可能忽略数据-架构的协同效应</span> | <span class="highlight-tag">多语言未探索主要受限于评估基础设施和计算预算</span> | <span class="highlight-tag">后续工作（WebOrganizer、Nemotron-CC、OLMo-2）已证明基准的社区价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">当前仅使用GPT-NeoX tokenizer</span> | <span class="data-tag">评估套件53个任务主要面向英语</span> | <span class="data-tag">未训练超过7B参数的模型</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>基于模型的过滤（特别是fastText分类器用OH-2.5+ELI5作为正例，保留top 10%）是构建高质量训练集的关键，优于困惑度过滤、AskLLM等方法</li>
+<li>小规模实验（400M-1B参数）可以可靠预测大规模效果（Pearson r > 0.95 at 1B），使数据策划研究对计算资源有限的研究者可行</li>
+<li>DCLM-BASELINE使7B模型以2.6T tokens和1/6.6的计算量达到与Llama 3 8B（15T tokens）相当的性能，证明数据质量可有效替代计算规模</li>
+<li>高效过滤后的Common Crawl数据已足够强大，额外混合'高质量'源（如Wikipedia）反而会降低性能</li>
+<li>标准化基准对数据策划研究至关重要——固定架构和超参数后，才能真正比较不同数据策略的效果</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">实验规模空前：系统比较了7种过滤方法、3种文本提取工具、多种去重策略和混合方案，构成了目前最全面的公开数据策划研究</li>
+<li class="strength-item">跨规模一致性验证为整个基准的实用性提供了坚实基础，使小规模迭代具有实际意义</li>
+<li class="strength-item">完全开源（数据、代码、模型、工具），降低了社区参与门槛，已有多个后续工作在此基础上推进</li>
+<li class="strength-item">实验设计严谨：去污染分析、与FineWeb-Edu的直接控制对比、附录中的大量消融实验</li>
+<li class="strength-item">结果有力：在开源数据模型中实现SOTA，且与闭源模型竞争力强</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">各设计维度仅单独消融，未探索组合效应（如更优文本提取+不同过滤器的交互）</li>
+<li class="weakness-item">fastText分类器的泛化性存疑——正例数据的选择（OH-2.5+ELI5）高度特定，不同下游任务分布可能需要不同正例</li>
+<li class="weakness-item">Table 7/8中约1pp的数值不一致（MMLU 51.8 vs 50.8）暗示实验可复现性存在一定噪声，但论文未系统报告置信区间</li>
+<li class="weakness-item">仅关注英语、仅测试decoder-only Transformer、仅使用一种tokenizer，限制了结论的普适性</li>
+<li class="weakness-item">冷却阶段的具体超参数（如更严格的fastText阈值、模型汤增益）未充分报告，降低了可复现性</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">fastText过滤器的正例数据选择是否存在对MMLU等特定评估任务的过拟合？如果评估任务分布变化，最优正例是否也需改变？</li>
+<li class="question-item">在数据与架构联合优化的框架下，DCLM-BASELINE的最优性是否仍然成立？</li>
+<li class="question-item">top 10%过滤阈值对应的数据多样性损失有多大？是否存在某些领域被系统性排除？</li>
+<li class="question-item">随着模型规模超过7B（如70B+），数据策划方法的排名是否仍然一致？</li></ul>
+    </div>
+  </div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-blue)'>↔ 相关工作</h4><ul><li>DataComp for CLIP (Gadre et al.): DCLM直接继承了DataComp的竞赛基准范式，将数据策划标准化方法从多模态扩展到纯语言模型领域</li>
+<li>Chinchilla Scaling Laws (Hoffmann et al., 2022): DCLM的竞赛规模设计基于Chinchilla的计算最优分配，且7B-2x的过度训练设计反映了实际部署中数据效率优先于计算最优的趋势</li>
+<li>FineWeb/FineWeb-Edu (Penedo et al.): 同期竞争性工作，DCLM在受控对比中显著优于FineWeb-Edu（MMLU +13.5pp at 0.28T），两者代表了不同的过滤哲学（通用质量分类 vs 教育内容评分）</li>
+<li>Data Filtering Networks (Fang et al., 2023): DCLM的fastText过滤器可视为DFN方法的简化高效版本，使用轻量级分类器而非深度网络实现数据质量判断</li>
+<li>CCNet (Wenzek et al., 2020): DCLM的困惑度过滤基线直接来自CCNet的方法论，但最终被fastText超越</li></ul></div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-purple)'>💭 值得思考</h4><ul><li>如果评估指标从MMLU/CORE转向代码生成或数学推理，fastText OH-2.5+ELI5的优势是否仍然存在？过滤器的正例选择是否本质上是在对齐训练数据与评估任务的分布？</li>
+<li>DCLM证明了top 10%过滤是最优的，但被过滤掉的90%数据中是否包含对模型鲁棒性或少数群体表示至关重要的信息？</li>
+<li>随着合成数据（如GPT-4生成的训练数据）的兴起，基于web crawl的数据策划范式是否会被逐步取代？DCLM框架如何适应这一趋势？</li>
+<li>论文的核心发现（过滤 > 混合）是否意味着精心策划的小数据集终将优于简单扩大数据规模的方法？这对Scaling Laws有什么启示？</li></ul></div>
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">这是一份质量良好的阅读报告，准确把握了DCLM的核心贡献和实验逻辑，数据引用丰富且结构清晰。主要改进点在于：部分关键概念（OH-2.5、centered accuracy、模型汤）缺乏面向非专业读者的解释，MMLU数值在不同section间存在未澄清的不一致，以及去重和过滤比例等重要细节需要补充。整体而言，报告已覆盖原文约85%的核心内容，经少量修订后即可达到优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份质量较高的阅读报告，结构清晰、分析深入，在正例数据解读、极端过滤比例的洞察、去污染'不降反升'的分析等方面展现了独到见解。主要不足在于：个别性能数据存在不一致、缺少与FineWeb-Edu的对比、部分过滤方法描述过于简略。修正这些问题后可达到优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份高质量的阅读报告，结构清晰、分析深入、数据充实，对论文的核心贡献（标准化基准+fastText过滤）和实验结果有准确全面的呈现。主要改进空间在于：补充少数技术细节（如分类器负例来源）、更清楚地标注推测性分析与原文陈述的边界、以及减少少量重复内容。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  灵犀解读 (Agentic Reading) | 由 Claude 驱动 | 生成于 2026-05-14 12:09
+</footer>
+
+<script>
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  // Immediately show sections already in viewport on load
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+// Fallback: ensure all sections visible after 1.5s (e.g. if observer fails)
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') { setTimeout(_tryRenderMath, 200); return; }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => { renderMathInElement(el); });
+}
+window.addEventListener('load', function() { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

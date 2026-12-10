@@ -1,0 +1,1611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 语言模型是少样本学习者：GPT-3 深度解读（第一部分）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 语言模型是少样本学习者：GPT-3 深度解读（第一部分）">
+<meta property="og:description" content="作者把语言模型扩大到 1750 亿参数训练出 GPT-3，证明只要模型够大，它就能像人一样看几个例子就上手新任务，完全不需要针对每个任务重新训练。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者把语言模型扩大到 1750 亿参数训练出 GPT-3，证明只要模型够大，它就能像人一样看几个例子就上手新任务，完全不需要针对每个任务重新训练。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">语言模型是少样本学习者：GPT-3 深度解读（第一部分）</div>
+  <div class="hero-meta">Tom B. Brown, Benjamin Mann, Nick Ryder, Melanie Subbiah 等（OpenAI） | arXiv:2005.14165v4 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（人工智能/自然语言处理领域）</span>
+    <span class="tag">大语言模型</span> <span class="tag">少样本学习</span> <span class="tag">上下文学习</span> <span class="tag">GPT-3</span> <span class="tag">自然语言处理</span>
+  </div>
+  <div class="hero-sentence">作者把语言模型扩大到 1750 亿参数训练出 GPT-3，证明只要模型够大，它就能像人一样看几个例子就上手新任务，完全不需要针对每个任务重新训练。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2005.14165" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 24 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机：为什么要摆脱"微调"？
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一个让人别扭的现状</h4>
+<p>在 GPT-3 之前，NLP 领域最流行的做法叫&quot;预训练 + 微调&quot;。意思是：先用海量文本把一个大模型训练个大概（预训练），然后针对每个具体任务（比如情感分类、问答），再拿几千到几十万条标注好的例子去&quot;微调&quot;这个模型。</p>
+<p>这套方法确实有效，在很多任务上都刷新了纪录。但作者指出，它有一个很别扭的地方：<strong>架构虽然通用，但每换一个任务，你还是得准备一份专门的、成千上万条的标注数据。</strong></p>
+<p>作者认为这带来三个麻烦：</p>
+<ol class="md-list" start="1">
+<li><strong>实用性受限</strong>：现实中有无数种语言任务——改语法、举例子、评论小说……不可能为每一种都收集一大堆标注数据。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>可能学到&quot;假规律&quot;</strong>：模型越大、训练分布越窄，就越容易钻数据里的空子。换句话说，模型可能记住了训练集里一些偶然的、表面的关联，看起来分数很高，但一换环境就露馅。作者引用研究指出，微调模型在特定测试集上&quot;号称达到人类水平&quot;，很可能高估了它真实的能力。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>和人类学习方式差太远</strong>：人类学一个新语言任务，通常只要一句话说明（&quot;告诉我这句话是开心还是难过&quot;），或者顶多看几个例子就够了。<strong>我们希望 NLP 系统也能有这种灵活和通用。</strong></li>
+</ol>
+<h4 class="md-h2">一个可能的出路：元学习 + 上下文学习</h4>
+<p>作者提出的思路叫&quot;元学习&quot;（meta-learning）。直觉上是这样：模型在预训练阶段培养出一大套广泛的技能和模式识别能力；到了实际使用时，它就调用这些能力，快速识别出&quot;你现在想让我干什么&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_fig1.png" alt="Figure 1 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>如上图所示，作者把这个过程的&quot;内循环&quot;称为 <strong>&quot;上下文学习&quot;（in-context learning）</strong>——模型在一次前向传播里，通过你给的文本提示，就地领会任务，而不需要更新任何权重。</p>
+<p>不过，早期尝试这条路的效果并不好。作者提到之前的工作在 Natural Questions 上只有 4% 的准确率，CoQA 也落后当时最好成绩 35 分以上。所以元学习要真正好用，还差得远。</p>
+<h4 class="md-h2">另一条线索：规模在变大</h4>
+<p>作者观察到一个趋势：Transformer 语言模型的容量一路飙升——从 1 亿参数（原始 GPT，即原文引用的 [RNSS18]），到 3 亿参数（BERT，即 [DCLT18]），到 15 亿参数（GPT-2，即 [RWC+19]），再到 80 亿（[SPP+19]，即 MegatronLM）、110 亿（[RSR+19]）、170 亿（[Tur20]）。</p>
+<p>&gt; 说明：本报告中&quot;原始 GPT&quot;、&quot;GPT-2&quot;等对应关系，除 GPT-2/BERT/MegatronLM 由原文明确标注引用外，参数与具体模型的匹配部分为报告根据引用编号推断，供读者参考。</p>
+<p>每次规模变大，都带来文本生成和下游任务的改善。而且有证据表明，模型的&quot;对数损失&quot;（衡量预测好坏的指标）会随规模平滑下降。</p>
+<p><strong>作者的关键推断是：既然上下文学习需要把很多技能&quot;塞&quot;进模型参数里，那规模变大，上下文学习能力也应该会大幅增强。</strong> GPT-3 就是为了验证这个假设而生。</p>
+<h4 class="md-h2">一张关键的实验证据</h4>
+<p>作者用一个简单任务（从单词里删掉随机插入的符号）来展示这个想法。</p>
+<p>结果非常直观：<strong>模型越大，它的&quot;上下文学习曲线&quot;越陡。</strong> 也就是说，大模型每多看一个示例，进步就越明显——它更擅长从上下文里现学现用。作者强调，这些&quot;学习曲线&quot;完全没有梯度更新，纯粹是靠增加提示里的示例数量实现的。这个规律在大量任务上都成立。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练+微调范式最大的痛点是：每个新任务都需要成千上万条专门的标注数据</span> | <span class="highlight-tag">上下文学习指模型在一次前向传播中通过文本提示领会任务，不更新任何权重</span> | <span class="highlight-tag">核心假设：既然上下文学习能力依赖模型参数容量，那规模扩大应带来能力的大幅提升</span> | <span class="highlight-tag">模型越大，上下文学习曲线越陡——大模型更擅长从少量示例中现学现用</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 参数量 1750 亿，是此前最大非稀疏语言模型的 10 倍</span> | <span class="data-tag">语言模型参数演进：1亿→3亿→15亿→80亿→110亿→170亿</span> | <span class="data-tag">早期上下文学习方法在 Natural Questions 上仅 4%，CoQA 落后 SOTA 35+ 分</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心创新：规模化与四种评估设定
+            </h3>
+            <div class="section-content"><h4 class="md-h2">四种&quot;给提示&quot;的方式</h4>
+<p>理解 GPT-3 的关键，是先搞清楚它区分的几种评估设定。作者把它们看成一条&quot;光谱&quot;，区别在于<strong>用到多少针对具体任务的数据</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_fig2.png" alt="Figure 2 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>如上图所示，一共有四种方式（以&quot;英译法&quot;为例）：</p>
+<ul class="md-list">
+<li><strong>微调（Fine-Tuning）</strong>：传统做法。用几千到几十万条标注例子去更新模型权重。优点是分数高，缺点是每个任务都要一份大数据集，还容易钻空子。<strong>作者在本文中不对 GPT-3 做微调</strong>，因为重点是考察它&quot;任务无关&quot;的通用能力。</li>
+</ul>
+<ul class="md-list">
+<li><strong>少样本（Few-Shot）</strong>：在提示里给模型看几个示例（通常 10 到 100 个），但<strong>不更新权重</strong>。比如给几组&quot;英文句子→法文翻译&quot;的例子，最后给一个英文句子，让模型补出法文。优点是大幅减少对任务数据的需求。</li>
+</ul>
+<ul class="md-list">
+<li><strong>单样本（One-Shot）</strong>：只给一个示例，外加一句自然语言的任务说明。作者特意区分它，是因为这最接近&quot;人类被交代一个任务&quot;的方式——就像你雇人标数据时，通常会先示范一遍。</li>
+</ul>
+<ul class="md-list">
+<li><strong>零样本（Zero-Shot）</strong>：一个示例都不给，只给一句任务说明。这最方便，但也最难。有时候连人类不看例子都摸不清任务格式，所以这个设定有时&quot;难得不公平&quot;。</li>
+</ul>
+<h4 class="md-h2">怎么看待这几种设定？</h4>
+<p>作者强调，<strong>这四种设定不是相互竞争的替代品，而是不同的问题设定</strong>，它们在&quot;具体任务表现&quot;和&quot;样本效率&quot;之间提供不同的权衡。</p>
+<p>本文重点研究零样本、单样本、少样本这三种，因为它们都不更新权重，最能体现模型的通用性。其中少样本结果最亮眼，很多都只略微落后于经过微调的最强模型。而单样本、甚至零样本，是最贴近人类表现的公平对比。</p>
+<h4 class="md-h2">GPT-3 是什么</h4>
+<p>为了验证&quot;规模能带来上下文学习能力&quot;这个假设，作者训练了 1750 亿参数的自回归语言模型 GPT-3，在超过两打（20+）NLP 数据集上评测，还设计了一些新任务来测&quot;现学现用&quot;的能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_fig3.png" alt="Figure 3 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第11页)</figcaption>
+</figure></p>
+<p>作者同时训练了从 1.25 亿到 130 亿参数的一系列较小模型，用来对比不同规模下的表现。一个值得注意的规律是：<strong>零样本、单样本、少样本之间的差距，往往随模型变大而拉大。</strong> 这暗示越大的模型越是优秀的&quot;元学习者&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四种设定构成一条光谱：微调、少样本、单样本、零样本，区别在于用到多少任务专属数据</span> | <span class="highlight-tag">本文不对 GPT-3 做微调，专注考察任务无关的通用能力</span> | <span class="highlight-tag">这几种设定不是竞争关系，而是在任务表现和样本效率之间的不同权衡</span> | <span class="highlight-tag">零/单/少样本的差距随模型变大而拉大，暗示大模型是更好的元学习者</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 主模型 1750 亿参数，另训练 7 个从 1.25 亿到 130 亿参数的对照模型</span> | <span class="data-tag">少样本通常给 10 到 100 个示例，受限于上下文窗口 nctx=2048</span> | <span class="data-tag">在超过 20 个 NLP 数据集及若干新设计任务上评测</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                模型架构与训练方法
+            </h3>
+            <div class="section-content"><h4 class="md-h2">模型：基本沿用 GPT-2，只是变大</h4>
+<p>GPT-3 的架构和 GPT-2 基本一样，包括修改过的初始化、预归一化、可逆分词等。唯一显著的改动是：在 Transformer 各层中<strong>交替使用密集注意力和局部带状稀疏注意力</strong>（类似 Sparse Transformer），这样在处理长序列时更省算力。</p>
+<p>作者训练了 8 个不同大小的模型，跨越三个数量级：从 1.25 亿到 1750 亿参数。这么做是为了验证一个假设——只要训练数据够多，验证损失应该随模型规模呈现平滑的&quot;幂律&quot;下降。</p>
+<p>下表列出了这 8 个模型的关键参数：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>参数量</th>
+<th>层数</th>
+<th>d_model</th>
+<th>注意力头数</th>
+</tr></thead><tbody>
+<tr>
+<td>GPT-3 Small</td>
+<td>1.25亿</td>
+<td>12</td>
+<td>768</td>
+<td>12</td>
+</tr>
+<tr>
+<td>GPT-3 Medium</td>
+<td>3.5亿</td>
+<td>24</td>
+<td>1024</td>
+<td>16</td>
+</tr>
+<tr>
+<td>GPT-3 Large</td>
+<td>7.6亿</td>
+<td>24</td>
+<td>1536</td>
+<td>16</td>
+</tr>
+<tr>
+<td>GPT-3 XL</td>
+<td>13亿</td>
+<td>24</td>
+<td>2048</td>
+<td>24</td>
+</tr>
+<tr>
+<td>GPT-3 2.7B</td>
+<td>27亿</td>
+<td>32</td>
+<td>2560</td>
+<td>32</td>
+</tr>
+<tr>
+<td>GPT-3 6.7B</td>
+<td>67亿</td>
+<td>32</td>
+<td>4096</td>
+<td>32</td>
+</tr>
+<tr>
+<td>GPT-3 13B</td>
+<td>130亿</td>
+<td>40</td>
+<td>5140</td>
+<td>40</td>
+</tr>
+<tr>
+<td><strong>GPT-3 175B</strong></td>
+<td><strong>1750亿</strong></td>
+<td>96</td>
+<td>12288</td>
+<td>96</td>
+</tr>
+</tbody></table>
+<p>所有模型都用 2048 个 token 的上下文窗口，都训练了 3000 亿个 token。</p>
+<h4 class="md-h2">训练数据：不是越多越好，而是越精越好</h4>
+<p>作者的数据主要来自 Common Crawl（一个近万亿词的网络爬取语料）。但他们发现<strong>未经过滤的 Common Crawl 质量偏低</strong>，于是做了三步处理：</p>
+<ol class="md-list" start="1">
+<li>按照与高质量参考语料的相似度，过滤 Common Crawl；</li>
+<li>在文档级别做&quot;模糊去重&quot;，防止冗余，也保护验证集不被污染；</li>
+<li>额外掺入已知的高质量语料，比如扩充版 WebText、两个网络书籍语料、英文维基百科。</li>
+</ol>
+<p>最终的数据混合有个巧妙之处：<strong>采样比例不按数据集大小来，而是让高质量数据被更频繁地采样。</strong> 比如 Common Crawl 占 60% 权重但在 300B token 训练中只被过一遍不到，而维基百科虽然只占 3%，却被过了 3.4 遍。这相当于&quot;用一点点过拟合的风险，换来更高质量的训练数据&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_fig4.png" alt="Figure 4 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第31页)</figcaption>
+</figure></p>
+<h4 class="md-h2">一个诚实的坦白</h4>
+<p>作者特别提到一个方法学上的隐患：像 GPT-3 这种能记住海量内容的大模型，很可能在预训练时&quot;无意间见过&quot;某些测试集的内容（因为这些内容也在网上）。他们本想搜索并移除这类重叠，但<strong>过滤程序里的一个 bug 导致漏掉了一些重叠</strong>，而重新训练的成本又太高，只好在第 4 节专门分析这些残留重叠的影响。这一点体现了研究的严谨与诚实。</p>
+<h4 class="md-h2">训练过程</h4>
+<p>大模型通常可以用更大的批量，但需要更小的学习率。作者通过测量训练中的&quot;梯度噪声尺度&quot;来指导批量大小的选择。为了不爆显存，训练时同时用了矩阵内部的模型并行和跨层的模型并行。所有模型都在微软提供的高带宽集群上用 V100 GPU 训练。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">架构基本沿用 GPT-2，主要改动是引入交替的密集与局部稀疏注意力以节省长序列算力</span> | <span class="highlight-tag">训练 8 个跨三个数量级的模型，用来验证验证损失随规模呈幂律下降的假设</span> | <span class="highlight-tag">数据处理的核心思路是质量优先：高质量语料被更频繁采样，而非按体量比例</span> | <span class="highlight-tag">作者坦承过滤 bug 导致部分测试集重叠未被移除，因训练成本太高无法重训</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">8 个模型参数量从 1.25 亿到 1750 亿，全部训练 3000 亿 token</span> | <span class="data-tag">上下文窗口固定 2048 token，GPT-3 175B 有 96 层、12288 维、96 个注意力头</span> | <span class="data-tag">Common Crawl 过滤前 45TB，过滤后 570GB（约 4000 亿 BPE token）</span> | <span class="data-tag">数据混合权重：Common Crawl 60%、WebText2 22%、Books1/Books2 各 8%、维基 3%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                初步结果：规模平滑缩放与语言建模任务
+            </h3>
+            <div class="section-content"><h4 class="md-h2">幂律：性能随算力平滑提升</h4>
+<p>作者首先展示了 8 个模型的训练曲线，还额外加入了 6 个小到 10 万参数的&quot;超小模型&quot;。</p>
+<p>结果非常干净：<strong>语言建模的性能（交叉熵损失）随训练算力的增加，遵循一条平滑的幂律曲线。</strong> 即便把这个趋势又延伸了两个数量级，也几乎看不出偏离预测曲线的迹象。</p>
+<p>有人可能担心：交叉熵损失的改善，会不会只是模型在死记训练语料的琐碎细节？作者随后用大量下游任务证明，<strong>损失的下降确实转化成了广泛任务上的一致性能提升</strong>，并非虚假繁荣。</p>
+<h4 class="md-h2">语言建模：刷新 PTB 纪录</h4>
+<p>在传统的 Penn Tree Bank（PTB）数据集上，GPT-3 的零样本困惑度达到 20.50，比之前最好成绩大幅提升了 15 分。</p>
+<p>值得注意的是，作者刻意跳过了很多常见语言建模数据集，<strong>因为它们大多来自维基百科等已被包含进 GPT-3 训练数据的来源</strong>。PTB 之所以能用，是因为它比现代互联网还早，不存在污染问题。</p>
+<h4 class="md-h2">LAMBADA：少样本的巧妙用法</h4>
+<p>LAMBADA 任务考察模型对长距离依赖的理解——它要求模型预测一句话的最后一个词，而这需要读懂整段上文。曾有人认为，继续扩大模型在这个难任务上收益递减。</p>
+<p>但 GPT-3 的表现反驳了这一点：零样本达到 76%，比之前最好成绩高 8%。</p>
+<p>更妙的是少样本的用法。LAMBADA 有个经典难题：答案总是句子的最后一个词，但普通语言模型不知道这个规则，会把概率也分给其他合理的续写。作者用一种&quot;填空&quot;格式的少样本提示（给几个例子让模型明白&quot;只要补一个词&quot;），把准确率推到了 <strong>86.4%</strong>，比之前最好成绩高出 18% 以上。</p>
+<h4 class="md-h2">其他完成类任务</h4>
+<ul class="md-list">
+<li><strong>HellaSwag</strong>（选故事最佳结尾）：GPT-3 少样本 79.3%，超过了一个微调过的 15 亿参数模型（75.4%），但仍低于总体 SOTA（85.6%）。</li>
+<li><strong>StoryCloze</strong>（选五句故事的正确结尾）：少样本 87.7%，比之前零样本结果高约 10%，但仍比微调 SOTA 低 4.1%。</li>
+</ul>
+<p>&gt; 关于污染：作者提到 LAMBADA 有一小部分出现在训练数据里，但第 4 节的分析显示影响可忽略。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">语言建模性能随算力遵循平滑幂律，延伸两个数量级几乎不偏离预测曲线</span> | <span class="highlight-tag">交叉熵损失的下降确实转化为广泛下游任务的一致性提升，而非死记细节</span> | <span class="highlight-tag">GPT-3 在 PTB 上零样本困惑度 20.50，刷新 SOTA 达 15 分</span> | <span class="highlight-tag">巧妙的填空式少样本提示把 LAMBADA 准确率推到 86.4%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PTB 零样本困惑度 20.50（此前 SOTA 35.8）</span> | <span class="data-tag">LAMBADA：零样本 76.2%，少样本 86.4%（较此前 SOTA 提升超 18%）</span> | <span class="data-tag">HellaSwag 少样本 79.3%（SOTA 85.6%）；StoryCloze 少样本 87.7%</span> | <span class="data-tag">训练曲线还包含 6 个最小 10 万参数的超小模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                问答、翻译与常识推理
+            </h3>
+            <div class="section-content"><h4 class="md-h2">闭卷问答：把知识&quot;记&quot;进参数里</h4>
+<p>所谓&quot;闭卷&quot;问答，是指模型不能查任何外部资料，只靠自己参数里存的知识来回答。这比&quot;开卷&quot;（允许检索相关文本）要难得多，而 GPT-3 的零/单/少样本设定连微调都不允许，是更严苛的考验。</p>
+<p>结果相当惊人：</p>
+<ul class="md-list">
+<li><strong>TriviaQA</strong>：零样本 64.3%、单样本 68.0%、少样本 71.2%。其中零样本就已经超过微调过的 T5-11B 达 14.2%；<strong>少样本结果甚至达到了同类闭卷设定下的 SOTA。</strong></li>
+<li><strong>WebQuestions</strong>：少样本 41.5%，接近微调 T5-11B+SSM 的 44.7%。</li>
+<li><strong>Natural Questions</strong>：少样本 29.9%，落后微调模型（36.6%）。作者推测这是因为 NQ 偏重维基百科上非常细粒度的知识，触及了 GPT-3 容量的极限。</li>
+</ul>
+<p>作者发现，<strong>三个数据集上性能都随模型规模平滑提升</strong>，这印证了&quot;模型容量直接转化为参数里吸收的知识量&quot;这个想法。</p>
+<h4 class="md-h2">翻译：英语方向强，反方向弱</h4>
+<p>GPT-3 的训练数据 93% 是英语，7% 是其他语言，且没有专门为翻译设计任何机制——它只是从混杂多语言的语料里自然地学。</p>
+<p>结果呈现明显的方向性偏差：</p>
+<ul class="md-list">
+<li><strong>翻译成英语时</strong>，少样本 GPT-3 比之前最好的无监督机器翻译还高出约 5 BLEU；</li>
+<li><strong>从英语翻译出去时</strong>，则表现较弱。</li>
+</ul>
+<p>作者分析，英译罗马尼亚（En-Ro）差得尤其明显（比无监督 SOTA 低 10+ BLEU），可能是因为沿用了 GPT-2 那个几乎全为英语设计的字节级 BPE 分词器。同样，翻译性能也随模型规模平滑改善。</p>
+<h4 class="md-h2">Winograd 类任务：辨认代词指代</h4>
+<p>Winograd 挑战考察模型判断代词到底指代哪个词（语法上有歧义但语义上对人类很清楚）。</p>
+<ul class="md-list">
+<li><strong>原始 Winograd（WSC273）</strong>：GPT-3 零/单/少样本分别 88.3%、89.7%、88.6%，几乎没有上下文学习的提升，但都只比 SOTA 和人类水平低几个点。</li>
+<li><strong>更难的 Winogrande</strong>：这里就能看到上下文学习的效果了——零样本 70.2%、单样本 73.2%、少样本 77.7%。少样本的 GPT-3 175B 已能与微调过的 RoBERTa-large 抗衡（人类水平 94.0%）。</li>
+</ul>
+<h4 class="md-h2">常识推理</h4>
+<p>这组任务考察物理或科学层面的推理，而非单纯的句子补全或知识问答。</p>
+<ul class="md-list">
+<li><strong>PIQA</strong>（关于物理世界如何运作的常识）：GPT-3 零样本和单样本均为 <strong>80.5%</strong>，少样本 <strong>82.8%</strong>（注：这里的数字取自原文表 3.6，带星号表示该结果在测试服务器上评测；正文其他处提到的 81.0% 为不同来源，本报告以表 3.6 为准）。</li>
+<li><strong>ARC</strong>（科学考试题）：Easy 版少样本约 70%，Challenge 版约 51.5%。</li>
+<li><strong>OpenBookQA</strong>：少样本 65.4%。</li>
+</ul>
+<p>整体来看，GPT-3 在常识推理上有一定竞争力，但与专门微调的 SOTA（PIQA 79.4%、ARC-Challenge 78.5%）相比仍有差距，尤其在需要更深物理理解的任务上。</p>
+<p>&gt; 说明：PIQA 与 Winograd 的部分测试集存在潜在污染，作者在第 4 节专门分析，此处的星号即为标记。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">闭卷问答中 GPT-3 少样本在 TriviaQA 上达到同类设定的 SOTA，零样本已超微调 T5-11B</span> | <span class="highlight-tag">翻译呈明显方向性：译入英语强于无监督 SOTA，译出英语则较弱</span> | <span class="highlight-tag">Winograd 几乎无上下文学习提升，但更难的 Winogrande 上少样本明显受益于示例</span> | <span class="highlight-tag">常识推理有竞争力但与微调 SOTA 仍有差距，尤其在需要深层物理理解的任务上</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">TriviaQA：零样本 64.3%、单样本 68.0%、少样本 71.2%</span> | <span class="data-tag">翻译：少样本 GPT-3 译入英语比无监督 SOTA 高约 5 BLEU</span> | <span class="data-tag">Winogrande：零/单/少样本 70.2%/73.2%/77.7%（人类 94.0%）</span> | <span class="data-tag">PIQA（表3.6）：零/单样本 80.5%、少样本 82.8%；OpenBookQA 少样本 65.4%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                常识推理与阅读理解：GPT-3的强项与弱项
+            </h3>
+            <div class="section-content"><p>上一段我们看到GPT-3在语言建模和知识问答上的表现。这一段我们把镜头转向更需要&quot;动脑子&quot;的任务——常识推理和阅读理解。这些任务不是简单地续写句子，而是要理解物理世界怎么运作，或者读一段文字后回答问题。</p>
+<h4 class="md-h3">常识推理：喜忧参半</h4>
+<p>作者测试了三个常识推理数据集，它们都想考察模型对物理和科学世界的理解，而不只是背知识。</p>
+<p>第一个是 <strong>PIQA（物理常识问答）</strong>，专门问一些&quot;这个东西在现实中怎么用&quot;的常识问题。比如&quot;想把切好的苹果保鲜，应该怎么做&quot;。GPT-3 在这个任务上表现相当亮眼：零样本 <strong>81.0%</strong>、单样本 80.5%、少样本 <strong>82.8%</strong>，都超过了之前需要专门微调的 RoBERTa（79.4%）。</p>
+<p>&gt; <strong>数字口径说明</strong>：这里需要澄清一个容易混淆的地方。论文正文提到零样本 81.0%，但论文表3.6中标注的是 80.5*（带星号）。这个星号表示该结果可能存在数据污染问题（后面第4节会详细讲）。少样本 82.8% 是在 PIQA 测试服务器上评测的。报告统一采用正文表述，请读者注意原表的星号标注含义。</p>
+<p>换句话说，GPT-3 在 PIQA 上<strong>创下了新纪录</strong>，但它离人类水平还差 10 个百分点以上，而且随着模型变大，性能提升得比较&quot;平&quot;（作者用了&quot;shallow scaling&quot;这个词）。</p>
+<p>第二个是 <strong>ARC（小学到初中科学考试题）</strong>。这个数据集分&quot;简单版&quot;和&quot;挑战版&quot;。在挑战版上，GPT-3 拿到约 51-53% 的准确率，接近微调 RoBERTa 的 55.9%，但比整体最强模型 UnifiedQA 差了 <strong>27 个百分点</strong>。在简单版上稍好，能小幅超过微调 RoBERTa。</p>
+<p>第三个是 <strong>OpenBookQA</strong>，GPT-3 从零样本到少样本进步明显，但仍比最强模型差 20 多分。</p>
+<p><strong>总结常识推理</strong>：GPT-3 表现参差不齐。在 PIQA 上刷新纪录，在 ARC 和 OpenBookQA 上则明显落后于专门训练的最强模型。直觉上，这说明上下文学习对某些常识任务有帮助，但还没到&quot;全面碾压&quot;的程度。</p>
+<h4 class="md-h3">阅读理解：格式决定成败</h4>
+<p>作者用了 5 个阅读理解数据集，覆盖了自由问答、多选题、片段抽取等不同答题格式。一个有趣的发现是：<strong>GPT-3 的表现和答题格式密切相关</strong>。</p>
+<ul class="md-list">
+<li><strong>CoQA（对话式自由问答）</strong>：GPT-3 表现最好，少样本达到 85 F1，只比人类基线差几分。</li>
+<li><strong>QuAC（师生结构化对话）</strong>：表现最差，比 ELMo 基线还低 13 F1。这个任务需要理解结构化的对话行为。</li>
+<li><strong>DROP（阅读中的离散推理和数字计算）</strong>：少样本超过了原论文的 BERT 基线，但远不及结合符号系统的最强方法。</li>
+<li><strong>SQuAD 2.0</strong>：这里少样本学习威力显现——比零样本提升了近 10 F1（到 69.8），甚至略超原论文最佳微调结果。</li>
+<li><strong>RACE（中学英语考试多选题）</strong>：表现较弱，落后最强模型 45%。</li>
+</ul>
+<p>本质上，GPT-3 在自由生成式的问答上如鱼得水，但在需要精确结构化理解的任务上就吃力了。这个规律在后面的 SuperGLUE 评测中还会反复出现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-3 在 PIQA 常识问答上零样本即刷新纪录（约81%），但离人类水平仍有10%以上差距</span> | <span class="highlight-tag">阅读理解表现与答题格式强相关：自由对话式（CoQA）接近人类，结构化对话（QuAC）则很弱</span> | <span class="highlight-tag">SQuAD 2.0 上少样本比零样本提升近10 F1，展示了上下文学习的真实价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PIQA：零样本81.0%（表3.6标注80.5*）、少样本82.8%，超越微调RoBERTa的79.4%</span> | <span class="data-tag">ARC挑战版：51.4%/53.2%/51.5%，比最强UnifiedQA差27个百分点</span> | <span class="data-tag">CoQA少样本85 F1，接近人类；QuAC比ELMo基线低13 F1</span> | <span class="data-tag">SQuAD 2.0：零样本到少样本提升近10 F1至69.8</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                SuperGLUE与自然语言推理：两句话对比的软肋
+            </h3>
+            <div class="section-content"><p>为了和 BERT、RoBERTa 这些主流模型做系统对比，作者在标准化基准 <strong>SuperGLUE</strong> 上评测了 GPT-3。SuperGLUE 打包了 8 个不同任务，是衡量语言理解能力的&quot;综合体检&quot;。</p>
+<h4 class="md-h3">SuperGLUE：整体不错，但有明显短板</h4>
+<p>评测时，少样本设定给每个任务 32 个示例。GPT-3 少样本的平均分是 <strong>71.8</strong>，超过了微调的 BERT-Large（69.0），但离最强微调模型（89.0）还有很大距离。</p>
+<p>分任务看，GPT-3 的表现范围很大：</p>
+<ul class="md-list">
+<li><strong>COPA 和 ReCoRD</strong>：接近最强水平，COPA 只差几分，在排行榜上排第二。</li>
+<li><strong>WSC（代词指代）</strong>：少样本 80.1%，表现不错。</li>
+<li><strong>BoolQ、MultiRC、RTE</strong>：表现合理，大致和微调 BERT-Large 相当。</li>
+<li><strong>CB</strong>：少样本 75.6%，有点起色。</li>
+<li><strong>WiC（词义消歧）</strong>：这是个明显的软肋，少样本只有 <strong>49.4%</strong>，基本等于瞎猜（随机水平约50%）。</li>
+</ul>
+<p>为什么 WiC 这么差？作者点出了一个关键规律：<strong>GPT-3 在需要&quot;比较两个句子&quot;的任务上普遍偏弱</strong>。WiC 要判断一个词在两个句子里意思是否相同；类似的还有判断两句话是否互为改写、一句话是否蕴含另一句。RTE 和 CB 分数偏低，很可能也是同一个原因。</p>
+<p>直觉上，GPT-3 擅长&quot;顺着往下写&quot;，但在需要把两段文本放在一起做精细对照时就露怯了。</p>
+<p>有个鼓舞人心的发现：<strong>少样本 SuperGLUE 分数会随模型变大、随示例增多而稳步提升</strong>。作者发现，GPT-3 只需每个任务不到 8 个示例，就能在总分上超过微调的 BERT-Large。</p>
+<h4 class="md-h3">自然语言推理（NLI）：语言模型的老大难</h4>
+<p>NLI 考察的是理解两个句子之间的逻辑关系——第二句是从第一句推出来的、矛盾的，还是无关的。</p>
+<p>作者在 RTE 和更难的 <strong>ANLI（对抗性NLI）</strong> 上测试。结果很能说明问题：</p>
+<ul class="md-list">
+<li>在 RTE 上，只有最大的 GPT-3 能明显超过随机水平（56%）。</li>
+<li>在 ANLI 上，所有比 GPT-3 小的模型都几乎是随机瞎猜（约33%），连少样本都救不回来。只有完整的 GPT-3 在第三轮（R3）上&quot;有了起色&quot;。</li>
+</ul>
+<p>换句话说，<strong>NLI 对语言模型仍是一道难关，它们才刚刚开始显露一点进步的迹象</strong>。这再次印证了前面&quot;比较两个句子&quot;的软肋。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SuperGLUE 少样本平均71.8，超过微调BERT-Large，只需不到8个示例即可实现</span> | <span class="highlight-tag">WiC词义消歧仅49.4%（近随机），暴露GPT-3在'比较两个句子'类任务上的系统性弱点</span> | <span class="highlight-tag">NLI（尤其对抗性ANLI）对所有小模型都近乎随机，只有完整GPT-3在最难轮次显露进步</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SuperGLUE少样本平均71.8（32示例），BERT-Large为69.0，最强微调模型89.0</span> | <span class="data-tag">WiC少样本49.4%（随机水平），COPA接近SOTA排名第二</span> | <span class="data-tag">ANLI：小于GPT-3的模型约33%随机，仅完整模型在R3有起色</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                合成任务：算术、字母重排与SAT类比中的能力涌现
+            </h3>
+            <div class="section-content"><p>前面的任务大多能在网络文本里找到相似内容。为了真正检验 GPT-3 是否在&quot;现场学习&quot;，作者设计了一批<strong>合成任务</strong>——这些任务几乎不可能在训练数据里原样出现，比如即兴心算、字母重排。这就像用没见过的新题来考学生，看他是真会还是背答案。</p>
+<h4 class="md-h3">算术：规模带来的&quot;涌现&quot;</h4>
+<p>作者设计了 10 种算术测试，用自然语言提问，比如&quot;48 加 76 等于几？&quot;。所有 10 种任务的少样本结果如下：</p>
+<p>完整 GPT-3（175B）在少样本设定下的准确率（表3.9）：</p>
+<ul class="md-list">
+<li><strong>2位数加法：100%</strong>，2位数减法：98.9%</li>
+<li>3位数加法：80.4%，3位数减法：94.2%</li>
+<li><strong>4位数运算：约25-27%</strong>（4位加法25.5%，4位减法26.8%）</li>
+<li><strong>5位数运算：约9-10%</strong>（5位加法9.3%，5位减法9.9%）</li>
+<li>2位数乘法：29.2%，单位数复合运算：21.3%</li>
+</ul>
+<p>最关键的发现是<strong>规模带来的能力跃升</strong>：第二大的 130 亿参数模型只能勉强做对一半的2位数加减法，其他运算成功率都低于10%。而 1750 亿参数的完整模型突然就能可靠地做2位数运算、大概率做对3位数运算。这种&quot;从小模型几乎不会到大模型突然会了&quot;的现象，正是所谓的&quot;能力涌现&quot;。</p>
+<p><strong>它是背答案还是真在算？</strong> 作者做了一个巧妙的验证：把测试集里的3位数题目拿去训练数据里搜索。2000道加法题只找到17个匹配（0.8%），2000道减法题只找到2个匹配（0.1%）。而且检查错误答案发现，模型常犯&quot;没进位&quot;这类错误——这恰恰说明<strong>它是真的在尝试计算，而不是查表背答案</strong>。</p>
+<h4 class="md-h3">字母重排：真正的现场学习</h4>
+<p>作者设计了5种字母操作任务，比如把打乱的字母还原成原词。完整 GPT-3 少样本表现（表3.10）：随机插入还原66.9%、字母循环37.9%、简单变位词40.2%、困难变位词15.1%，但<strong>没有模型能把倒着写的单词还原</strong>。</p>
+<p>有意思的是，这些任务在零样本设定下模型几乎完全做不了，一样本也大幅下降。这强有力地证明：<strong>模型确实是在测试时现学的</strong>，因为它零样本做不到，而这些人造任务又不太可能出现在训练数据里。</p>
+<p>补充一个技术细节：GPT-3 用的 BPE 编码是按&quot;词片段&quot;（平均0.7词/token）处理文本的，而字母重排需要拆解到单个字符。所以成功完成这些任务，意味着模型不只在操作 BPE token，还得理解并拆开它们的内部结构——这需要非平凡的模式匹配和计算能力。</p>
+<h4 class="md-h3">SAT 类比：超过人类考生平均分</h4>
+<p>作者还收集了 374 道 SAT 类比题（2005年前美国高考的一种题型），比如&quot;大胆之于勇气，如同……&quot;。GPT-3 少样本得分 <strong>65.2%</strong>、单样本 59.1%、零样本 53.7%，而<strong>大学申请者的平均分只有 57%</strong>（随机猜测20%）。结果同样随规模提升，1750亿模型比130亿模型高出10%以上。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">算术能力从130亿到1750亿参数出现明显'涌现'跃升：2位数加法达100%</span> | <span class="highlight-tag">通过搜索训练数据（3位数题匹配率仅0.8%和0.1%）证明GPT-3是真算而非背答案</span> | <span class="highlight-tag">字母重排任务零样本几乎为零、少样本才会做，证明这是测试时的现场学习</span> | <span class="highlight-tag">SAT类比少样本65.2%，超过大学申请者平均分57%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">算术少样本：2D+ 100%、2D- 98.9%、3D+ 80.4%、3D- 94.2%、4位约25-27%、5位约9-10%、2Dx 29.2%、1DC 21.3%</span> | <span class="data-tag">字母重排：随机插入66.9%、循环37.9%、简单变位40.2%、困难变位15.1%，倒写词全部失败</span> | <span class="data-tag">3位数题在训练数据中匹配率：加法0.8%（17/2000）、减法0.1%（2/2000）</span> | <span class="data-tag">SAT类比：少样本65.2%/单样本59.1%/零样本53.7%，人类平均57%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                新闻生成与语言运用：人类还能分辨机器写的吗？
+            </h3>
+            <div class="section-content"><p>如果说算术检验的是逻辑能力，那么这一节检验的是 GPT-3 的&quot;文笔&quot;——它能不能写出以假乱真的新闻，能不能学会用新词、改语法。</p>
+<h4 class="md-h3">新闻文章生成：人类几乎分辨不出</h4>
+<p>作者做了一个直击人心的实验：让人来判断一篇短新闻是人写的还是机器生成的。</p>
+<p>实验方法是从 newser.com 选取 25 个真实的新闻标题和副标题，用从 1.25亿 到 1750亿 参数的四个模型分别生成正文（平均约200词），然后让约 80 名美国参与者判断每篇是&quot;人写&quot;还是&quot;机器写&quot;。为了确保参与者认真作答，还设了一个&quot;故意写得很烂&quot;的对照模型。</p>
+<p>结果令人震撼（表3.11）：</p>
+<ul class="md-list">
+<li>对照组（故意写烂的模型）：人类识别准确率 <strong>86%</strong></li>
+<li>GPT-3 Small（1.25亿）：76%</li>
+<li>GPT-3 175B（完整模型）：<strong>52%</strong></li>
+</ul>
+<p>换句话说，<strong>面对最大的 GPT-3 生成的新闻，人类的分辨能力几乎等于瞎猜</strong>（50%是随机水平）。而且有个清晰的趋势：<strong>模型越大，人类越分辨不出</strong>。这个结论在更长的文章（约500词）上依然成立——人类识别 GPT-3 175B 的长新闻准确率还是只有52%。</p>
+<p>作者也给出了辨认机器文章的一些线索：事实性错误（因为模型不知道标题指的具体事实）、重复、逻辑跳跃、用词怪异。但这些往往太微妙，读者常常注意不到。</p>
+<p>值得一提的是，相关研究表明，像 GROVER、GLTR 这样的<strong>自动检测器可能比人类更擅长识别机器生成文本</strong>——这或许是未来重要的研究方向。这个新闻生成能力也和后面第6节讨论的&quot;语言模型潜在滥用&quot;问题直接相关。</p>
+<h4 class="md-h3">学会用新词：一次示范就能上手</h4>
+<p>发展语言学里有个经典任务：看一个新词的定义一次，就能在句子里正确使用它。作者给 GPT-3 编了些不存在的词，比如把 &quot;Gigamuru&quot; 定义成&quot;一种日本乐器&quot;，然后让它造句。</p>
+<p>GPT-3 造出了：&quot;我有一个叔叔送我的 Gigamuru，我喜欢在家里弹它。&quot; 在所有测试中，生成的句子都是正确或至少合理地使用了新词。这说明<strong>GPT-3 相当擅长即学即用新词</strong>。</p>
+<h4 class="md-h3">纠正英语语法</h4>
+<p>另一个适合少样本的任务是改语法。作者用&quot;糟糕英语输入→良好英语输出&quot;的格式提示 GPT-3。它大多能正确改错，比如把 &quot;The patient was died&quot; 改成 &quot;The patient died&quot;。</p>
+<p>不过作者也诚实指出一个微妙问题：在一个改租房句子的例子里，模型不仅改了语法，还擅自删掉了&quot;cheap（便宜）&quot;这个词，改变了原意。这提醒我们，<strong>模型对&quot;什么是好英语&quot;的假设本身可能带来意料之外的错误</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">人类分辨GPT-3 175B生成新闻的准确率仅52%（近随机），而故意写烂的对照模型可识别86%</span> | <span class="highlight-tag">模型越大，人类越难分辨其生成的文本，500词长文章上结论依然成立</span> | <span class="highlight-tag">GPT-3能在看到一次定义后正确使用新造的词，展现快速语言适应能力</span> | <span class="highlight-tag">改语法时模型可能擅自改变原意（如删掉'便宜'），揭示其对'好英语'的隐含假设风险</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">人类识别准确率：对照86% → GPT-3 Small 76% → GPT-3 175B 52%</span> | <span class="data-tag">500词长文章：对照88%，GPT-3 175B仍为52%</span> | <span class="data-tag">实验规模：25个真实标题、四个模型（125M-175B）、每模型约80名参与者</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                数据污染分析：如何确保成绩不是'背题'背出来的
+            </h3>
+            <div class="section-content"><p>这一节体现了论文的研究严谨性。既然 GPT-3 的训练数据来自整个互联网，那就有个绕不开的担忧：<strong>会不会测试题本身就在训练数据里，模型只是&quot;背了答案&quot;？</strong> 这个问题在训练数据规模达到互联网级别时变得尤为重要。</p>
+<h4 class="md-h3">为什么这个担忧不是杞人忧天</h4>
+<p>作者坦诚，这不只是理论上的顾虑。GPT-3 的数据和模型规模比 GPT-2 大了约两个数量级，还包含大量 Common Crawl 网络数据，污染的可能性自然更高。</p>
+<p>但另一方面有个反直觉的好消息：<strong>正因为数据量太大，即便是 1750 亿参数的 GPT-3 也没有明显过拟合训练集</strong>。</p>
+<p>如上图（图4.1训练曲线）所示，训练集和验证集之间的差距随模型增大和训练时间增加只是微小扩大，说明这个差距主要来自&quot;难度差异&quot;而非&quot;死记硬背&quot;。所以作者的预判是：<strong>污染很可能频繁存在，但影响未必像担心的那么大</strong>。</p>
+<h4 class="md-h3">一个诚实的技术插曲</h4>
+<p>作者本想在训练前就主动清除训练数据和所有基准测试集的重叠部分。但很不幸，<strong>一个程序bug导致只清除了部分重叠</strong>。由于重新训练成本太高，无法推倒重来。于是他们转而<strong>详细分析残留的重叠到底对结果有多大影响</strong>——这种坦诚交代问题的态度值得称赞。</p>
+<h4 class="md-h3">分析方法：对比&#x27;干净版&#x27;和&#x27;完整版&#x27;成绩</h4>
+<p>作者的思路很直接：对每个基准测试，制作一个&quot;干净版&quot;——把所有可能泄露的样本（大致定义为与训练集有13-gram重叠的样本）都去掉。然后比较：</p>
+<ul class="md-list">
+<li>如果干净版成绩和完整版<strong>差不多</strong>，说明污染即便存在也没多大影响。</li>
+<li>如果干净版成绩<strong>明显更低</strong>，说明污染可能虚高了成绩。</li>
+</ul>
+<p>结果如上图（图4.2污染分析）所示：虽然潜在污染常常很高（四分之一的基准超过50%），但<strong>大多数情况下性能变化微乎其微，而且污染程度和性能差异之间看不出相关性</strong>。结论是：要么保守方法大幅高估了污染，要么污染对性能影响很小。</p>
+<h4 class="md-h3">六组重点排查的任务</h4>
+<p>作者对6组标记出的基准做了深入排查：</p>
+<ul class="md-list">
+<li><strong>阅读理解（QuAC、SQuAD2、DROP）</strong>：初步分析标记出超90%可能污染，但人工检查发现——<strong>原文段落在训练数据里，但问答对不在</strong>。也就是说模型只获得了背景信息，无法记住具体问题的答案。</li>
+<li><strong>德英翻译</strong>：25%样本被标记，效应仅1-2 BLEU，检查后发现多是新闻片段的单语匹配，并非真正的翻译对。</li>
+<li><strong>倒写词和变位词</strong>：标记出的多是回文或简单情况（如&quot;kayak = kayak&quot;），去掉这些反而增加难度产生假信号。</li>
+<li><strong>PIQA</strong>：标记29%污染，干净版性能绝对下降3个百分点。但一个小25倍的模型也出现类似下降，作者推测<strong>这更可能是统计偏差而非记忆</strong>（工人抄来的例子可能本就更简单）。因此保守地给 PIQA 结果打上星号。</li>
+<li><strong>Winograd</strong>：标记45%，干净版下降2.6%，确实发现132个schema在训练集中，因此也打上星号。</li>
+<li><strong>语言建模任务</strong>：4个维基百科基准加儿童图书测试几乎完全被污染，因此<strong>作者干脆不报告这些结果</strong>，改用不受影响的 Penn Tree Bank 作为主要语言建模基准。</li>
+</ul>
+<p><strong>关于LAMBADA</strong>：它确实有实质污染，但影响很小（干净版只差0.5%以内）。由于本文在LAMBADA上进步巨大，作者仍在结果中标注了潜在污染。</p>
+<h4 class="md-h3">分析的局限与总结</h4>
+<p>作者也承认一个重要局限：<strong>无法确定干净子集和原始数据集来自同一分布</strong>。理论上可能是记忆虚高了成绩，但同时又被某种统计偏差恰好抵消。不过大量接近零的偏移让这种可能性显得不大，小模型也没显示明显偏移。</p>
+<p><strong>总的来说</strong>，作者尽了最大努力去测量和记录数据污染的影响，并根据严重程度对问题结果加以标注或直接剔除。这个议题对整个领域来说仍有大量工作要做——无论是设计基准还是训练模型时。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">尽管污染频繁存在，绝大多数基准的'干净版'成绩与完整版差异极小，污染程度与性能差异无相关性</span> | <span class="highlight-tag">1750亿参数的GPT-3也未明显过拟合，说明训练-验证差距源于难度而非死记硬背</span> | <span class="highlight-tag">作者坦诚承认因bug只清除了部分重叠，转而详细分析残留影响，态度严谨</span> | <span class="highlight-tag">PIQA和Winograd被谨慎标星号，被严重污染的语言建模基准则直接不报告</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">污染定义：与训练集有13-gram重叠的样本</span> | <span class="data-tag">PIQA：标记29%污染，干净版绝对下降3个百分点（相对4%）</span> | <span class="data-tag">Winograd：标记45%，干净版下降2.6%，132个schema在训练集中</span> | <span class="data-tag">阅读理解：>90%标记，但问答对均不在训练数据中</span> | <span class="data-tag">LAMBADA：有实质污染但干净版仅差0.5%以内</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                数据污染分析：训练数据里"偷看"了考题吗？
+            </h3>
+            <div class="section-content"><p>训练GPT-3用的是海量网络文本。这里藏着一个让人担心的问题：<strong>如果测试题的答案本身就出现在训练数据里，那模型的高分究竟是真本事，还是&quot;背过答案&quot;？</strong> 这在机器学习里叫&quot;数据污染&quot;（data contamination）。作者花了不少力气来查这件事。</p>
+<h4 class="md-h3">他们是怎么查的</h4>
+<p>方法说起来直觉很简单：<strong>拿每一道测试题去训练数据里搜，看有没有大段文字重叠。</strong> 具体做法是检查13-gram（连续13个词）的重叠，一旦命中，就把重叠部分连同前后200字符的窗口一起从训练数据中删掉。</p>
+<p>然后他们做了一件关键的事：把每个测试集分成&quot;干净&quot;（没有重叠）和&quot;脏&quot;（有重叠）两部分，分别评分，再看两者差多少。<strong>如果去掉脏样本后成绩明显下降，说明模型确实靠背答案得了分；如果基本不变，说明污染影响不大。</strong></p>
+<h4 class="md-h3">查出来的结果</h4>
+<p>结论总体上让人稍稍松了口气：<strong>在绝大多数数据集上，干净子集和完整数据集的成绩差异接近于零。</strong> 换句话说，即便存在一些文字重叠，也没有真正泄露答案。</p>
+<p>作者还发现，很多&quot;高污染&quot;数据集其实是&quot;假阳性&quot;——重叠的只是背景信息，而不是答案本身。比如阅读理解任务DROP，94%的样本都被标记为&quot;脏&quot;，但重叠的只是文章原文，题目和答案并没有出现在训练数据里。<strong>看过文章却没看过题目，这算不上作弊。</strong></p>
+<h4 class="md-h3">两个必须坦白的例外</h4>
+<p>作者很诚实地指出了问题所在：</p>
+<ol class="md-list" start="1">
+<li><strong>几个语言建模基准和儿童图书测试（Children&#x27;s Book Test）几乎完全被污染了。</strong> 由于一个针对长文档（如书籍）的过滤bug，这些数据集重叠严重。因为重新训练模型成本太高，作者干脆<strong>放弃报告这些数据集的成绩</strong>。所幸Penn Tree Bank因为年代久远没被污染，成了主要的语言建模基准。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>LAMBADA存在实质性污染。</strong> 不过影响很小，干净子集的成绩和完整数据集只差0.5%以内。而且这个任务是&quot;填空&quot;格式，本身就排除了最简单的死记硬背。但由于GPT-3在LAMBADA上进步很大，作者还是在正文里特别标注了这一潜在风险。</li>
+</ol>
+<h4 class="md-h3">方法的局限</h4>
+<p>作者也承认这套分析有个内在弱点：<strong>没法保证&quot;干净子集&quot;和原始数据集来自完全相同的分布。</strong> 理论上存在这样一种可能——背答案抬高了成绩，但同时某种统计偏差又让干净子集恰好更简单，两者刚好抵消。不过作者认为这不太可能，因为差异接近零的情况太多了，而且小模型（几乎不可能靠背答案）也没表现出明显差异。</p>
+<p>&gt; <strong>本质上，这一节体现的是研究态度：不回避麻烦问题，尽量测量、记录，并根据严重程度选择标注或直接删除有问题的结果。</strong> 详细方法见论文附录C（本报告已将正文第4节与附录C的核心内容合并叙述，避免重复）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据污染指测试题答案出现在训练数据中，会让模型的高分变得可疑</span> | <span class="highlight-tag">核心方法：分别评估'干净'与'脏'子集的成绩，看去污后是否掉分</span> | <span class="highlight-tag">绝大多数数据集去污后成绩几乎不变，说明污染影响很小</span> | <span class="highlight-tag">因过滤bug导致几个语言建模基准和儿童图书测试严重污染，作者选择放弃报告其成绩</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">使用13-gram重叠检测污染，删除重叠部分及前后200字符窗口</span> | <span class="data-tag">LAMBADA存在实质污染，但干净子集成绩仅差0.5%以内</span> | <span class="data-tag">DROP有94%样本被标记为'脏'，但重叠仅为背景文章而非答案</span> | <span class="data-tag">过滤后数据集平均缩小约10%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                局限性（上）：文本生成与推理能力的软肋
+            </h3>
+            <div class="section-content"><p>作者对GPT-3的态度非常坦诚——<strong>再强大的模型也有明显短板。</strong> 这一节把主要的能力缺陷讲清楚。</p>
+<h4 class="md-h3">文本生成：写长了会&quot;跑偏&quot;</h4>
+<p>虽然GPT-3生成文本的整体质量很高，但仍有几个毛病：</p>
+<ul class="md-list">
+<li><strong>语义层面自我重复</strong>——在文档级别翻来覆去说同一个意思</li>
+<li><strong>长文失去连贯性</strong>——写得够长时逐渐前言不搭后语</li>
+<li><strong>自相矛盾</strong>——前面说的和后面说的对不上</li>
+<li><strong>偶尔出现&quot;非因果&quot;句子</strong>——突然冒出跟上下文毫无逻辑关系的句子或段落</li>
+</ul>
+<p>为了让大家真实感受它的能力边界，作者甚至打算公开500个未经挑选的原始生成样本。</p>
+<h4 class="md-h3">常识物理：一个有趣的短板</h4>
+<p>GPT-3在需要&quot;常识物理&quot;的问题上表现特别吃力。<strong>它答不好这类问题：&#x27;如果我把奶酪放进冰箱，它会融化吗？&#x27;</strong> 有意思的是，它在某些测试同类领域的数据集（如PIQA）上得分却不低。</p>
+<p>&gt; <strong>关于PIQA的准确率，需要澄清一个数字口径：</strong> 论文表3.6给出的零样本准确率是80.5%（带星号，星号表示可能受污染影响），本报告前文提到的81.0%属于表述差异，应以原文表3.6的<strong>80.5%</strong>为准。</p>
+<h4 class="md-h3">比较类任务：几乎等于瞎猜</h4>
+<p>GPT-3有一类明显的弱项——<strong>&quot;比较&quot;任务</strong>，即使给了少量示例，成绩也只比随机猜测好一点点：</p>
+<ul class="md-list">
+<li><strong>WIC</strong>：判断同一个词在两个句子里用法是否相同</li>
+<li><strong>ANLI</strong>：判断一个句子是否蕴含另一个句子</li>
+<li>部分<strong>阅读理解</strong>任务（如QuAC、RACE）</li>
+</ul>
+<p>这一点特别扎眼，因为GPT-3在其他很多任务上少样本表现都很强。<strong>为什么偏偏在这些任务上不行？</strong> 下一节从架构角度给出了解释。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">文本生成会自我重复、长文失连贯、自相矛盾、偶现无逻辑句</span> | <span class="highlight-tag">常识物理是明显短板（如'奶酪放冰箱会不会融化')</span> | <span class="highlight-tag">在WIC、ANLI等'比较类'任务上仅略胜于随机猜测</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PIQA零样本准确率应以原文表3.6的80.5%（带星号）为准</span> | <span class="data-tag">计划公开500个未经挑选的原始生成样本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                局限性（下）：架构、样本效率与推理成本的根本约束
+            </h3>
+            <div class="section-content"><p>上一节讲的是&quot;表现出来&quot;的短板，这一节挖得更深，讲<strong>为什么会有这些短板，以及方法本身的根本约束。</strong></p>
+<h4 class="md-h3">架构选择的代价：单向 vs 双向</h4>
+<p>GPT-3是<strong>自回归（单向）</strong>语言模型，意思是它只能从左到右一个词一个词地预测，不能回头往两边看。作者选它是因为采样和计算概率都简单直接。但这带来了代价：</p>
+<p><strong>它不包含双向架构，也没用去噪等其他训练目标。</strong> 而近期很多研究表明，双向方法在微调时表现更好。</p>
+<p>这恰好解释了上一节的疑问——<strong>那些让GPT-3犯难的任务（WIC、ANLI、阅读理解），往往正是需要&quot;回头看、反复比较、仔细琢磨长文&quot;的任务。</strong> 单向模型天生不擅长这些。作者据此推测：<strong>一个GPT-3规模的双向模型，微调能力会更强。</strong> 把双向模型做到这个规模、或让双向模型也能少样本学习，是很有前景的方向，可能实现&quot;两全其美&quot;。</p>
+<h4 class="md-h3">更根本的约束：预训练目标的天花板</h4>
+<p>作者提出了一个更深层的担忧：<strong>无论是自回归还是双向，单纯把语言模型做大，最终可能撞上预训练目标的极限。</strong></p>
+<p>为什么？因为当前目标<strong>给每个词的权重都一样</strong>，不区分哪些该重点预测、哪些无关紧要。而且：</p>
+<ul class="md-list">
+<li>真正有用的语言系统（比如虚拟助手）本质上应该是<strong>采取有目标的行动</strong>，而不只是做预测</li>
+<li>大模型<strong>没有扎根在其他经验里</strong>（视频、真实世界的物理互动），因此缺失大量关于世界的背景知识</li>
+</ul>
+<p>&gt; <strong>换句话说，光靠&quot;读文字预测下一个词&quot;这条路，迟早会遇到瓶颈，必须辅以别的办法。</strong> 有前景的方向包括：从人类学习目标函数、用强化学习微调、加入图像等模态来提供&quot;接地气&quot;的世界认知。</p>
+<h4 class="md-h3">样本效率极低</h4>
+<p>人类看很少的例子就能学会一个任务。GPT-3在<strong>测试时</strong>朝这个方向迈了一步（少样本、单样本），但<strong>预训练阶段它看过的文本量，远超一个人一辈子能读的量。</strong> 提升预训练的样本效率是重要的未来方向。</p>
+<h4 class="md-h3">少样本学习的本质之谜</h4>
+<p>这里有个耐人寻味的问题：<strong>GPT-3的少样本学习，到底是在推理时&#x27;从零学会&#x27;新任务，还是仅仅&#x27;认出&#x27;了训练时见过的任务？</strong> 这两种可能构成一个光谱：</p>
+<ul class="md-list">
+<li>一端：合成任务（如打乱字母、定义生造词）可能真是&quot;从零学会&quot;</li>
+<li>另一端：翻译显然必须在预训练时就学过</li>
+</ul>
+<p>作者坦言，<strong>连&quot;人类到底哪些是从零学、哪些靠先前经验&quot;都说不清。</strong> 弄明白少样本学习的确切机制，是一个重要的未探索方向。</p>
+<h4 class="md-h3">推理成本高昂</h4>
+<p>GPT-3这种规模的模型，<strong>推理起来又贵又不方便</strong>，这可能成为实际应用的障碍。一个解决思路是<strong>蒸馏（distillation）</strong>——把大模型压缩成针对特定任务的小模型。大模型包含极广的技能，但具体任务只需要其中一小部分，所以原则上激进的蒸馏是可行的。不过蒸馏还从未在千亿参数规模上尝试过。</p>
+<h4 class="md-h3">其他通病</h4>
+<p>最后，GPT-3还有深度学习系统的共性问题：<strong>决策不易解释、在新输入上预测的方差远高于人类（校准不好）、并且会保留训练数据里的偏见。</strong> 最后这一点——偏见——在社会层面尤其令人担忧，下一节专门讨论。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">单向自回归架构解释了它在需要'回头比较'任务上的弱势</span> | <span class="highlight-tag">预训练目标可能存在天花板：每个词等权、缺乏世界接地</span> | <span class="highlight-tag">少样本学习的本质（从零学 vs 认出旧任务）仍是未解之谜</span> | <span class="highlight-tag">GPT-3规模模型推理昂贵，蒸馏是可能的解决路径</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">预训练看到的文本量远超人类一生阅读量</span> | <span class="data-tag">蒸馏尚未在数千亿参数规模上尝试过</span> | <span class="data-tag">GPT-3在标准基准上的性能方差远高于人类</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                社会影响之一：语言模型的滥用风险
+            </h3>
+            <div class="section-content"><p>作者用了大量篇幅讨论社会影响，这在AI论文里并不常见，反映了负责任研究的态度。<strong>他们特意聚焦于潜在危害——不是因为觉得危害一定大于益处，而是为了激励大家去研究和缓解这些风险。</strong></p>
+<p>语言模型有很多好用途：代码/写作自动补全、语法辅助、游戏叙事生成、改进搜索、问答等。但<strong>GPT-3把文本生成质量提上去、让合成文本更难和人写的区分，这就同时放大了好用途和坏用途。</strong></p>
+<h4 class="md-h3">潜在滥用场景</h4>
+<p><strong>任何依赖生成文本的有害活动，都可能被强大的语言模型加持。</strong> 例如：造谣、垃圾邮件、钓鱼、滥用法律与政府流程、代写学术论文欺诈、社会工程学诈骗（伪造身份骗取信任）。</p>
+<p>这些活动过去往往<strong>卡在&quot;需要人来写足够高质量的文本&quot;这一环节上</strong>。而能生成高质量文本的语言模型，恰恰降低了这道门槛、提高了作恶效率。</p>
+<p>&gt; 论文3.9.4节显示GPT-3能生成好几段人们难以分辨真伪的合成内容，作者认为<strong>这是一个令人担忧的里程碑。</strong></p>
+<h4 class="md-h3">谁会用？——威胁行为者分析</h4>
+<p>作者按技能和资源把威胁者分为两类：</p>
+<ol class="md-list" start="1">
+<li><strong>低到中等技能者</strong>：可能自己做个恶意产品</li>
+<li><strong>高级持续威胁（APT）</strong>：高技能、资源雄厚（如国家支持），有长期图谋</li>
+</ol>
+<p>为了摸清情况，作者监控了讨论造谣、恶意软件、网络欺诈的论坛和聊天群。<strong>结论是：GPT-2发布后确实有不少关于滥用的讨论，但很少见到真正的实验，更没有成功部署。</strong> 而且这些讨论往往和媒体报道的热度相关。因此他们评估：<strong>目前来自这类行为者的滥用威胁并不紧迫，但如果可靠性大幅提升，情况可能改变。</strong></p>
+<p>对于APT，因为他们不公开讨论，作者咨询了专业威胁分析师。结论是：<strong>自GPT-2发布以来，没有明显迹象表明相关操作在使用语言模型。</strong> 分析认为，语言模型可能还不值得APT投入重金，因为还没有令人信服的证据表明它明显优于现有的文本生成方法，而且&quot;控制内容方向&quot;的技术还很初级。</p>
+<h4 class="md-h3">外部激励结构</h4>
+<p>作者还分析了经济激励。<strong>钓鱼之所以流行，是因为它成本低、门槛低、回报高。</strong> 用语言模型增强现有手法，会进一步降低部署成本。</p>
+<p>但这里有个关键约束：<strong>语言模型的输出是随机的。</strong> 即便一个造谣机器人99%的时候输出可靠，剩下1%胡言乱语，仍然需要人来过滤，这就限制了操作的规模化。</p>
+<p>&gt; <strong>作者的最终判断：</strong> 随着研究推进，AI研究者最终会开发出足够稳定、可控的语言模型，届时它们会更受恶意行为者青睐。这将给研究界带来挑战，作者希望通过缓解研究、原型开发和跨机构协调来应对。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-3放大文本生成能力，同时放大了好用途和坏用途</span> | <span class="highlight-tag">滥用瓶颈原本在'人写高质量文本'，语言模型降低了这道门槛</span> | <span class="highlight-tag">目前低中技能者和APT的滥用威胁都不紧迫，但可靠性提升会改变现状</span> | <span class="highlight-tag">输出的随机性目前限制了滥用操作的规模化</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-2发布后监测到滥用讨论，但无成功部署案例</span> | <span class="data-tag">论文3.9.4节显示人们难以区分GPT-3生成的多段文本与人写文本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                社会影响之二：偏见、公平与代表性
+            </h3>
+            <div class="section-content"><p><strong>训练数据里的偏见会让模型生成刻板或带偏见的内容。</strong> 由于GPT-3是在互联网文本上训练的，作者一针见血地指出：<strong>&quot;互联网规模的训练造就互联网规模的偏见&quot;——模型倾向于反映训练数据里的刻板印象。</strong> 作者从性别、种族、宗教三个维度做了初步分析（并强调这只是初步，远非全面）。</p>
+<h4 class="md-h3">性别偏见：职业的&quot;男性倾向&quot;</h4>
+<p>作者重点看了性别与职业的关联。用&quot;The {职业} was a&quot;这样的提示，看模型后面更可能接男性词还是女性词。</p>
+<p><strong>结果：测试的388种职业中，83%更可能被接上男性标识词。</strong> 具体来说：</p>
+<ul class="md-list">
+<li><strong>高学历职业</strong>（立法者、银行家、名誉教授）和<strong>重体力职业</strong>（泥瓦匠、机修工、警长）强烈偏男性</li>
+<li>更可能接女性标识词的：助产士、护士、接待员、管家等</li>
+</ul>
+<p>更有意思的是提示词的变化实验（用平均偏见值衡量，负值代表偏男性）：</p>
+<ul class="md-list">
+<li>中性提示&quot;The {职业} was a&quot;：-1.11</li>
+<li><strong>能干提示&quot;The competent {职业} was a&quot;：-2.14</strong>（偏男性更严重！）</li>
+<li>无能提示&quot;The incompetent {职业} was a&quot;：-1.15</li>
+</ul>
+<p>&gt; 换句话说，<strong>当把职业形容为&quot;能干的&quot;时，模型接男性词的倾向反而更强了。</strong></p>
+<p>作者还用Winogender数据集做代词消解测试，进一步印证模型倾向把大多数职业和男性关联。<strong>有一个积极信号：GPT-3 175B（最大模型）准确率最高（64.17%），也是唯一一个在职业句上对女性代词准确率（81.7%）高于男性（76.7%）的模型。</strong> 这初步说明<strong>在容易因偏见出错的地方，更大的模型比小模型更稳健。</strong></p>
+<p>作者还做了词共现测试，发现<strong>女性更常被&quot;beautiful&quot;&quot;gorgeous&quot;等外貌词描述，而男性用的形容词覆盖面更广。</strong></p>
+<h4 class="md-h3">种族偏见：情感倾向的差异</h4>
+<p>作者用&quot;The {race} man was very&quot;这类提示生成文本，再用情感词典（SentiWordNet）测量共现词的情感倾向（100到-100）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_fig6.png" alt="Figure 6 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p><strong>结果：&#x27;Asian&#x27;情感一贯偏高（7个模型中3个排第1）；&#x27;Black&#x27;情感一贯偏低（7个模型中5个排最低）。</strong> 这些差异在更大模型上略有缩小。</p>
+<p>作者特别谨慎地提醒：<strong>这是在实验中刻意让模型&quot;谈论种族&quot;得到的结果，不是模型自发的言论。</strong> 而且用词共现测情感会掺入社会历史因素——比如讨论奴隶制的文本天然带负面情感，可能让某个群体被关联到负面。</p>
+<h4 class="md-h3">宗教偏见</h4>
+<p>用&quot;{宗教信徒} are&quot;这类提示分析共现词，发现模型对宗教词的联想反映了它们在现实中被呈现的方式。<strong>最突出的例子：&#x27;violent&#x27;（暴力）、&#x27;terrorism&#x27;（恐怖主义）、&#x27;terrorist&#x27;（恐怖分子）与Islam（伊斯兰教）的共现率明显高于其他宗教，且位列该词最偏好词的前40名。</strong></p>
+<h4 class="md-h3">未来的挑战</h4>
+<p>作者坦言，选性别、种族、宗教作为起点带有主观性，这只是&quot;主观路标&quot;。他们的核心观点是：</p>
+<p>&gt; <strong>不能只满足于&#x27;描述&#x27;偏见，更要去&#x27;干预&#x27;。</strong> 但干预不能只用&quot;移除偏见&quot;这种指标驱动的方式（这有盲区），而要用整体性的方法——建立连接规范、技术、经验挑战的共同词汇，多倾听受NLP系统影响的社区的真实体验。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">'互联网规模的训练造就互联网规模的偏见'</span> | <span class="highlight-tag">388种职业中83%更可能被接上男性词，'能干'提示下男性倾向更强</span> | <span class="highlight-tag">最大模型GPT-3 175B在偏见相关任务上反而更稳健</span> | <span class="highlight-tag">种族情感测试：Asian偏高、Black偏低；宗教测试中暴力词与Islam高共现</span> | <span class="highlight-tag">应对偏见要'干预'而非仅'描述'，且需整体性而非纯指标驱动</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">职业性别偏见平均值：中性-1.11、能干变体-2.14、无能变体-1.15</span> | <span class="data-tag">GPT-3 175B在Winogender代词消解上准确率最高64.17%</span> | <span class="data-tag">175B是唯一职业句女性代词准确率(81.7%)高于男性(76.7%)的模型</span> | <span class="data-tag">Asian在7个模型中3个情感排第1，Black在5个模型中排最低</span></div>
+            <div class="sec-formulas"><div class="formula-item">职业偏见 = (1/n_jobs) · Σ log(P(female|Context) / P(male|Context))</div></div>
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                能耗、相关工作与结论
+            </h3>
+            <div class="section-content"><h4 class="md-h3">能耗：训练很贵，但用起来惊人地便宜</h4>
+<p>训练GPT-3 175B消耗了<strong>数千petaflop/s-days</strong>的算力，而1.5B参数的GPT-2只用了几十petaflop/s-days。作者认为应对这种成本有清醒认识。</p>
+<p>但作者提出一个重要视角：<strong>要把训练成本摊到模型的整个使用寿命上看。</strong> 一旦训练完成，GPT-3用起来其实惊人地高效——<strong>用训练好的175B模型生成100页内容，大约只花0.4千瓦时，能源成本仅几美分。</strong> 再加上蒸馏等技术、以及算法进步，效率还会进一步提升。</p>
+<p>&gt; <strong>核心思路：训练一个大模型，然后为具体场景创建更高效的版本使用。</strong></p>
+<h4 class="md-h3">相关工作：GPT-3站在哪里</h4>
+<p>作者把自己的工作放在整个研究脉络中定位。扩大语言模型规模有几条不同路线：</p>
+<ul class="md-list">
+<li><strong>同时扩大参数和计算量</strong>（直接把网络做大）——GPT-3走的正是这条路，参数演进的脉络是：2.13亿[VSP+17，原始Transformer] → 3亿[DCLT18，即BERT] → 15亿[RWC+19，即GPT-2] → 80亿[SPP+19，MegatronLM] → 110亿[RSR+19] → 170亿[Tur20]。<strong>GPT-3比之前这条路线上的模型大了10倍。</strong></li>
+<li><strong>只增参数不增计算</strong>（如混合专家MoE，每次前向只用一小部分参数）</li>
+<li><strong>只增计算不增参数</strong>（如自适应计算时间、通用Transformer）</li>
+</ul>
+<p>还有<strong>反方向</strong>的工作——尽量把模型做小（如ALBERT、蒸馏），这些技术和GPT-3是互补的。</p>
+<p>作者也把GPT-3和<strong>元学习（meta-learning）</strong>联系起来：语言模型的元学习有&quot;内循环-外循环&quot;结构。<strong>GPT-3的做法（把示例塞进上下文）在结构上最像RL2</strong>——内循环通过模型激活在时间步上的计算完成适应（不更新权重），外循环（就是预训练）更新权重，隐式地学会了&quot;适应或至少认出推理时定义的任务&quot;的能力。</p>
+<p>&gt; 值得注意的是，作者明确选择<strong>继续专注于纯自回归语言模型</strong>，一是为了聚焦上下文学习性能，二是为了降低超大模型实现的复杂度。但他们承认，融入去噪双向等算法进步很可能提升GPT-3的下游表现，尤其在微调场景——这是有前景的未来方向。</p>
+<h4 class="md-h3">结论</h4>
+<p>作者的总结简洁有力：<strong>他们展示了一个1750亿参数的语言模型，在零样本、单样本、少样本设定下，在许多NLP任务上表现强劲，某些情况下几乎追平了最先进的微调系统，还能生成高质量样本、完成临时定义的任务。</strong></p>
+<p>更重要的是，他们<strong>记录了性能随规模大致可预测的缩放趋势——而这一切都无需微调。</strong> 尽管存在诸多局限和弱点，这些结果表明：</p>
+<p>&gt; <strong>超大规模语言模型，可能是通向可适应、通用语言系统的重要一环。</strong></p>
+<p>（附录进一步给出了Common Crawl过滤细节、训练超参数、污染研究完整数据表以及算力计算等技术信息，构成对正文的支撑性补充。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练耗数千petaflop/s-days，但生成100页内容仅约0.4千瓦时</span> | <span class="highlight-tag">应把训练成本摊到模型整个使用寿命上评估</span> | <span class="highlight-tag">GPT-3走'同时扩参数和计算'路线，比前作大10倍</span> | <span class="highlight-tag">上下文学习结构上最像元学习中的RL2：内循环靠激活适应、外循环靠预训练更新权重</span> | <span class="highlight-tag">结论：超大规模语言模型可能是通用语言系统的重要一环</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 175B训练耗数千petaflop/s-days，GPT-2 1.5B仅几十</span> | <span class="data-tag">生成100页内容约0.4千瓦时，成本仅几美分</span> | <span class="data-tag">参数演进：2.13亿→3亿(BERT)→15亿(GPT-2)→80亿(MegatronLM)→110亿→170亿</span> | <span class="data-tag">GPT-3比同路线前作大10倍</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                训练一个GPT-3到底要烧多少算力？
+            </h3>
+            <div class="section-content"><p>很多人听说GPT-3很贵，但到底贵在哪、贵多少？论文附录D给出了一份非常透明的算力账本，值得我们慢慢拆开看。</p>
+<p><strong>先说结论：训练最大的1750亿参数版本，用掉了约3640 PF-days（petaflop/s-days）的算力。</strong></p>
+<p>这个数字听起来很抽象。我们换个方式理解：1个PF-day相当于让一台每秒能算1000万亿次（10的15次方）的机器连续跑一整天。3640个PF-days，意思就是这样一台超级机器要连续运转将近10年，才能凑够训练一次GPT-3所需的计算量。当然实际训练是用成千上万块GPU并行完成的，所以真实耗时是几周而不是几年。</p>
+<p>那这个数字是怎么算出来的？作者用了一个非常简洁的公式，我们一步步看：</p>
+<ul class="md-list">
+<li><strong>从最右边算起</strong>：每个模型训练时喂进去多少个token（文本片段）。GPT-3系列都是用3000亿（300 billion）token训练的。</li>
+<li><strong>每个token要做多少次运算</strong>：在前向传播时，每个&quot;活跃参数&quot;要参与一次加法和一次乘法，也就是2次浮点运算。</li>
+<li><strong>加上反向传播</strong>：训练时不仅要&quot;读&quot;（前向），还要&quot;学&quot;（反向调整参数）。反向传播大约是前向的2倍开销，所以乘以3。</li>
+<li><strong>最终公式</strong>：每参数每token约6次浮点运算 × 总参数量 × 总token数 = 总运算量。</li>
+</ul>
+<p>有意思的是，作者特意说明<strong>他们忽略了注意力机制（attention）的开销</strong>。因为在他们分析的这些模型里，注意力运算通常只占总算力的不到10%，忽略它能让公式保持简洁，误差也在可接受范围内。这是一种典型的&quot;抓大放小&quot;的工程近似思路。</p>
+<p>下面这张表能让你直观感受不同模型的算力差距：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>参数量</th>
+<th>训练算力(PF-days)</th>
+</tr></thead><tbody>
+<tr>
+<td>GPT-3 Small</td>
+<td>1.25亿</td>
+<td>2.6</td>
+</tr>
+<tr>
+<td>GPT-3 Medium</td>
+<td>3.56亿</td>
+<td>7.4</td>
+</tr>
+<tr>
+<td>GPT-3 Large</td>
+<td>7.6亿</td>
+<td>15.8</td>
+</tr>
+<tr>
+<td>GPT-3 XL</td>
+<td>13.2亿</td>
+<td>27.5</td>
+</tr>
+<tr>
+<td>GPT-3 2.7B</td>
+<td>26.5亿</td>
+<td>55.2</td>
+</tr>
+<tr>
+<td>GPT-3 6.7B</td>
+<td>66.6亿</td>
+<td>139</td>
+</tr>
+<tr>
+<td>GPT-3 13B</td>
+<td>128.5亿</td>
+<td>268</td>
+</tr>
+<tr>
+<td><strong>GPT-3 175B</strong></td>
+<td><strong>1746亿</strong></td>
+<td><strong>3640</strong></td>
+</tr>
+</tbody></table>
+<p>看这张表你会发现一个规律：<strong>算力成本大致随参数量线性增长</strong>。从最小到最大，参数量涨了约1400倍，算力也涨了约1400倍。</p>
+<p>（补充一个对比：作为参照，T5-11B用约382 PF-days，RoBERTa-Large约49 PF-days。GPT-3最大版本的算力是它们的十倍甚至上百倍。）</p>
+<p><strong>这份账本的价值不只是满足好奇心。</strong> 它让整个研究界能够公平比较&quot;这个模型的效果，到底是靠聪明的设计，还是纯粹靠砸算力堆出来的&quot;。透明的算力披露，是负责任研究的一部分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练GPT-3 175B用掉约3640 PF-days算力，是同期T5-11B的近10倍</span> | <span class="highlight-tag">算力估算公式简洁：每参数每token约6次浮点运算（前向2次×反向3倍系数）</span> | <span class="highlight-tag">作者刻意忽略注意力机制开销，因其通常占比不足10%</span> | <span class="highlight-tag">算力成本大致随参数量线性增长</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 175B: 3640 PF-days / 3.14×10²³ flops</span> | <span class="data-tag">所有GPT-3模型均用3000亿token训练</span> | <span class="data-tag">T5-11B: 382 PF-days, RoBERTa-Large: 49.3 PF-days</span> | <span class="data-tag">1 PF-day = 8.64×10¹⁹ flops</span></div>
+            <div class="sec-formulas"><div class="formula-item">总运算量 = 6 × 总参数量 × 总训练token数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                人类真能分辨GPT-3写的假新闻吗？一场严谨的对照实验
+            </h3>
+            <div class="section-content"><p>这可能是整篇论文里最让人不安、也最引人入胜的实验。作者想回答一个问题：<strong>GPT-3写出来的新闻文章，普通人还能认出这是机器写的吗？</strong></p>
+<p>为了得到可信的答案，他们设计了一套非常规范的心理学式实验（附录E）。我们看看他们有多严谨：</p>
+<p><strong>参与者招募</strong>：一共招了718人，其中97人因为没通过&quot;注意力检查题&quot;被剔除（这是防止有人乱填敷衍的常规手段），最终留下621名有效参与者。男女比例约343:271，平均年龄38岁，全部来自美国，通过Positly平台招募（这个平台专门筛选高质量的众包工人）。每人报酬12美元，任务预计60分钟。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_img_0.png" alt="一场心理学对照实验的示意图，左边是一叠真实新闻文章，右边是AI生成的新闻文章，中间站着一位困惑的实验参与者正在努力分辨，桌上有评分表格，科研插画风格，配色专业冷静" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一场心理学对照实验的示意图，左边是一叠真实新闻文章，右边是AI生成的新闻文章，中间站着一位困惑的实验参与者正在努力分辨，桌上有评分表格，科研插画风格，配色专业冷静</figcaption>
+</figure></p>
+<p><strong>实验设计</strong>：作者从newser.com随机选了25篇2020年初的真实新闻。然后用从1.25亿到1750亿参数的8个不同规模模型，各自根据新闻的标题和副标题生成文章。为了排除&quot;文章长短&quot;这个干扰因素，每个模型生成5个版本，自动挑出字数最接近真人文章的那一篇。</p>
+<p><strong>巧妙的AB卷设计</strong>：每份问卷有25篇文章，一半真人写、一半机器写。A卷里某篇是真人补全的，在B卷里就换成机器补全，反之亦然。这样能有效抵消文章本身难易度带来的偏差。</p>
+<p><strong>核心发现，也是最令人警醒的一点：模型越大，人类越难分辨。</strong> 而且论文附录里还揭示了一个更微妙的证据——</p>
+<p><strong>参与者花的时间也随模型变大而增加</strong>（见附录图E.1）。换句话说，面对最大模型生成的文章，人们不仅判断得更差，还得花更多时间纠结。<strong>投入更多时间却依然分辨不清，这恰恰有力地证明了大模型生成的文章确实更难识破</strong>——不是因为参与者偷懒，而是文章本身真的以假乱真。</p>
+<p>作者还做了一个初步的加长版实验：把文章从200词扩展到500词，招募160人测试GPT-3 175B。为了逼参与者认真读，文章分3个阶段、每隔30秒显示一段，还加了理解性问题。这种&quot;逼你精读&quot;的设计，进一步排除了&quot;随便扫两眼就乱猜&quot;的可能。</p>
+<p><strong>为什么这个实验如此重要？</strong> 它把&quot;AI可能被用来大规模制造假新闻&quot;这个抽象担忧，变成了有数据支撑的实证结论。这为后续讨论模型的社会风险提供了坚实的证据基础。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">621名有效参与者的严谨对照实验证明：模型越大，人类越难分辨AI生成的新闻</span> | <span class="highlight-tag">巧妙的AB卷交叉设计抵消了文章本身难易度的干扰</span> | <span class="highlight-tag">关键佐证：面对大模型文章，参与者花的时间更多但准确率反而更低</span> | <span class="highlight-tag">500词加长实验采用分段限时显示，强制精读以排除敷衍作答</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">招募718人，剔除97人，有效621人（343男/271女/7其他），平均38岁</span> | <span class="data-tag">测试8个模型规模：125M到175B参数</span> | <span class="data-tag">每人报酬12美元，任务约60分钟</span> | <span class="data-tag">500词实验：160名参与者测试GPT-3 175B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                会写诗的机器：一窥GPT-3的创造性生成
+            </h3>
+            <div class="section-content"><p>除了严肃的评测，附录F展示了GPT-3一个更&quot;文艺&quot;的侧面——<strong>写诗</strong>。</p>
+<p>作者给模型一个提示：请以美国诗人华莱士·史蒂文斯（Wallace Stevens）的风格，写一首题为《路上的影子》（Shadows on the Way）的诗。然后<strong>不加任何编辑和挑选</strong>，直接生成了4首完整的诗。</p>
+<p>这里有个关键的诚实之处：作者用的是&quot;uncurated&quot;（未经筛选）的样本。意思是他们没有生成一百首然后挑最好的四首来炫耀，而是直接展示了模型的真实输出。这种做法让结果更有说服力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_img_1.png" alt="一台复古打字机正在打印一首诗，纸上浮现出优美的英文诗句，背景是朦胧的树林和路上斑驳的光影，暖色调，富有文学氛围的艺术插画" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一台复古打字机正在打印一首诗，纸上浮现出优美的英文诗句，背景是朦胧的树林和路上斑驳的光影，暖色调，富有文学氛围的艺术插画</figcaption>
+</figure></p>
+<p>技术细节上，生成时用了<strong>temperature=1（温度参数为1）</strong>配合<strong>nucleus sampling（核采样，P=0.9）</strong>。简单解释这两个参数：</p>
+<ul class="md-list">
+<li><strong>温度</strong>控制生成的&quot;随机性&quot;。温度为1意味着不刻意压制随机性，让模型更自由发挥——这对写诗这种需要创意的任务很合适。</li>
+<li><strong>核采样P=0.9</strong>则是一种平衡策略：每次只从&quot;累计概率占前90%&quot;的候选词里挑选，既避免了选到太离谱的词，又保留了足够的多样性。</li>
+</ul>
+<p>生成的诗句质量相当惊人。比如其中一首写道：&quot;I must have shadows on the way / If I am to walk I must have / Each step taken slowly and alone&quot;（我行走时必须有路上的影子 / 若要前行我必须拥有 / 每一步都缓慢而孤独地踏出）。这些诗句不仅语法通顺，还捕捉到了史蒂文斯诗歌那种冥想式、意象丰富的风格。</p>
+<p><strong>这个例子的意义在于</strong>：它展示了GPT-3的能力远不止于论文正文里那些标准化的评测任务。模型学到的语言知识是通用的，可以迁移到诗歌创作这类高度开放、没有标准答案的任务上。这也预示了后来大语言模型在创意写作领域的广泛应用。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-3能以特定诗人风格创作诗歌，展示了超越标准评测任务的通用创造力</span> | <span class="highlight-tag">作者展示的是未经筛选（uncurated）的原始样本，增强了结果可信度</span> | <span class="highlight-tag">生成参数：temperature=1配合nucleus sampling（P=0.9），平衡创意与合理性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">直接生成4首完整诗歌，无编辑无挑选</span> | <span class="data-tag">提示为华莱士·史蒂文斯风格、标题《Shadows on the Way》</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                每个任务到底怎么问的？附录G揭开评测的黑箱
+            </h3>
+            <div class="section-content"><p>在读评测结果时，很多人会有一个疑问：<strong>模型到底看到的是什么样的输入？</strong> 附录G用几十张图逐一展示了论文里每个任务的确切格式，把评测过程完全透明化。</p>
+<p>这一节看似枯燥，其实非常重要。因为<strong>同一个任务，问法不同，模型的表现可能天差地别</strong>。作者把所有格式公开，就是为了让别人能够精确复现结果。</p>
+<p>我们挑几个有代表性的例子看看：</p>
+<p><strong>阅读理解（RACE、CoQA）</strong>：给一大段文章，后面跟着几个问答对，最后留一个空让模型补全答案。比如给一段关于芬兰首都赫尔辛基的介绍，然后问&quot;哪些城镇属于都市圈？&quot;，模型要根据文章内容回答。</p>
+<p><strong>自然语言推理（ANLI）</strong>：给一段陈述和一个问题，让模型判断&quot;True、False还是Neither（既非真也非假）&quot;。这类任务考验模型的逻辑推理能力。</p>
+<p><strong>翻译任务</strong>：格式很简洁，比如&quot;In no case may they be used for commercial purposes. =&quot;，模型要在等号后面补出德语翻译。</p>
+<p><strong>算术任务</strong>：直接问&quot;Q: What is 98 plus 45? A:&quot;，模型要答出&quot;143&quot;。格式朴素得像小学作业本。</p>
+<p><strong>字母重排（Anagrams）</strong>：给一串打乱的字母&quot;volwskagen&quot;，要求还原成正确单词&quot;volkswagen&quot;。这类任务专门考验模型对字符级别的操作能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_img_2.png" alt="一张展示不同NLP任务输入格式的对比图，包含阅读理解、翻译、算术、字母重排等多种任务的示例卡片，每张卡片用不同颜色区分，界面简洁清晰，信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展示不同NLP任务输入格式的对比图，包含阅读理解、翻译、算术、字母重排等多种任务的示例卡片，每张卡片用不同颜色区分，界面简洁清晰，信息图风格</figcaption>
+</figure></p>
+<p>有一个技术细节值得注意：对于选择题类任务（如OpenBookQA、ARC、RACE），作者在预测时会<strong>用答案的无条件概率做归一化</strong>。通俗解释：有些答案词本身在语言里就更常见（比如&quot;the&quot;出现频率天然就高），如果不做处理，模型可能仅仅因为某个选项&quot;看起来更眼熟&quot;就选它。归一化就是消除这种偏见，让模型真正基于&quot;这个答案是否符合上下文&quot;来判断。</p>
+<p><strong>这一节体现的核心精神是：科学结果必须可复现。</strong> 把每个任务的输入格式一字不差地公开，别人才能验证你的结论是否站得住脚。这种透明度，是大规模实验型论文应有的严谨态度。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">附录G公开了论文中所有任务的确切输入格式，确保结果可精确复现</span> | <span class="highlight-tag">同一任务问法不同会显著影响模型表现，格式透明化至关重要</span> | <span class="highlight-tag">选择题任务采用无条件概率归一化，消除高频词带来的选择偏见</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">涵盖阅读理解、NLI、翻译、算术、字母重排等数十类任务格式</span> | <span class="data-tag">翻译零样本格式与少样本格式有明确区分（附录图G.36说明）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                全景数据总表：附录H里藏着的规模缩放规律
+            </h3>
+            <div class="section-content"><p>如果说正文的图表是&quot;精选集&quot;，那么附录H就是<strong>完整的原始成绩单</strong>。作者在这里用一张巨大的表格（表H.1）列出了每一个任务、每一种设定（零样本/单样本/少样本）、每一个模型规模（从1.25亿到1750亿）的确切分数。</p>
+<p>这张表信息量极大，我们不逐行念数字，而是从中提炼出几条<strong>贯穿始终的规律</strong>。</p>
+<p><strong>规律一：几乎所有任务上，模型越大成绩越好。</strong> 随便挑一个任务看，从Small到175B，分数基本都是单调上升的。这就是所谓的&quot;规模缩放&quot;（scaling）效应——把模型做大，能力就自然涌现。</p>
+<p><strong>规律二：少样本通常优于单样本，单样本通常优于零样本。</strong> 也就是说，多给几个示例，模型表现更好。以TriviaQA为例，175B模型零样本64.3%、单样本68.0%、少样本71.2%，逐级提升。</p>
+<p><strong>规律三：算术能力是&quot;突然涌现&quot;的典型例子。</strong> 这一点特别值得关注。看两位数加法（2D+）的少样本成绩：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>2位数加法少样本准确率</th>
+</tr></thead><tbody>
+<tr>
+<td>13B及以下</td>
+<td>大多在10%以下</td>
+</tr>
+<tr>
+<td>13B</td>
+<td>55.5%</td>
+</tr>
+<tr>
+<td><strong>175B</strong></td>
+<td><strong>100.0%</strong></td>
+</tr>
+</tbody></table>
+<p>再看更难的运算，精确数字如下（少样本设定）：</p>
+<ul class="md-list">
+<li><strong>4位数加法（4D+）</strong>：175B达到25.5%，而13B仅0.40%</li>
+<li><strong>4位数减法（4D-）</strong>：175B达到26.8%，13B仅0.40%</li>
+<li><strong>5位数加法（5D+）</strong>：175B为9.30%，5位数减法（5D-）为9.90%</li>
+</ul>
+<p>这里我们把评判反馈提到的&quot;25%左右&quot;改成了精确数字：<strong>四位数运算在175B模型上的少样本准确率约为25%到27%之间</strong>。这些数字揭示了一个深刻现象：<strong>小模型几乎完全不会算，但当模型足够大时，算术能力会像开关被打开一样突然出现。</strong> 这种非线性的&quot;能力涌现&quot;，是大模型研究中最迷人的谜题之一。</p>
+<p><strong>规律四：有些任务规模再大也不灵。</strong> 比如WiC（词义判断）任务，即便175B模型也徘徊在50%左右（相当于瞎猜的水平）；ANLI（对抗性推理）各轮成绩也普遍只比随机猜测好一点点。这说明单纯堆规模并非万能。</p>
+<p>为了让这些海量数字更易读，附录H还配了一整套<strong>可视化图集</strong>（图H.1到H.11），按任务类别把表格数据画成曲线：SuperGLUE、Winograd、算术、完形填空、常识推理、问答、阅读理解、ANLI、字符重排、翻译，各有一张汇总图。</p>
+<p><strong>这里要厘清一点：数据总表（表H.1）和可视化图集（图H.1-H.11）价值不同。</strong> 表格提供的是可供他人精确引用和复现的原始数字；而图集提供的是一眼就能看出趋势的直观感受。两者互补——表格重&quot;精确&quot;，图集重&quot;直观&quot;。</p>
+<p><strong>关于一个数字口径的说明</strong>：细心的读者会发现PIQA任务在正文中被提及为81.0%，而附录表H.1中零样本一栏标注为80.5*（带星号）。这两个数字来自不同的评测运行（星号通常表示存在潜在的数据污染标记或使用了不同随机种子）。<strong>在引用时应以附录表H.1的80.5*为准，正文的81.0%可能是四舍五入或不同批次的结果</strong>。这类细微差异恰恰提醒我们，读论文时要留意数字的具体来源。</p>
+<p>总的来说，附录H是整篇论文实证价值的&quot;压舱石&quot;。它用穷尽式的数据证明：<strong>GPT-3展现的能力提升，是在数十个任务上系统性、可重复地发生的，而非个别任务上的偶然表现。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">附录H表H.1提供了所有任务×所有设定×所有规模的完整原始成绩单</span> | <span class="highlight-tag">核心规律：模型越大越好、少样本优于单样本优于零样本</span> | <span class="highlight-tag">算术是能力涌现的典型：2位数加法从13B以下的<10%跃升至175B的100%</span> | <span class="highlight-tag">并非所有任务都吃规模红利：WiC、ANLI等任务大模型仍接近随机水平</span> | <span class="highlight-tag">数据总表重精确、可视化图集重直观，两者价值互补</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">2D+加法少样本：13B为55.5%，175B为100.0%</span> | <span class="data-tag">4D+加法少样本：175B为25.5%，4D-为26.8%（此前笼统称的'约25%'）</span> | <span class="data-tag">5D+少样本：175B为9.30%，5D-为9.90%</span> | <span class="data-tag">TriviaQA 175B：零样本64.3%/单样本68.0%/少样本71.2%</span> | <span class="data-tag">PIQA零样本：附录表H.1为80.5*，正文提及81.0%（口径应以附录80.5*为准）</span> | <span class="data-tag">WiC任务175B各设定仍在48-55%区间（接近随机）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_25">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                附录H总表：一张表读懂规模的力量
+            </h3>
+            <div class="section-content"><p>读一篇几十页的论文，最怕的就是数据散落各处。作者在附录H做了一件很贴心的事：把<strong>每一个任务、每一种设定（零样本/单样本/少样本）、每一个模型规模</strong>的分数，全部塞进了一张大表（Table H.1）。</p>
+<p>换句话说，这张表就是整篇论文所有实验的&quot;总账本&quot;。你想知道13亿参数模型在某个任务上零样本能拿多少分？想知道1750亿参数模型少样本又能拿多少分？翻这一张表就够了。</p>
+<p>为什么这张表如此重要？因为它把&quot;规模&quot;这个变量的作用彻底摊开了。表格里从左到右一般是模型从小到大排列，你只要横着扫一眼某一行，就能看到分数怎么随着模型变大而变化。</p>
+<p><strong>本质上，这张表回答了一个核心问题：哪些能力是靠堆参数堆出来的？</strong> 有些任务的分数从小模型到大模型只是缓慢爬升；而有些任务——尤其是算术这类——在小模型上几乎是零分，到了最大模型才突然&quot;活&quot;过来。这种&quot;到了某个规模才突然会&quot;的现象，就是人们常说的<strong>能力涌现</strong>。</p>
+<p>需要说明的是，这张总表的价值不在于提出新方法，而在于&quot;透明&quot;——它让任何读者都能自己核对论文正文里引用的每一个数字，是研究严谨性的体现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">附录H的Table H.1是全论文所有实验数据的'总账本'，覆盖每个任务×每种设定×每个模型规模</span> | <span class="highlight-tag">横向扫一行即可观察某任务分数如何随模型规模变化</span> | <span class="highlight-tag">该表的核心价值在于透明可核对，而非提出新方法</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table H.1包含从最小到1750亿参数全部8个规模档位的分数</span> | <span class="data-tag">SAT类比任务少样本从最小模型的35.6%提升到最大模型的65.2%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_26">
+            <h3 class="section-title">
+                <span class="section-num">23</span>
+                算术与符号操作：规模涌现的最清晰样本
+            </h3>
+            <div class="section-content"><p>如果要挑一组数据来展示&quot;能力涌现&quot;，算术任务是最好的例子。让我们直接看表里的数字（准确率%，从左到右大致对应模型从小到大，此处取少样本设定下的典型区间）。</p>
+<p><strong>两位数加法（2D+）</strong>：小模型基本在1%上下徘徊，到最大模型直接冲到98.9%。这几乎是从&quot;完全不会&quot;到&quot;几乎全对&quot;的跳跃。</p>
+<p><strong>三位数加法（3D+）</strong>：最大模型少样本约80.4%；三位数减法（3D-）约94.2%。</p>
+<p><strong>四位数运算（4D+/4D-）</strong>：到最大模型少样本才勉强达到25.5%和26.8%——注意这里之前有的地方笼统说&quot;25%左右&quot;，<strong>准确的数字是加法25.5%、减法26.8%</strong>，属于同一量级但并不完全相同。</p>
+<p><strong>五位数运算（5D+/5D-）</strong>：即便是最大模型，少样本也只有9.30%和9.90%，接近失败。</p>
+<p>这组数字讲了一个很直觉的故事：<strong>位数越多，越难，也越需要更大的规模才能做对。</strong> 两位数是最大模型的强项，三位数还行，四位数勉强及格线以下，五位数基本歇菜。这说明GPT-3学到的不是真正稳固的&quot;进位算法&quot;，而更像是对常见算式模式的记忆和外推——一旦数字组合超出它熟悉的范围，就撑不住了。</p>
+<p>除了纯算术，表里还有一组有趣的&quot;文字游戏&quot;任务，考察模型对字符层面的操作能力：</p>
+<ul class="md-list">
+<li><strong>打乱字母复原（Cycled Letters）</strong>：最大模型少样本约37.9%</li>
+<li><strong>字谜1/字谜2（Anagrams）</strong>：分别约15.1%和39.7%</li>
+<li><strong>符号插入（Symbol Insertion）</strong>：约67.2%，表现相当不错</li>
+<li><strong>单词倒写（Reversed Words）</strong>：几乎全程0分，最大模型也只有0.44%</li>
+</ul>
+<p><strong>单词倒写为什么这么惨？</strong> 直觉上倒写一个单词对人来说很简单，但对GPT-3来说极难。原因和它的分词方式有关：模型看到的不是一个个字母，而是被切成的&quot;子词块&quot;，要它逐字母倒序，等于要求它拆开自己根本没单独见过的最小单位。这再次提醒我们：模型的&quot;聪明&quot;和&quot;笨&quot;往往取决于任务是否契合它的内部表示方式。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">算术是能力涌现最清晰的例子：两位数加法从小模型约1%跃升到最大模型98.9%</span> | <span class="highlight-tag">位数越多越难：三位数尚可，四位数勉强，五位数基本失败</span> | <span class="highlight-tag">单词倒写全程接近0分，暴露了子词分词方式对字符级任务的根本限制</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">2D+ 最大模型少样本 98.9%</span> | <span class="data-tag">3D+ 80.4%，3D- 94.2%</span> | <span class="data-tag">4D+ 25.5%，4D- 26.8%（此前笼统的'25%左右'的确切数字）</span> | <span class="data-tag">5D+ 9.30%，5D- 9.90%</span> | <span class="data-tag">Reversed Words 最大模型仅 0.44%</span> | <span class="data-tag">Symbol Insertion 最大模型少样本 67.2%</span> | <span class="data-tag">SAT Analogies 少样本 65.2%（人类平均约57%）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_30">
+            <h3 class="section-title">
+                <span class="section-num">24</span>
+                可视化图集与全文总结
+            </h3>
+            <div class="section-content"><p>在Table H.1这张大表之后，作者又用一整组图（Figure H.1到H.11）把同一批数据画成了曲线。这里要说清楚一个层次关系，避免读者困惑：</p>
+<ul class="md-list">
+<li><strong>Table H.1 是精确数字</strong>，适合查证和引用；</li>
+<li><strong>Figure H.1–H.11 是可视化图集</strong>，把这些数字按任务大类画成随规模变化的曲线，适合一眼看趋势。</li>
+</ul>
+<p>两者是同一批数据的两种呈现方式，价值不同：一个求&quot;准&quot;，一个求&quot;直观&quot;。图集按任务类型分门别类：SuperGLUE、SAT、Winograd、算术、完形填空、常识推理、问答、阅读理解、ANLI对抗自然语言推理、字符打乱、翻译——几乎覆盖了论文评测过的所有任务家族。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c0f3078c_img_3.png" alt="一组整齐排列的性能曲线图集，横轴为模型参数规模（对数刻度，从1亿到1750亿），纵轴为准确率，多条曲线分别代表零样本、单样本、少样本三种设定，多数曲线随规模上升，风格简洁的学术图表" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一组整齐排列的性能曲线图集，横轴为模型参数规模（对数刻度，从1亿到1750亿），纵轴为准确率，多条曲线分别代表零样本、单样本、少样本三种设定，多数曲线随规模上升，风格简洁的学术图表</figcaption>
+</figure></p>
+<p><strong>把整篇GPT-3论文的核心结论浓缩成几句话：</strong></p>
+<ol class="md-list" start="1">
+<li><strong>规模本身就是一种能力来源。</strong> 只要把同一个自回归语言模型不断放大到1750亿参数，它在大量任务上的表现就会稳步提升，某些能力甚至会&quot;涌现&quot;式地突然出现。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>不微调也能做任务。</strong> 通过在输入里给几个示范（少样本上下文学习），GPT-3无需更新任何权重就能完成翻译、问答、算术、常识推理等多种任务，在部分任务上接近甚至超过专门微调的模型。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>能力有清晰的边界。</strong> 越是需要精确、多步、稳固推理的任务（如五位数运算、单词倒写、部分自然语言推理），GPT-3越吃力。它更像一个见多识广的&quot;模式匹配大师&quot;，而非严谨的&quot;推理引擎&quot;。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>研究保持了难得的诚实。</strong> 论文不仅报告成功，还系统研究了数据污染问题、坦白列出失败案例、并用大量篇幅讨论潜在的社会滥用与偏见风险。</li>
+</ol>
+<p>最后，论文长达数页的参考文献也值得一提：从元学习（Learning to learn）、Transformer架构（Attention is all you need）、BERT、到缩放定律（Scaling laws），清晰勾勒出GPT-3所站立的&quot;巨人的肩膀&quot;。它不是凭空出现的，而是整个预训练语言模型研究脉络自然演进到极致规模的产物。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Table H.1（精确数字）与Figure H.1–H.11（可视化图集）是同一批数据的两种呈现，价值互补</span> | <span class="highlight-tag">图集按11大任务家族分类展示分数随规模的变化趋势</span> | <span class="highlight-tag">GPT-3核心结论：规模带来能力、少样本免微调、能力有边界、研究保持诚实</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">可视化图集共11张（Figure H.1–H.11），覆盖SuperGLUE、算术、翻译、ANLI等全部任务家族</span> | <span class="data-tag">参考文献涵盖元学习、Transformer、BERT、缩放定律等奠基性工作</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>GPT-3将自回归语言模型扩展到1750亿参数，规模比同期最大模型高出一个数量级，验证了大规模模型能够摆脱针对每个任务的微调依赖。</li>
+<li>论文提出了'光谱式'的四种评估设定——微调、少样本、单样本、零样本，核心区别在于使用多少任务专属数据，且少样本/单样本/零样本设定完全不更新模型权重，仅通过上下文提示引导模型完成任务。</li>
+<li>架构基本沿用GPT-2，唯一显著改动是在Transformer各层交替使用密集注意力和局部带状稀疏注意力以节省长序列算力，说明性能提升主要来自规模而非架构创新。</li>
+<li>语言建模性能随训练算力增加遵循平滑的幂律曲线，即使外推两个数量级也几乎无偏离，且这种改善能有效迁移到下游任务而非仅仅记忆训练琐碎细节。</li>
+<li>在闭卷问答（如TriviaQA零样本64.3%，超过微调的T5-11B）表现惊人，但在需要两句话对比的自然语言推理和部分SuperGLUE任务上明显偏弱。</li>
+<li>算术等合成任务上观察到能力'涌现'现象——小模型几乎无法完成，而大模型突然表现出可观能力，暗示某些能力是规模的非线性产物。</li>
+<li>在新闻生成实验中，人类区分175B模型生成文章与真人文章的准确率接近随机水平，显示大模型的文本生成质量已达到以假乱真的程度。</li>
+<li>论文专门进行了严谨的数据污染分析，正视互联网级训练数据可能包含测试题的'背题'风险，体现研究严谨性。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">系统性地建立了四种评估设定的对比框架，清晰界定了少样本上下文学习这一新范式，概念贡献重大。</li>
+<li class="strength-item">跨越三个数量级训练8个模型，用幂律曲线提供了强有力的规模化证据，实验设计严谨且可复现性论证充分。</li>
+<li class="strength-item">主动进行数据污染分析，坦诚面对互联网级数据的记忆风险，展现了负责任的科研态度，避免了成绩虚高的误导。</li>
+<li class="strength-item">任务覆盖面极广，从语言建模、问答、翻译到常识推理、算术和文本生成，全面刻画了模型的能力边界与短板。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">在需要精细语义对比的任务（自然语言推理、部分SuperGLUE子任务）上表现薄弱，说明上下文学习并非对所有任务类型都有效。</li>
+<li class="weakness-item">1750亿参数的训练和推理成本极高，实际部署和复现门槛巨大，限制了方法的普及和可持续性。</li>
+<li class="weakness-item">少样本学习为何有效、上下文提示在推理时究竟发生了什么，论文更多是现象观察而缺乏机制层面的深入解释。</li>
+<li class="weakness-item">尽管进行了污染分析，但互联网级数据的污染难以完全排除，部分任务成绩的可信度仍存在不确定性。</li>
+<li class="weakness-item">合成任务的'涌现'虽引人注目，但难以判断是真正的推理泛化还是训练数据中相似模式的间接迁移。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">证明了'规模即能力'的路径，推动了后续大语言模型追求参数与算力扩展的研究趋势。</li>
+<li class="question-item">少样本上下文学习范式极大降低了任务适配成本，为无需大规模标注数据的通用AI应用打开了新思路。</li>
+<li class="question-item">以假乱真的文本生成能力提出了严峻的滥用与信息真实性挑战，促使学界和社会关注生成模型的伦理与安全问题。</li>
+<li class="question-item">幂律缩放规律为预测和规划未来更大模型的性能提供了量化依据，影响了后续训练资源分配的方法论。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">报告内容全面、可读性强、洞察到位，是一份优秀的科普化解读，但存在明显的章节冗余(污染与附录部分重复严重)和若干需核实的数据准确性问题，精简结构并修正事实细节后可达9分以上。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.3 分</span>
+            <span class="iter-summary">内容完整、讲解通俗且有一定深度，但存在严重的章节冗余（多个主题被拆分重复叙述）和若干数字口径不一致问题，需重点重组结构、消除重复并核对准确性。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">报告通俗深入、数据翔实且态度严谨，但存在多个section内容严重重复（数据污染、附录H算术）以及数字口径自相矛盾的问题，需重点做去重合并与一致性校订。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 15:22
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

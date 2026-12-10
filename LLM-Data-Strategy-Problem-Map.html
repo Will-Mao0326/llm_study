@@ -1,0 +1,2321 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM Data Strategy Problem Map</title>
+<style>
+:root{--bg:#fbfbfa;--fg:#24292f;--muted:#6b7280;--line:#e5e7eb;--acc:#0969da;
+--code-bg:#1f2430;--code-fg:#d8dee9;--badge:#8250df;--card:#fff}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+-webkit-font-smoothing:antialiased}
+#wrap{display:flex;align-items:flex-start}
+/* ---- sidebar ---- */
+#toc{position:sticky;top:0;flex:0 0 310px;height:100vh;overflow-y:auto;
+padding:22px 14px 60px 22px;border-right:1px solid var(--line);background:var(--card)}
+#toc h2{font-size:13px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin:0 0 12px}
+#toc ul{list-style:none;margin:0;padding-left:0}
+#toc ul ul{padding-left:12px;border-left:1px solid var(--line);margin:2px 0 6px}
+#toc li{margin:1px 0}
+#toc a{display:block;padding:3px 8px;border-radius:6px;color:#374151;text-decoration:none;
+font-size:13.5px;line-height:1.5}
+#toc>ul>li>a{font-weight:600;color:#111827;font-size:14px;margin-top:6px}
+#toc a:hover{background:#f1f5f9;color:var(--acc)}
+#toc a.on{background:#e8f0fe;color:var(--acc);font-weight:600}
+/* ---- content ---- */
+main{flex:1 1 auto;max-width:960px;padding:44px 52px 140px;min-width:0}
+h1{font-size:31px;line-height:1.35;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:23px;margin:52px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+h3{font-size:18.5px;margin:34px 0 10px}
+h4{font-size:16px;margin:24px 0 8px}
+p{margin:10px 0}
+a{color:var(--acc)}
+blockquote{margin:16px 0;padding:12px 16px;background:#f3f6f9;border-left:4px solid #cbd5e1;
+color:#475569;border-radius:0 6px 6px 0}
+blockquote p{margin:5px 0}
+hr{border:0;border-top:1px solid var(--line);margin:40px 0}
+ul,ol{padding-left:26px;margin:10px 0}
+li{margin:4px 0}
+li>p{margin:4px 0}
+strong{color:#111827}
+code{background:#eef1f4;padding:1.5px 5px;border-radius:4px;font-size:.9em;
+font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;
+overflow-x:auto;line-height:1.6;font-size:13px;margin:14px 0}
+pre code{background:none;color:inherit;padding:0;font-size:13px;white-space:pre}
+/* ---- tables ---- */
+.tw{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#f6f8fa;font-weight:650;white-space:nowrap;position:sticky;top:0;z-index:1}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafcff}
+/* ---- badges ---- */
+.sup{display:inline-block;background:#f3e8ff;color:var(--badge);border:1px solid #e9d5ff;
+border-radius:5px;padding:0 5px;font-size:11.5px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.pri{display:inline-block;border-radius:5px;padding:0 6px;font-size:12px;font-weight:700}
+.p0{background:#fee2e2;color:#b91c1c}.p1{background:#fef3c7;color:#92400e}
+.p2{background:#e5e7eb;color:#4b5563}
+.star{color:#d97706}
+/* ---- onboarding hero, glossary & section intros ---- */
+.hero{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:20px 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.03)}
+.hero-title{font-size:19px;font-weight:700;color:#111827;margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hero-tag{display:inline-block;background:#ddf4ff;color:#0550ae;border:1px solid #b6e3ff;border-radius:999px;font-size:12px;font-weight:700;padding:1px 9px}
+.hero-note{background:#f0f6fc;border:1px solid #b6e3ff;border-radius:8px;padding:12px 15px;font-size:14.5px;margin:10px 0 14px;color:#1f2328}
+.hero-note b{color:#0550ae}
+.qmap{display:grid;grid-template-columns:repeat(2,1fr);gap:11px;margin:12px 0 16px}
+.qcard{background:#fbfcfd;border:1px solid var(--line);border-radius:9px;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+.qcard:hover{border-color:var(--acc);box-shadow:0 2px 8px rgba(9,105,218,.08)}
+.qcard .qnum{font-size:12px;font-weight:700;color:var(--acc);margin-bottom:2px}
+.qcard .qtitle{font-size:15px;font-weight:700;margin-bottom:4px;color:#111827}
+.qcard .qdesc{font-size:13px;color:#4b5563;line-height:1.55;margin-bottom:8px}
+.qcard .qlinks{font-size:12.5px;display:flex;flex-wrap:wrap;gap:6px 10px}
+.qcard .qlinks a{font-weight:600;text-decoration:none}
+.qcard .qlinks a:hover{text-decoration:underline}
+.read-guide{background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:12px 15px}
+.read-guide-hd{font-size:13.5px;font-weight:700;color:#111827;margin-bottom:8px}
+.read-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:13px;line-height:1.55}
+.read-step{background:#fff;border:1px solid #e6ebf1;border-radius:7px;padding:9px 11px;color:#374151}
+.read-step b{display:block;color:#0550ae;margin-bottom:3px;font-size:13px}
+details.glossary{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 18px;margin:0 0 22px}
+details.glossary summary{cursor:pointer;font-weight:700;font-size:14.5px;color:#111827;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details.glossary summary::-webkit-details-marker{display:none}
+details.glossary summary::after{content:"点击展开 ▾";font-size:12.5px;font-weight:600;color:var(--acc);flex-shrink:0}
+details.glossary[open] summary::after{content:"收起 ▴"}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.6}
+.gitem{background:#fbfcfd;border:1px solid #e6ebf1;border-radius:8px;padding:9px 11px;color:#374151}
+.gitem b{color:#0550ae}
+.part-intro{background:#f0f6fc;border:1px solid #cfe4fc;border-left:4px solid var(--acc);border-radius:0 8px 8px 0;padding:11px 15px;margin:0 0 16px;font-size:14.5px;line-height:1.68;color:#1f2937}
+.part-intro strong{color:#0550ae}
+.cluster-intro{background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:0 8px 8px 0;padding:10px 14px;margin:6px 0 14px;font-size:14px;line-height:1.65;color:#374151}
+.cluster-intro strong{color:#92400e}
+/* ---- misc ---- */
+#top{position:fixed;right:22px;bottom:22px;background:var(--card);border:1px solid var(--line);
+border-radius:50%;width:42px;height:42px;display:flex;align-items:center;justify-content:center;
+cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.09);color:var(--muted);font-size:17px;text-decoration:none}
+#top:hover{color:var(--acc)}
+@media print{#toc,#top{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}.hero,details.glossary{break-inside:avoid}}
+@media (max-width:1000px){#wrap{display:block}#toc{position:static;height:auto;width:auto;
+border-right:none;border-bottom:1px solid var(--line)}main{padding:24px 18px 80px}.read-steps{grid-template-columns:1fr}}
+@media (max-width:640px){.qmap{grid-template-columns:1fr}}
+</style></head><body>
+<div id="wrap">
+<nav id="toc"><h2>目录</h2><div class="toc">
+<ul>
+<li><a href="#beginner-guide">新同学先看：30 秒全图导读</a></li>
+<li><a href="#_1">目录</a></li>
+<li><a href="#part-1">Part 1. 领域总览</a><ul>
+<li><a href="#11-llm-data-strategy">1.1 什么是 LLM Data Strategy</a></li>
+<li><a href="#12">1.2 数据策略工程师到底在解决什么问题</a></li>
+<li><a href="#13-vs">1.3 数据工程 vs 数据策略（必须分清）</a></li>
+</ul>
+</li>
+<li><a href="#part-2-problem-map">Part 2. 完整 Problem Map（修正版）</a><ul>
+<li><a href="#21">2.1 我对你初始假设的修改结论</a></li>
+<li><a href="#22-problem-map">2.2 最终 Problem Map</a></li>
+<li><a href="#23">2.3 仓库没覆盖但你一定会遇到的问题（我补充的部分）</a></li>
+</ul>
+</li>
+<li><a href="#part-3-problem-matrix">Part 3. Problem Matrix</a></li>
+<li><a href="#part-4-problem-why-method-paper">Part 4. Problem → Why → Method → Paper</a><ul>
+<li><a href="#41-data-quality-filtering">4.1 Data Quality &amp; Filtering</a></li>
+<li><a href="#42-deduplication">4.2 Deduplication</a></li>
+<li><a href="#43-data-selection">4.3 Data Selection（样本粒度）</a></li>
+<li><a href="#44-data-mixture-sampling">4.4 Data Mixture &amp; Sampling（分布粒度）★最核心</a></li>
+<li><a href="#45-cpt-vs">4.5 CPT：知识注入 vs 灾难性遗忘</a></li>
+<li><a href="#46-contamination-leakage">4.6 Contamination &amp; Leakage</a></li>
+<li><a href="#47-sft">4.7 SFT 数据：来源、过滤与工作流</a></li>
+<li><a href="#48-rl">4.8 RL 数据：可验证奖励与难度过滤</a></li>
+<li><a href="#49-data-evaluation">4.9 Data Evaluation：怎么证明一批数据有用</a></li>
+<li><a href="#410-a11">4.10 架构 × 数据的耦合面（A11）[补充]</a></li>
+<li><a href="#411-data-curriculum-orderinga6">4.11 Data Curriculum &amp; Ordering（A6）：为什么"喂的顺序"会影响效果</a></li>
+</ul>
+</li>
+<li><a href="#part-5">Part 5. 问题之间的关系</a><ul>
+<li><a href="#51">5.1 数据生命周期主链（为什么问题按这个顺序出现）</a></li>
+<li><a href="#52">5.2 三条重要的因果子图</a></li>
+<li><a href="#53">5.3 依赖关系速查（谁必须先解决）</a></li>
+</ul>
+</li>
+<li><a href="#part-6-tier-123">Part 6. 论文阅读地图（Tier 1/2/3）</a><ul>
+<li><a href="#_6">关于「阿墨解读」列（三张表通用）</a></li>
+<li><a href="#tier-115">Tier 1：必须精读（15 篇，按阅读顺序）</a></li>
+<li><a href="#tier-2">Tier 2：建议精读（按主题分组）</a></li>
+<li><a href="#tier-3">Tier 3：知道即可</a></li>
+<li><a href="#vs">「基础 vs 进阶」标记（刚入职先读哪篇）</a></li>
+</ul>
+</li>
+<li><a href="#part-7">Part 7. 学习前置知识</a><ul>
+<li><a href="#71">7.1 数学基础</a></li>
+<li><a href="#72">7.2 机器学习基础</a></li>
+<li><a href="#73">7.3 深度学习基础</a></li>
+<li><a href="#74-llm">7.4 LLM 基础</a></li>
+<li><a href="#75">7.5 数据工程基础</a></li>
+<li><a href="#76-llm">7.6 LLM 数据策略基础（本文档的主体）</a></li>
+<li><a href="#77">7.7 前置依赖图（为什么你现在看不懂某篇论文）</a></li>
+</ul>
+</li>
+<li><a href="#part-8-50">Part 8. 实际工作问题地图（50+）</a><ul>
+<li><a href="#a1">规模与预算（A1）</a></li>
+<li><a href="#a2">质量与过滤（A2）</a></li>
+<li><a href="#a3">去重（A3）</a></li>
+<li><a href="#a4">选择（A4）</a></li>
+<li><a href="#a5a6">配比与课程（A5、A6）</a></li>
+<li><a href="#a7">长文本（A7）</a></li>
+<li><a href="#a8">评估与归因（A8）</a></li>
+<li><a href="#a9">污染（A9）</a></li>
+<li><a href="#a10">合规与治理（A10）</a></li>
+<li><a href="#cptc">CPT（C）</a></li>
+<li><a href="#post-trainingd">Post-training（D）</a></li>
+<li><a href="#a11">架构耦合（A11）[补充]</a></li>
+<li><a href="#a2-a5">质量 × 配比耦合（A2 × A5）</a></li>
+</ul>
+</li>
+<li><a href="#part-9">Part 9. 三个月学习路径</a><ul>
+<li><a href="#1-12">第 1 阶段（第 1–2 周）：建立基础概念与地图</a></li>
+<li><a href="#2-35-quality-dedup">第 2 阶段（第 3–5 周）：理解核心数据问题（Quality / Dedup）</a></li>
+<li><a href="#3-68">第 3 阶段（第 6–8 周）：选择、配比与评估（本岗位的核心）</a></li>
+<li><a href="#4-910-workflow">第 4 阶段（第 9–10 周）：理解数据集案例（读 workflow，不背名字）</a></li>
+<li><a href="#5-1112">第 5 阶段（第 11–12 周）：分析真实业务问题</a></li>
+<li><a href="#_7">贯穿全程的三个习惯</a></li>
+<li><a href="#_8">最终要形成的思维链路</a></li>
+</ul>
+</li>
+<li><a href="#_9">附：一页速查卡</a></li>
+</ul>
+</div>
+</nav>
+<main><h1 id="llm-data-strategy-problem-map">LLM Data Strategy Problem Map（大模型数据策略问题地图）</h1>
+<blockquote>
+<p>用途：不是论文清单，是一张<strong>定位工具</strong>。遇到任何数据问题，用它回答「属于哪个问题 → 为什么存在 → 有哪些解法 → 读哪篇 → 我该学到什么程度」。</p>
+<p>主参考：<code>Awesome-LLM-Data-Preparation</code>（JCST 2026, Liang et al., <em>Data Preparation for LLMs</em>, DOI 10.1007/s11390-026-5948-8）的 README + surveys / pre-training / continual-pre-training / post-training / datasets 五页。
+凡标注 <strong><span class="sup">补充</span></strong> 的内容不来自该仓库，是根据其他 survey / 论文 / 公开工程实践补的（仓库缺口，见 §2.3）。</p>
+<p>最后更新：2026-09-02</p>
+</blockquote>
+
+<section class="hero" id="beginner-guide">
+  <div class="hero-title"><span class="hero-tag">新同学先看这里</span> 30 秒看懂大模型数据策略全图</div>
+  <div class="hero-note">
+    <b>先别被 2000 行的地图吓到！</b> 训练大模型就像<strong>给一位超级运动员定制长期营养与训练食谱</strong>：模型架构好比运动员的天赋骨架（各家已经越来越接近），决定他最终是拿世界冠军还是练废的，核心就在<strong>每天吃进去的食材质量、营养配比、进食时机和赛前验血</strong>。整篇地图里看似庞杂的数据策略工作，其实就围绕下面 <strong>4 个核心问题</strong>展开：
+  </div>
+  <div class="qmap">
+    <div class="qcard">
+      <div class="qnum">问题 1 · 挑干净料（原料把关）</div>
+      <div class="qtitle">怎么从脏数据里挑出高营养食材？</div>
+      <div class="qdesc">网页里充斥着 SEO 垃圾、模板重复和低营养废话。不先挑干净，昂贵算力全白烧，还会把隐私和垃圾习惯吃进脑子里。</div>
+      <div class="qlinks">
+        <a href="#41-data-quality-filtering">4.1 质量过滤 →</a>
+        <a href="#42-deduplication">4.2 去重 →</a>
+        <a href="#43-data-selection">4.3 样本选择 →</a>
+      </div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">问题 2 · 配比例与顺序（食谱编排）</div>
+      <div class="qtitle">主食/蛋白怎么配？按什么顺序吃？</div>
+      <div class="qdesc">预算固定，数学多喂 5% 就要从中文扣 5%（跷跷板）；好料放末期“退火”吃效果翻倍；补新知识还得防把旧本领忘光。</div>
+      <div class="qlinks">
+        <a href="#44-data-mixture-sampling">4.4 配比采样★ →</a>
+        <a href="#411-data-curriculum-orderinga6">4.11 顺序/退火 →</a>
+        <a href="#45-cpt-vs">4.5 CPT防遗忘 →</a>
+        <a href="#410-a11">4.10 架构耦合 →</a>
+      </div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">问题 3 · 上赛场与验真伪（专项与体检）</div>
+      <div class="qtitle">后训练怎么接？涨分是不是作弊？</div>
+      <div class="qdesc">预训练只练体能，SFT/RL 才练比赛动作。若不查“考题泄漏”或没钉死评测口径，很容易拿着假涨分上线翻车。</div>
+      <div class="qlinks">
+        <a href="#47-sft">4.7 SFT数据 →</a>
+        <a href="#48-rl">4.8 RL数据 →</a>
+        <a href="#46-contamination-leakage">4.6 污染排查 →</a>
+        <a href="#49-data-evaluation">4.9 效果验证 →</a>
+      </div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">问题 4 · 读论文与真落地（行动路线）</div>
+      <div class="qtitle">新人怎么读论文、怎么解真实难题？</div>
+      <div class="qdesc">别一上来就啃 100 篇论文。先看清问题之间的因果链，日常遇到线上难题直接按表定位，再用 3 个月把核心流水线跑通。</div>
+      <div class="qlinks">
+        <a href="#part-5">Part 5 因果链 →</a>
+        <a href="#part-6-tier-123">Part 6 论文地图 →</a>
+        <a href="#part-8-50">Part 8 50+难题 →</a>
+        <a href="#part-9">Part 9 3个月路径 →</a>
+      </div>
+    </div>
+  </div>
+  <div class="read-guide">
+    <div class="read-guide-hd">新同学分阶段阅读建议（千万别从头到尾一口气硬啃！）</div>
+    <div class="read-steps">
+      <div class="read-step">
+        <b>第 1 天 · 30 分钟建全景</b>
+        只读 <a href="#part-1">Part 1</a> + <a href="#part-2-problem-map">Part 2</a> + <a href="#part-3-problem-matrix">Part 3</a>（重点看 P0 行）+ <a href="#part-5">Part 5</a>，脑子里先有“数据全生命周期”的大地图。
+      </div>
+      <div class="read-step">
+        <b>日常干活 · 当工具书按需查</b>
+        手里负责哪个环节（过滤/去重/配比/CPT/SFT/RL），就点进 <a href="#part-4-problem-why-method-paper">Part 4</a> 对应小节精读；遇线上疑难杂症直接搜 <a href="#part-8-50">Part 8（50+问题）</a>。
+      </div>
+      <div class="read-step">
+        <b>第 1~3 个月 · 系统进阶实战</b>
+        对照 <a href="#part-7">Part 7</a> 补前置知识，按 <a href="#part-6-tier-123">Part 6</a> 读 Tier 1 论文，跟着 <a href="#part-9">Part 9 三个月路径</a> 动手搭出你的第一条 proxy 消融流水线。
+      </div>
+    </div>
+  </div>
+</section>
+
+<details class="glossary">
+  <summary>新手 1 分钟数据策略黑话速查（遇到 MinHash / Data Mixing / CPT / Curriculum / RLVR / Scaling Law 不懂就点这里）</summary>
+  <div class="ggrid">
+    <div class="gitem"><b>质量过滤（Quality Filtering）</b>：用规则、困惑度（PPL）、小分类器或大模型打分，把网页里的广告、乱码、低营养废话踢掉，只留值得烧算力学的文本。</div>
+    <div class="gitem"><b>MinHash / SimHash 去重</b>：把每篇文章压缩成“指纹签名”，快速找出字面几乎一样或改了几个字的近重复网页（比如转载、镜像站），防止模型把同一段话背十遍。</div>
+    <div class="gitem"><b>Data Mixing（配比 / 采样）</b>：决定最终喂给模型的总 token 里，中文网页、英文、代码、数学、书籍各自占百分之多少——相当于营养食谱里主食、蛋白和维生素的比例。</div>
+    <div class="gitem"><b>CPT（继续预训练）与灾难性遗忘</b>：在已训好的大模型上继续喂垂域/新语言/新时间语料叫 CPT；但学新东西时容易把旧参数改坏导致通用能力暴跌，这就是灾难性遗忘（常靠混入通用数据 replay 缓解）。</div>
+    <div class="gitem"><b>数据污染 / 泄漏（Contamination / Leakage）</b>：考试原题（如 GSM8K、MMLU）混进了训练数据里，导致模型像提前背了答案一样分数虚高，但真上线做新题就露馅。</div>
+    <div class="gitem"><b>Curriculum（课程学习 / Annealing 退火）</b>：研究“先喂什么、后喂什么”。工程里最管用的是<b>退火（Annealing）</b>：在训练最后学习率快降为 0 时集中喂最顶尖的高质量数据，收益极高。</div>
+    <div class="gitem"><b>SFT / RL（RLHF / RLVR）数据</b>：预训练只教模型“接着写”，<b>SFT</b> 用“问题+标准回答”教它听懂指令；<b>RL</b> 靠人类偏好（RLHF）或数学/代码自动判对错（RLVR）让它自己试错变强。</div>
+    <div class="gitem"><b>Scaling Law（缩放定律）</b>：定量描述“模型参数量、数据 token 量、算力”三者关系的经验公式（如经典 Chinchilla 定律），用来回答“预算固定时该准备多少数据”。</div>
+    <div class="gitem"><b>合成数据 / Reject Sampling（拒绝采样）</b>：用强模型自己生成训练题或改写低质文本叫合成数据；让模型对同一题生成多份答案，只保留能通过测试或打分最高的那几份用来训练，就是拒绝采样。</div>
+    <div class="gitem"><b>Proxy Model（代理小模型）</b>：训一次大模型动辄上百万，不可能拿它试错。所以先用同架构的小模型（如 0.3B~1B）跑低成本对照实验，测出好配方再放大到主模型。</div>
+    <div class="gitem"><b>Token 口径 vs 文档口径（Fertility）</b>：模型按 token（词元）而不是按“篇数”吃数据。不同语言的分词效率（fertility）不同，同样 1 篇文档，中文和英文折算出的 token 占比可能差一大截。</div>
+    <div class="gitem"><b>Coarse-to-Fine（由粗到精）</b>：海量数据处理的黄金省钱法——先用极便宜的规则和哈希把明显垃圾砍掉 80%，再把昂贵的分类器或大模型打分只用在剩下的精华上。</div>
+  </div>
+</details>
+
+<hr />
+<h2 id="_1">目录</h2>
+<ul>
+<li><a href="#part-1">Part 1. 领域总览</a></li>
+<li><a href="#part-2-problem-map">Part 2. 完整 Problem Map（修正版）</a></li>
+<li><a href="#part-3-problem-matrix">Part 3. Problem Matrix</a></li>
+<li><a href="#part-4-problem-why-method-paper">Part 4. Problem → Why → Method → Paper</a></li>
+<li><a href="#part-5">Part 5. 问题之间的关系</a></li>
+<li><a href="#part-6-tier-123">Part 6. 论文阅读地图（Tier 1/2/3）</a></li>
+<li><a href="#part-7">Part 7. 学习前置知识</a></li>
+<li><a href="#part-8-50">Part 8. 实际工作问题地图（50+）</a></li>
+<li><a href="#part-9">Part 9. 三个月学习路径</a></li>
+</ul>
+<hr />
+<h2 id="part-1">Part 1. 领域总览</h2>
+<div class="part-intro"><strong>本节导语（先搞清“我是谁、干什么”）：</strong>很多新同学一入职就把“数据策略”和“数据工程（写清洗脚本跑 Spark）”混为一谈，结果忙着修管道却答不上来“为什么中文占 30%、为什么阈值定 0.75”。这一章先用 3 分钟帮你划清岗位边界：<strong>数据工程管“怎么把菜洗快”，数据策略管“买什么菜、配什么食谱、怎么证明运动员吃了真的涨成绩”</strong>。看懂这一章，才不会在后续工作里埋头做无效苦力。</div>
+<h3 id="11-llm-data-strategy">1.1 什么是 LLM Data Strategy</h3>
+<p>一句话：<strong>在算力、标注预算、时间都有限的前提下，决定"用什么数据、以什么比例、按什么顺序喂给模型"，并能证明这个决定是对的。</strong></p>
+<p>行业已经从 model-centric 转向 data-centric：架构收益趋于收敛，而数据的质量、覆盖度与准备流程成为能力、安全和算力效率的瓶颈（仓库 README「Why this repo」的核心论断）。这意味着数据侧的决策从"支撑工作"升级为"主要杠杆"。</p>
+<p>数据策略的输出物通常是三样东西：</p>
+<ol>
+<li><strong>一份数据配方（recipe）</strong>：源清单、清洗算子链、各源采样权重、训练阶段划分。</li>
+<li><strong>一组实验证据</strong>：小模型 / proxy model 上的消融，证明配方 A 优于配方 B。</li>
+<li><strong>一套可复现的口径</strong>：过滤阈值、去重口径、污染筛查口径、license 结论。</li>
+</ol>
+<h3 id="12">1.2 数据策略工程师到底在解决什么问题</h3>
+<p>真实工作里反复出现的只有五类决策：</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>决策</th>
+<th>典型形态</th>
+<th>失败的代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>要不要收</strong>（Acquisition）</td>
+<td>这批 PDF / 论坛 / 私域数据值不值得接</td>
+<td>花几周清洗，最后对指标没贡献</td>
+</tr>
+<tr>
+<td><strong>要不要留</strong>（Filter / Dedup / Quality）</td>
+<td>阈值定在 0.7 还是 0.85</td>
+<td>砍掉长尾能力，或留下噪声拖慢收敛</td>
+</tr>
+<tr>
+<td><strong>留多少</strong>（Selection / Mixture / Budget）</td>
+<td>中文 30% 还是 50%，数学 5% 还是 15%</td>
+<td>某项能力涨、另一项掉（跷跷板）</td>
+</tr>
+<tr>
+<td><strong>什么时候喂</strong>（Curriculum / Annealing / CPT 阶段）</td>
+<td>高质量数据放最后退火，还是均匀撒</td>
+<td>同样的数据，效果差一大截</td>
+</tr>
+<tr>
+<td><strong>怎么证明</strong>（Evaluation / Attribution / Contamination）</td>
+<td>指标涨了，是数据好还是污染了</td>
+<td>上线后崩，或者做了无效功还以为有效</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="13-vs">1.3 数据工程 vs 数据策略（必须分清）</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th>Data Engineering</th>
+<th>Data Strategy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>关心</td>
+<td>能不能跑通、跑多快、跑多省</td>
+<td>该不该这么做、为什么是这个数</td>
+</tr>
+<tr>
+<td>产出</td>
+<td>Pipeline / 算子 / 存储格式 / 吞吐</td>
+<td>Recipe / 阈值 / 配比 / 消融结论</td>
+</tr>
+<tr>
+<td>典型问题</td>
+<td>Spark 作业 OOM；MinHash 分桶怎么切</td>
+<td>去重阈值 0.8 会不会砍掉长尾知识</td>
+</tr>
+<tr>
+<td>代表工具</td>
+<td>Data-Juicer、NeMo Curator、Dolma Toolkit、DataFlow、MinerU</td>
+<td>消融实验框架、proxy model、benchmark 套件</td>
+</tr>
+</tbody>
+</table></div>
+<p>两者强相关的地方在于：<strong>很多策略结论受工程可行性约束</strong>。例如语义去重（SemDeDup）在策略上优于 MinHash，但要对 10T token 做 embedding + k-means，成本可能不允许，于是策略退化为「先 MinHash 粗筛 → 只在高价值子集上做语义去重」。仓库反复强调的 <strong>coarse-to-fine</strong>（先用便宜规则砍掉明显坏的，再把模型算力集中在剩下有价值的部分）本质就是策略与工程的折中范式。</p>
+<p>你要成为的是第二列的人，但必须懂第一列的成本曲线，否则会提出无法落地的方案。</p>
+<hr />
+<h2 id="part-2-problem-map">Part 2. 完整 Problem Map（修正版）</h2>
+<div class="part-intro"><strong>本节导语（为什么必须按“阶段 × 操作”建地图）：</strong>如果不分阶段硬背一堆数据名词，最容易犯的致命错误就是“拿预训练那套粗放思路去搞 SFT，或拿精标思路去硬洗万亿网页”，轻则算力白烧、重则把关键能力洗没。这一章帮你搭出整个领域的<strong>总目录树（A 横切 + B 预训练 + C 继续预训练 + D 后训练）</strong>，并挑明了学术综述里漏掉、但工业界一定会踩的 8 个真坑（比如 Scaling 预算、自动配比、MoE 耦合）。</div>
+<h3 id="21">2.1 我对你初始假设的修改结论</h3>
+<p>你给的 14 项一级分类是「操作清单」，缺了<strong>阶段维度</strong>和<strong>预算维度</strong>。仓库明确用两个轴组织：<strong>训练阶段</strong>（PT → CPT → Post-training）× <strong>数据操作</strong>（Collection → Filtering → Generation → Evaluation → Workflow）。理由很硬：同一个操作在不同阶段的目标和成本完全不同——</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>规模</th>
+<th>单样本成本</th>
+<th>过滤风格</th>
+<th>首要目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pre-training</td>
+<td>10⁹–10¹² tokens</td>
+<td>低</td>
+<td>启发式 + 可扩展</td>
+<td>广覆盖 &amp; 多样性</td>
+</tr>
+<tr>
+<td>CPT</td>
+<td>10⁷–10⁹ tokens</td>
+<td>中</td>
+<td>混合</td>
+<td>新鲜度 &amp; 领域适配</td>
+</tr>
+<tr>
+<td>Post-training</td>
+<td>10³–10⁶ samples</td>
+<td>高</td>
+<td>细粒度、严格</td>
+<td>对齐 &amp; 任务能力</td>
+</tr>
+</tbody>
+</table></div>
+<p>所以最终结构是 <strong>阶段 × 操作的矩阵</strong>，而不是单一的操作树。具体改动：</p>
+<p><strong>合并</strong>
+- <code>3. Data Filtering</code> + <code>5. Data Quality</code> → 合为 <strong>Quality &amp; Filtering</strong>。理由：仓库里 filtering 的四个轴（敏感内容 / 偏见 / 冗余与污染 / 语言格式质量）本身就是 quality 的实现手段，拆成两个一级会让「阈值定多少」这个问题无家可归。
+- <code>10. Data Annotation</code> → 降为 <strong>Generation</strong> 的子项。理由：post-training 页里人工标注（Open-Assistant、Aya、Free Dolly）、LLM 生成（Self-Instruct、WizardLM）、混合（WebR、BARE）是同一问题「监督信号从哪来」的三种成本档位。
+- <code>2. Data Parsing</code> → 保留为一级但很轻，归入 <strong>Acquisition</strong> 大类下的第二步。理由：仓库整个 parsing 节点只有 MinerU 一篇，说明它是重要但尚未分化的工程问题。</p>
+<p><strong>拆分</strong>
+- <code>6. Data Selection</code> 和 <code>7. Data Mixture</code> 必须分开且都升为一级。这是全图最容易混淆的一对：<strong>Selection 是"选哪些样本"（样本粒度，回答保留/丢弃），Mixture 是"每个源占多少比例"（分布粒度，回答权重）</strong>。仓库把它们混在 filtering/evaluation 里，是它最大的组织缺陷。</p>
+<p><strong>上升为一级</strong>
+- <strong>Data Budget &amp; Scaling</strong>（数据量该有多少、和模型规模什么关系）<strong><span class="sup">补充</span></strong>。仓库完全没有这一节，但这是数据策略最核心的定量问题（Chinchilla、data-constrained scaling）。
+- <strong>Data Curriculum / Ordering</strong>（顺序与退火）。仓库只在 CPT evaluation 里提了一句 Yildiz et al. 的 domain ordering，实际工程中这是与配比同等重要的杠杆。
+- <strong>Long-context Data</strong>（长文本分桶、packing、长依赖）。仓库把 LADM 埋在 CPT filtering 里、TFP 埋在 SFT filtering 里，但它们服务的是同一个问题。</p>
+<p><strong>降级 / 归并</strong>
+- <code>14. Data Governance / Reproducibility</code> 与 <code>13. Safety / Privacy / Copyright</code> 合为 <strong>Compliance &amp; Governance</strong>：现实中它们由同一批人、同一套流程处理（license 审查 + PII + 可复现口径）。</p>
+<h3 id="22-problem-map">2.2 最终 Problem Map</h3>
+<pre><code class="language-text">LLM Data Strategy
+│
+├── A. 横切问题（所有阶段共有，先学这一层）
+│   ├── A1. Data Budget &amp; Scaling ...................... 要多少数据？<span class="sup">补充</span>
+│   │   ├── 参数-数据最优配比（Chinchilla；注意仅对 dense 成立，见 A11）
+│   │   ├── 数据受限下的重复训练（epoch 收益衰减）
+│   │   └── 质量-数量权衡（砍掉 90% 还能不能训）
+│   ├── A2. Data Quality &amp; Filtering ................... 什么算好数据？
+│   │   ├── 启发式规则（长度/符号率/坏词/Gopher-C4 规则）
+│   │   ├── 困惑度打分（KenLM）
+│   │   ├── 分类器打分（fastText / BERT / FineWeb-Edu）
+│   │   ├── LLM-as-Judge（JQL / FinerWeb / Ultra-FineWeb）
+│   │   └── 质量-多样性联合优化（QuaDMix）
+│   ├── A3. Deduplication ............................. 重复怎么处理？
+│   │   ├── Exact（MD5/SHA、Bloom、EXACTSUBSTR 后缀数组）
+│   │   ├── Fuzzy（MinHash-LSH / SimHash / TLSH / Levenshtein）
+│   │   ├── Soft / 加权（SoftDedup）
+│   │   ├── Semantic（SemDeDup / D4 / bi-encoder）
+│   │   └── Memorization-driven（GenDedup、Mosaic Memory 的反例）
+│   ├── A4. Data Selection ........................... 选哪些样本？（样本粒度）
+│   │   ├── 质量优先（分类器 top-k）
+│   │   ├── 多样性 / Coreset（k-center、submodular）
+│   │   ├── 影响力 / 梯度（LESS、LoGra、QLESS、EL2U、Influence）
+│   │   ├── 模型自评（IFD、Cherry、SelectIT、MoDS）
+│   │   └── 目标任务对齐（相似度检索、proxy model 验证）
+│   ├── A5. Data Mixture &amp; Sampling .................. 各源占多少？（分布粒度）
+│   │   ├── 人工先验配比（The Pile / LLaMA mix）
+│   │   ├── 域重加权优化（DoReMi）<span class="sup">补充</span>
+│   │   ├── 混合律拟合与预测（Data Mixing Laws / RegMix）<span class="sup">补充</span>
+│   │   ├── 温度采样与语言平衡（多语言上采样）
+│   │   └── 能力平衡（数学/代码/中文的跷跷板）
+│   ├── A6. Data Curriculum &amp; Ordering ............... 什么顺序喂？（详见 §4.11）
+│   │   ├── 域顺序对遗忘/迁移的影响（Yildiz et al.）
+│   │   ├── 退火 / annealing 高质量收尾（YuLan-Mini、MiniCPM 式）<span class="sup">部分补充</span>
+│   │   └── 难度课程（RLVR 的 pass-rate 中段带）
+│   ├── A7. Long-context Data ........................ 长文本怎么造？
+│   │   ├── 长度分布与分桶（16K/32K/64K）<span class="sup">补充</span>
+│   │   ├── Packing 策略与串扰（TFP）
+│   │   └── 长依赖质量度量（LADM）
+│   ├── A8. Data Evaluation &amp; Attribution ............ 怎么证明数据有用？
+│   │   ├── Proxy model / 小模型消融
+│   │   ├── 相似度与覆盖度分析
+│   │   ├── 多样性度量
+│   │   └── 数据归因（influence function、data attribution）<span class="sup">补充</span>
+│   ├── A9. Contamination &amp; Leakage .................. 指标是不是假的？
+│   │   ├── n-gram 重叠检测（13-gram / 8-gram 70% / 10-token）
+│   │   ├── 成员推断与 canary <span class="sup">补充</span>
+│   │   └── 基准可信度审计（SWE-bench+ / SWE-bench illusion）
+│   ├── A10. Compliance &amp; Governance ................. 能不能用、能不能复现
+│   │   ├── PII 检测与脱敏（regex → NER → Presidio）
+│   │   ├── 毒性与有害内容（词表 → 分类器 → Perspective）
+│   │   ├── 偏见与公平（CDA/CDS、trigger-phrase 打分）
+│   │   ├── License / 版权（Common Corpus、Stack v2 license detect）
+│   │   └── 可复现与数据卡（Dolma、RedPajama-V2、DCLM 范式）
+│   └── A11. 架构 × 数据的耦合面 ..................... 不是你的决策，但改变你的决策 <span class="sup">补充</span>
+│       ├── 稀疏/MoE 下的数据预算（Chinchilla 不适用）
+│       ├── 容量-过拟合权衡（稀疏模型更吃多样性）
+│       ├── batch 内域混合方式 ↔ 负载均衡 ↔ 专家专化
+│       ├── token dropping：实际训练分布 ≠ 你的配方分布
+│       └── tokenizer / 上下文长度对&quot;实际 token 占比&quot;的改写
+│
+├── B. Pre-training 阶段特有
+│   ├── B1. 大规模获取（CC 抓取、WebText 式代理信号、多语言）
+│   ├── B2. 文档解析（PDF/书籍/论文 → 文本，MinerU）
+│   ├── B3. 可复现混合物构建（The Pile → RedPajama → Dolma → DCLM）
+│   └── B4. 能力导向富集（代码 / 数学 / 生医 / 学科）
+│
+├── C. CPT 阶段特有
+│   ├── C1. 领域适配（金融/生医/天文）
+│   ├── C2. 语言扩展（Glot500、EMMA-500、Sailor、AURORA-M）
+│   ├── C3. 时效更新（TemporalWiki、Nemotron-CC v2、Craw4LLM）
+│   ├── C4. 灾难性遗忘与新旧混合（replay 比例）
+│   ├── C5. 新数据价值预估（proxy model、相似度、curriculum）
+│   └── C6. 知识注入的形式改写（WRAP、EntiGraph、MIND、Reasoning CPT、TRAIT）
+│
+└── D. Post-training 阶段特有
+    ├── D1. SFT 指令数据（来源四家族 / 过滤 / 选择 / 生成 / workflow）
+    ├── D2. 偏好数据（pairwise、ranked、critique-revision）
+    ├── D3. Reward Model 数据质量（一致性、校准、RewardBench）
+    ├── D4. RLVR 数据（可验证性、难度过滤、verifier 设计）
+    ├── D5. Reasoning / 过程监督数据（CoT、PRM、BiRM、DCoT）
+    ├── D6. 合成数据与蒸馏（Self-Instruct → Evol-Instruct → GLAN；模型崩塌风险）
+    └── D7. Agent / 工具轨迹数据（ToolBench、WebWalkerQA、SWE-bench 式）<span class="sup">部分补充</span>
+</code></pre>
+<h3 id="23">2.3 仓库没覆盖但你一定会遇到的问题（我补充的部分）</h3>
+<ol>
+<li><strong>Scaling / Budget</strong>（A1）：仓库通篇讲"怎么准备"，不讲"准备多少"。缺 Chinchilla（Hoffmann et al. 2022）与 data-constrained scaling（Muennighoff et al. 2023）这条线。</li>
+<li><strong>Mixture 的算法化</strong>（A5）：仓库只有 QuaDMix 一篇沾边，缺 DoReMi（Xie et al. 2023）、Data Mixing Laws（Ye et al. 2024）、RegMix（Liu et al. 2024）——这恰恰是"为什么中文 30% 不是 50%"的直接答案。</li>
+<li><strong>退火 / 课程</strong>（A6）：仅一句 Yildiz et al.。工业界普遍使用的 annealing / 末期高质量上采样几乎没有覆盖。</li>
+<li><strong>长文本分桶</strong>（A7）：LADM 和 TFP 有，但缺长度分布设计、位置编码扩展与数据长度的耦合。</li>
+<li><strong>合成数据的崩塌风险</strong>（D6）：仓库对合成数据只讲收益（WRAP、MIND、SYNTHETIC-1），不讲 model collapse / 多样性坍缩这一侧。</li>
+<li><strong>数据归因</strong>（A8）：influence function 在 SFT 选择里出现了（LESS/LoGra），但"某项能力来自哪批数据"这个反向归因问题没有独立位置。</li>
+<li><strong>Tokenizer 与数据的耦合</strong> <span class="sup">补充</span>：词表对多语言 fertility 的影响会直接改变"某语言实际占多少 token"，属于配比问题的隐藏变量。</li>
+<li><strong>架构（尤其 MoE）与数据决策的耦合</strong> <span class="sup">补充</span>：仓库与绝大多数数据综述都不碰架构，但稀疏模型会改写数据预算的算法、放大对多样性的需求、并让"实际训到的分布"偏离你的配方。见 §4.10。</li>
+</ol>
+<hr />
+<h2 id="part-3-problem-matrix">Part 3. Problem Matrix</h2>
+<div class="part-intro"><strong>本节导语（一表分清轻重缓急，别在次要问题上耗光精力）：</strong>Part 2 画出了几十个细分节点，新同学不可能第一周全学完。这张矩阵相当于你的<strong>战时优先级清单</strong>：标红的 <strong>P0</strong> 是入职第一个月就会直接决定训练成败的生死线（比如质量阈值、去重、配比、污染、消融验证）；<strong>P1/P2</strong> 只需先混个眼熟，真做到相关模块时再回来深挖。</div>
+<p>优先级含义：<span class="pri p0">P0</span> = 入职一个月内必须能独立判断；<span class="pri p1">P1</span> = 三个月内；<span class="pri p2">P2</span> = 知道存在、需要时再深入。</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>一级领域</th>
+<th>二级问题</th>
+<th>核心问题</th>
+<th>为什么重要</th>
+<th>常见方法</th>
+<th>代表论文</th>
+<th>优先级</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1 Budget &amp; Scaling</td>
+<td>参数-数据配比</td>
+<td>给定算力，数据量该多大</td>
+<td>决定整个项目的数据采购量</td>
+<td>scaling law 拟合</td>
+<td>Chinchilla (Hoffmann 2022) <span class="sup">补充</span></td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A1</td>
+<td>数据受限重复</td>
+<td>数据不够时能重复几个 epoch</td>
+<td>中小语种/垂域必然遇到</td>
+<td>多 epoch 收益衰减曲线</td>
+<td>Muennighoff 2023 <span class="sup">补充</span></td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A2 Quality</td>
+<td>质量的定义</td>
+<td>"高质量"到底指什么</td>
+<td>所有过滤阈值的前提</td>
+<td>规则 / PPL / 分类器 / LLM judge</td>
+<td>FineWeb, DCLM</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A2</td>
+<td>便宜且规模化的打分</td>
+<td>万亿 token 上怎么打分</td>
+<td>决定能否落地</td>
+<td>轻量分类器蒸馏</td>
+<td>Ultra-FineWeb, JQL</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A2</td>
+<td>质量与多样性冲突</td>
+<td>只留高分数据会不会窄化</td>
+<td>高分单一化会掉长尾能力</td>
+<td>联合优化</td>
+<td>QuaDMix</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A3 Dedup</td>
+<td>为什么去重</td>
+<td>重复的坏处是什么</td>
+<td>省算力 + 降记忆 + 防污染</td>
+<td>exact / fuzzy / semantic</td>
+<td>Lee et al. 2021</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A3</td>
+<td>近重复与记忆</td>
+<td>模糊去重够不够</td>
+<td>影响隐私与泛化结论</td>
+<td>记忆度量</td>
+<td>Mosaic Memory</td>
+<td><span class="pri p2">P2</span></td>
+</tr>
+<tr>
+<td>A3</td>
+<td>硬删还是降权</td>
+<td>删掉是不是浪费</td>
+<td>长尾知识保留</td>
+<td>软去重加权</td>
+<td>SoftDedup</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A4 Selection</td>
+<td>小而精 vs 大而全</td>
+<td>该选多少条 SFT</td>
+<td>直接决定对齐质量</td>
+<td>coreset / 影响力 / 自评</td>
+<td>LIMA, LESS, IFD</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A4</td>
+<td>面向目标任务选择</td>
+<td>怎么选对下游有用的</td>
+<td>定向提升能力的主手段</td>
+<td>梯度影响力、相似度检索</td>
+<td>LESS, MoDS</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A5 Mixture</td>
+<td>各源占比怎么定</td>
+<td>为什么中文 30%</td>
+<td>最常被追问的决策</td>
+<td>先验 / 域重加权 / 混合律</td>
+<td>DoReMi, Data Mixing Laws, RegMix <span class="sup">补充</span></td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A5</td>
+<td>语言平衡</td>
+<td>低资源语言要不要上采样</td>
+<td>多语言模型核心</td>
+<td>温度采样</td>
+<td>CulturaX, Glot500</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A5</td>
+<td>能力跷跷板</td>
+<td>加数学为什么掉中文</td>
+<td>配比调优的日常</td>
+<td>小模型消融 + 混合律</td>
+<td>RegMix <span class="sup">补充</span></td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A6 Curriculum</td>
+<td>顺序有多重要</td>
+<td>同样数据换顺序差多少</td>
+<td>免费的效果提升</td>
+<td>域排序 / 退火</td>
+<td>Yildiz 2024</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A7 Long-context</td>
+<td>长度怎么分桶</td>
+<td>为什么分 16K/32K/64K</td>
+<td>长文本能力与显存约束</td>
+<td>长度分桶 + packing</td>
+<td>LADM, TFP</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A8 Evaluation</td>
+<td>怎么判断一批数据值不值</td>
+<td>不能每次都全量训</td>
+<td>决定迭代速度</td>
+<td>proxy model、held-out loss</td>
+<td>Wang 2025, FinPythia, AstroMLab-2</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A8</td>
+<td>数据 → 能力归因</td>
+<td>某能力来自哪批数据</td>
+<td>出问题时定位根因</td>
+<td>influence / 消融</td>
+<td>LESS, LoGra <span class="sup">部分补充</span></td>
+<td><span class="pri p2">P2</span></td>
+</tr>
+<tr>
+<td>A9 Contamination</td>
+<td>指标虚高怎么查</td>
+<td>决定评测可信度</td>
+<td>错了会做无效决策</td>
+<td>n-gram 重叠、canary</td>
+<td>GPT-3/PaLM/LLaMA-2 口径, SWE-bench illusion</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A10 Compliance</td>
+<td>能不能用</td>
+<td>license / PII / 毒性</td>
+<td>法务红线</td>
+<td>词表→NER→分类器</td>
+<td>ROOTS, Common Corpus, Presidio</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>A11 架构耦合</td>
+<td>稀疏模型的数据预算</td>
+<td>MoE 下该喂多少 token</td>
+<td>Chinchilla 对 dense 才成立</td>
+<td>统一 dense/sparse scaling law</td>
+<td>Clark 2022, Ludziejewski 2025 <span class="sup">补充</span></td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A11</td>
+<td>batch 内域混合方式</td>
+<td>多域混着喂还是分块喂</td>
+<td>负载均衡是 batch 级的，MoE 比 dense 敏感</td>
+<td>batch 组成实验</td>
+<td>ST-MoE, NLLB, PanGu-Σ（结论不一致）<span class="sup">补充</span></td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A11</td>
+<td>token dropping</td>
+<td>实际训到的分布是否等于配方</td>
+<td>超容量 token 会被路由丢弃</td>
+<td>与架构组核对 capacity factor + 落盘实际分布</td>
+<td>ST-MoE / Switch 系列 <span class="sup">补充</span></td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>A11</td>
+<td>稀疏模型的过拟合</td>
+<td>MoE 的 SFT 数据量该不同吗</td>
+<td>容量大更易过拟合</td>
+<td>加大去重/多样性、调数据量</td>
+<td>ST-MoE <span class="sup">补充</span></td>
+<td><span class="pri p2">P2</span></td>
+</tr>
+<tr>
+<td>B1/B3 PT</td>
+<td>从零建混合物</td>
+<td>一份 PT 配方长什么样</td>
+<td>建立全局观</td>
+<td>开放配方复现</td>
+<td>The Pile → RedPajama → Dolma → DCLM → FineWeb</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>B2</td>
+<td>文档解析</td>
+<td>PDF 怎么变成训练文本</td>
+<td>高质量长文本的主来源</td>
+<td>版面分析 + OCR</td>
+<td>MinerU</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>B4</td>
+<td>能力富集</td>
+<td>想提数学该收什么</td>
+<td>定向能力建设</td>
+<td>领域语料 + 合成</td>
+<td>OpenWebMath, MegaMath, The Stack v2</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>C1/C2/C3</td>
+<td>领域/语言/时效适配</td>
+<td>CPT 该收什么</td>
+<td>垂域落地的主路径</td>
+<td>定向语料 + proxy 验证</td>
+<td>FinPythia, EMMA-500, TemporalWiki</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>C4</td>
+<td>灾难性遗忘</td>
+<td>新数据混多少旧数据</td>
+<td>CPT 最大坑</td>
+<td>replay 比例、两阶段</td>
+<td>AURORA-M, Yildiz 2024</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>C6</td>
+<td>知识注入形式</td>
+<td>光喂原文够不够</td>
+<td>同 token 数下差异巨大</td>
+<td>改写 / 反推理 / 实体图</td>
+<td>WRAP, EntiGraph, MIND, Reasoning CPT</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>D1</td>
+<td>SFT 数据从哪来</td>
+<td>人工 / 蒸馏 / 混合</td>
+<td>成本-质量权衡</td>
+<td>四家族来源</td>
+<td>FLAN, Self-Instruct, WizardLM, WebR</td>
+<td><span class="pri p0">P0</span></td>
+</tr>
+<tr>
+<td>D2/D3</td>
+<td>偏好数据质量</td>
+<td>RM 为什么不准</td>
+<td>RLHF 可靠性的最大杠杆</td>
+<td>一致性、校准、margin 过滤</td>
+<td>InstructGPT, Filtered DPO, RewardBench</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>D4</td>
+<td>RLVR 难度过滤</td>
+<td>哪些 prompt 该留</td>
+<td>太易太难都没梯度</td>
+<td>pass-rate ∈ [0.2,0.8]</td>
+<td>DAPO, Bae 2025, GRPO/DeepSeek-R1</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>D5</td>
+<td>过程监督数据</td>
+<td>只看答案对够不够</td>
+<td>推理链质量决定上限</td>
+<td>步骤级过滤、PRM</td>
+<td>Repairity, He 2025, BiRM</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>D6</td>
+<td>合成数据边界</td>
+<td>能全用合成吗</td>
+<td>崩塌与多样性坍缩风险</td>
+<td>双模型、verifier 校验</td>
+<td>BARE, SYNTHETIC-1, Constitutional AI</td>
+<td><span class="pri p1">P1</span></td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Agent 轨迹数据</td>
+<td>轨迹怎么造与筛</td>
+<td>新兴且直接对应工程</td>
+<td>自动构造 + 单测验证</td>
+<td>ToolBench, KodCode, SWE-bench Verified</td>
+<td><span class="pri p2">P2</span></td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="part-4-problem-why-method-paper">Part 4. Problem → Why → Method → Paper</h2>
+<div class="part-intro"><strong>本节导语（全篇最硬核的 11 个问题簇，按需当字典查）：</strong>从“挑干净料（4.1~4.3）”到“配比例与顺序（4.4/4.5/4.10/4.11）”，再到“后训练与验真伪（4.6~4.9）”，这 11 节把每个核心数据难题的<strong>底层根因、翻车代价、方法演进和工程落地动作</strong>全拆开了。<strong>建议读法</strong>：不用一口气背完，先扫每节顶部黄色导语记住“不做会出什么大事”，实际负责哪一块再精读那一节。</div>
+<p>每节固定五段：<strong>问题是什么 / 为什么存在 / 不解决的后果 / 方法族与核心思想 / 代表论文与演进 / 对数据策略的实际意义</strong>。</p>
+<h3 id="41-data-quality-filtering">4.1 Data Quality &amp; Filtering</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>就像给运动员喂过期外卖，网上爬来的原始文本里混着大量广告、乱码、SEO 垃圾和复读机废话；如果不先筛干净，几百万卡时的算力全烧在学垃圾上，模型还会满嘴模板腔。<strong>上下游关系：</strong>紧接原始爬取与解析，直接决定 <a href="#43-data-selection">4.3 样本选择</a> 的打分信号；同时千万小心——过滤太狠会悄悄把论坛/代码/中文砍没，在下游直接破坏 <a href="#44-data-mixture-sampling">4.4 数据配比</a>！</div>
+<p><strong>问题</strong>：给定一堆原始文本，判断哪些"值得训"，并把判断变成一个可在万亿 token 上执行的打分函数。</p>
+<p><strong>为什么存在</strong>：Web 数据的质量分布极度长尾——导航栏、SEO 垃圾、模板重复、机翻文本占比很高。而"质量"没有客观定义，只能用<strong>代理信号</strong>（proxy signal）逼近。这是本领域一切阈值争论的根源：你争的不是"好不好"，是"你的代理信号对不对"。</p>
+<p><strong>不解决的后果</strong>：算力浪费在无信息文本上；模型学到模板化输出；小模型上尤其明显——DCLM 显示只换数据子集，7B 的 MMLU 就能从 57.4 → 64%（+6.6pp）且少用 40% 算力。数据质量的收益量级和换一代架构相当。</p>
+<p><strong>方法族</strong></p>
+<pre><code class="language-text">Quality Filtering
+│
+├── 1. 启发式规则（rule-based）
+│   ├── 长度 / 平均词长 / 符号密度 / 省略号结尾行比例
+│   ├── 坏词表、句末标点比例（C4 规则、Gopher 规则）
+│   └── URL 黑名单
+│   核心思想：垃圾文本在**表层统计量**上偏离自然文本。
+│   优点：O(n) 极便宜、可解释、可审计。缺点：只能删&quot;明显坏的&quot;，对&quot;平庸但无用&quot;无能为力，且规则会误伤代码/数学/低资源语言。
+│
+├── 2. 困惑度打分（perplexity）
+│   └── 用高质量语料（Wikipedia）训 KenLM n-gram，对文档打 PPL（CCNet）
+│   核心思想：与高质量参考分布的距离即质量。
+│   缺点：PPL 低 ≈ 像 Wikipedia，会系统性偏好百科腔，压制论坛/口语/创造性文本。
+│
+├── 3. 判别式分类器（classifier-based）
+│   ├── fastText 二分类：正例=Wikipedia/Reddit 高分外链，负例=随机 CC（GPT-3、GLaM、PaLM、LLaMA）
+│   └── FineWeb-Edu：用 LLM 标&quot;教育价值&quot;分数 → 蒸馏小分类器 → 全量打分
+│   核心思想：把&quot;人类认为好&quot;这件事**学成一个便宜的函数**。
+│   优点：捕捉语义质量。缺点：正例定义即偏见来源；阈值一动召回结构全变。
+│
+├── 4. LLM-as-Judge（生成式打分）
+│   ├── FinerWeb-10BT：行级别 LLM 判定，粒度细到句子
+│   ├── JQL：35 语言多语言 judge，解决非英语没有好分类器的问题
+│   └── Ultra-FineWeb：verification-based 轻量分类器，用&quot;训练后是否真的涨点&quot;来验证打分器本身
+│   核心思想：让强模型充当质量标准的**标注者**，再蒸馏成可规模化的算子。
+│   缺点：贵、有风格偏好、judge 自身需要 meta-evaluation。
+│
+└── 5. 质量-多样性联合优化
+    └── QuaDMix：把质量分与域分布放进同一个目标函数联合优化（详见本节末「深入」）
+    核心思想：单独最大化质量会牺牲覆盖度，二者必须一起优化。
+</code></pre>
+<p><strong>代表论文与演进关系</strong></p>
+<pre><code class="language-text">规则(C4/Gopher) → PPL(CCNet) → 判别分类器(GPT-3/FineWeb-Edu) → LLM-as-Judge(FinerWeb/JQL) → 验证驱动的轻量化(Ultra-FineWeb) → 质量×多样性联合(QuaDMix)
+</code></pre>
+<p>演进的驱动力有三条清晰主线：
+1. <strong>代理信号越来越语义化</strong>：表层统计 → 分布距离 → 学到的语义偏好 → 显式的教育/推理价值判断。
+2. <strong>成本被反复压回来</strong>：每次引入更贵的信号（LLM judge），下一步必然是蒸馏成便宜分类器（Ultra-FineWeb 的 verification-based 路线）。这就是仓库总结的 coarse-to-fine 范式。
+3. <strong>从单目标到多目标</strong>：意识到"高质量"会损伤多样性后，出现联合优化（QuaDMix）。</p>
+<p><strong>对数据策略的实际意义</strong>
+- 你的第一个可交付物通常是「<strong>保留率-效果曲线</strong>」：在 top 10%/20%/40% 三档上各训一个小模型，找拐点。不要凭直觉定阈值。
+- 汇报阈值时必须同时给出<strong>被砍掉的内容画像</strong>（抽样 100 条人读），否则无法回答"是不是砍掉了长尾能力"。
+- 同时给出<strong>各域存活率表</strong>：各域差异超过 3 倍就说明质量过滤已经在改写你的配比（见 §4.4 深入）。
+- 多语言场景默认不能复用英文分类器，优先 JQL 式方案。</p>
+<h4 id="quadmix-llm-as-judge">深入：QuaDMix 与 LLM-as-Judge 的分层关系</h4>
+<p>（QuaDMix：Fengze Liu et al., ByteDance, arXiv:2504.16511。配比侧的展开见 §4.4 末。）</p>
+<p><strong>最容易犯的错是把这两者当成并列的过滤方法。它们不在同一层，且可以组合。</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th>LLM-as-Judge（JQL / FinerWeb / AskLLM）</th>
+<th>QuaDMix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>所在层</td>
+<td><strong>信号层</strong>：定义"什么算好"</td>
+<td><strong>决策层</strong>：定义"给定好坏，各留多少"</td>
+</tr>
+<tr>
+<td>输入 → 输出</td>
+<td>文档 → 质量分</td>
+<td>(多个质量分 + 域标签) → 采样概率</td>
+</tr>
+<tr>
+<td>优化目标</td>
+<td>无。打分器训好即固定，好坏靠人判断</td>
+<td>明确以下游 benchmark 表现为目标</td>
+</tr>
+<tr>
+<td>成本随什么增长</td>
+<td><strong>语料规模</strong>（每文档一次推理）</td>
+<td><strong>代理实验数</strong>，与语料规模基本无关</td>
+</tr>
+<tr>
+<td>能否回答"阈值定 0.75"</td>
+<td>不能</td>
+<td>能，ω_m 就是答案</td>
+</tr>
+<tr>
+<td>能否回答"中文占 30%"</td>
+<td>不能</td>
+<td>能，这是它的直接输出</td>
+</tr>
+</tbody>
+</table></div>
+<p>最能说明关系的一点：<strong>AskLLM 就是 LLM-as-Judge 路线，在 QuaDMix 论文里是被对比的 baseline（35.5 分）</strong>；而同时，QuaDMix 那 N 个 quality criteria 里放一个 LLM judge 分数完全合法。所以是上下游可组合，不是二选一。</p>
+<p><strong>三阶段机制</strong></p>
+<ol>
+<li><strong>特征提取</strong>：对每篇文档跑 N 个质量打分器 + 一个域分类器，得到 N 个质量分与域标签 m。</li>
+<li><strong>质量分合并</strong>：加权平均成合并排名 r̄，<strong>权重按域各有一套且可优化</strong>——"在数学域里更信任哪个打分器"本身被学出来。</li>
+<li><strong>参数化采样</strong>：域 m 内文档的采样频率为</li>
+</ol>
+<pre><code class="language-text">         ⎧  [ 2 / (1 + e^(-λ_m · (ω_m - r̄))) ] ^ η_m  +  ε_m      当 r̄ ≤ ω_m
+S(r̄) =   ⎨
+         ⎩  ε_m                                                   当 r̄ &gt; ω_m
+</code></pre>
+<p>四个参数正好对应你日常纠结的四件事：ω_m = 该域质量截断位置（"阈值定在哪"）；λ_m = 截断的软硬程度；η_m = 高分区上采样陡峭度（"精华要不要重复喂"）；ε_m = <strong>低分数据的保底采样率，注意不是 0</strong>。总参数量 (N+4) × M。</p>
+<p><strong>参数怎么搜</strong>：训 3000 个 1M 参数小模型、各跑 1B token（数据按不同参数从 RefinedWeb 采样），用 LightGBM 拟合"参数 → 下游表现"，再在回归器输入空间里搜最优。思路直接借自 RegMix。</p>
+<p><strong>效果</strong>（选出 30B token 训练，平均分）：QuaDMix 39.0–39.5 &gt; FineWeb-Edu 37.4 &gt; DCLM 36.7 &gt; AskLLM 35.5；RegMix 与随机采样即使用 500B token 也只有 33.6 / 32.3。数学项差距最大：11.5 vs FineWeb-Edu 6.0、DCLM 8.2。摘要里的 +7.2% 即此平均提升。</p>
+<p><strong>对你的三条实际意义</strong>
+- <strong>前提是手上有多个互不相关的质量信号</strong>。论文结论之一是不同质量准则之间存在 trade-off，单用任何一个都有偏，合并才稳定提升。只有一个分类器时先去补第二个信号（LLM judge 或 PPL），QuaDMix 的价值才出得来。
+- <strong>ε_m 是全文最值得单独抄走的设计</strong>。低分区不清零而是留小概率采样，这正是"提高质量阈值反而掉点"的解药——你砍掉的不只是垃圾，还有该域的长尾覆盖。即使不实现整套框架，把硬阈值改成"低分区保留 5%"就是个便宜的改进。
+- <strong>落地门槛是 3000 次代理实验</strong>，短期大概跑不起。降级：固定 λ_m、η_m 不搜，只搜 ω_m、ε_m，参数量从 (N+4)M 降到 2M，几十次实验即可拟合粗回归。这仍强于"先定阈值再调配比"，因为耦合关系保住了。
+- <strong>必知 caveat</strong>：代理模型只有 1M 参数 / 1B token，论文自己在 limitations 里承认外推风险。搬到目标规模前至少在中间规模验证一次。</p>
+<h3 id="42-deduplication">4.2 Deduplication</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>同一篇热门文章或模板页在网上被转载几百遍，如果不去重，模型等于拿同一道题死背 100 遍——既浪费昂贵算力、让语料规模“虚胖”，又会逼着模型逐字死记隐私和版权文本，还会把考题混进训练集。<strong>上下游关系：</strong>它既是 <a href="#41-data-quality-filtering">4.1 质量过滤</a> 的亲密搭档（工程上常先粗去重省打分算力），更是 <a href="#46-contamination-leakage">4.6 防止基准污染</a> 的第一道上游防线。</div>
+<p><strong>问题</strong>：同一份内容以完全相同、近似相同或语义相同三种形态在语料里反复出现，需要识别并处理。</p>
+<p><strong>为什么存在</strong>：Web 的结构决定了重复不可避免——转载、镜像站、模板化页面、CC 多快照叠加、法律声明与导航文本、代码 fork。跨数据集叠加（Pile + CC + 书籍）又引入第二层重复。</p>
+<p><strong>不解决的后果</strong>（四条，全部有文献支撑）
+1. <strong>算力浪费</strong>：等价于对同一批 token 多训了几个 epoch，但没有多样性收益。
+2. <strong>记忆与隐私</strong>：重复次数与逐字记忆强相关，直接放大 PII 泄露与版权风险。
+3. <strong>多样性虚高</strong>：语料"看起来"很大，实际有效信息量小，scaling 曲线提前走平。
+4. <strong>基准污染</strong>：测试集内容常以重复形式散落在训练集中（Dedup 是 Contamination 的上游防线）。</p>
+<p><strong>方法族</strong></p>
+<pre><code class="language-text">Deduplication
+│
+├── Exact
+│   ├── 整文档 hash（MD5/SHA-1/SHA-256）+ Bloom filter 降内存
+│   │   → CCNet、LLaMA/LLaMA-2、Dolma、RedPajama-V2；The Stack 用 git commit hash
+│   └── 子串匹配
+│       ├── C4：含连续 3 句已出现过的句子即删
+│       └── EXACTSUBSTR（Lee et al. 2021）：后缀数组，删除所有 ≥50 token 的重复片段
+│   思想：完全一致可以用哈希在 O(n) 内判定。
+│   缺点：改一个字符就绕过；文档级哈希抓不住&quot;90% 相同&quot;。
+│
+├── Fuzzy（近重复）
+│   ├── MinHash + LSH（Broder 1997 / Indyk-Motwani 1998）— 事实标准：GPT-3、Pile、Gopher、RefinedWeb、SlimPajama、RedPajama-V2
+│   ├── SimHash（Manku 2007）— RedPajama-1T
+│   ├── TLSH — OSCAR；TF-IDF — TigerBot；Levenshtein — PaLM 的代码去重
+│   ├── LSHBloom（2024）— MinHashLSH + Bloom，web 规模下更省内存
+│   └── SoftDedup（Hu et al. 2024）— **不删，按冗余度降低采样权重**
+│   思想：把文档映射为签名，使 Jaccard 相似度可用哈希碰撞近似 ⇒ 亚线性检索。
+│   缺点：n-gram 层面的相似，抓不到&quot;换词重写&quot;；阈值（如 0.8）与 shingle 大小是隐性策略决策。
+│
+└── Semantic / Model-based
+    ├── SemDeDup（Abbas 2023）：OPT/CLIP embedding → k-means → 簇内按 cosine 阈值去重
+    ├── D4（2023）：SemDeDup 之后再做质心邻域剪枝，主动提升多样性
+    ├── Noise-Robust bi-encoder + cross-encoder 重排（2022）
+    └── GenDedup（2024）：若模型能高置信预测文本关键词 ⇒ 判定已被记忆 ⇒ 视作重复
+    思想：重复的本质是**信息冗余**，应在语义空间而非字符串空间度量。
+    缺点：embedding + 聚类成本高；阈值更难解释；跨语言语义重复会被误删（可能是想要的翻译对）。
+</code></pre>
+<p><strong>演进关系与驱动力</strong></p>
+<pre><code class="language-text">Exact → Fuzzy → Soft(加权) → Semantic → Memorization-driven
+</code></pre>
+<ul>
+<li>Exact → Fuzzy：因为"改一个字符就绕过"；</li>
+<li>Fuzzy → Soft：因为硬删会连带丢掉长尾知识，且重复度本身是连续量，二值判定信息损失大；</li>
+<li>Fuzzy → Semantic：因为改写型重复在 n-gram 上不相似（SemDeDup 直击此点）；</li>
+<li>Semantic → Memorization-driven：因为最终关心的其实不是"文本像不像"，而是"模型是否已经记住"（GenDedup 把去重目标直接换成记忆信号）；</li>
+<li><strong>反向证据</strong>：Mosaic Memory（2024）表明即使做了近重复去重，模型仍会记住扰动后的近重复 ⇒ 模糊去重<strong>必要但不充分</strong>。这是汇报时必须提的 caveat。</li>
+</ul>
+<p><strong>对数据策略的实际意义</strong>
+- 去重口径必须写成文档：粒度（文档/段落/子串）、shingle 大小、相似度阈值、跨数据集顺序（先做源内还是跨源）。这三项不同，语料规模能差 30% 以上。
+- <strong>跨源去重的顺序有策略含义</strong>：先留高质量源（书籍、Wiki）再删 CC 侧副本，而不是反过来。
+- 汇报模板：<code>原始 X token → exact 去重 -a% → fuzzy 去重 -b% → 最终 Y token</code>，并给出被删样本抽样。</p>
+<h3 id="43-data-selection">4.3 Data Selection（样本粒度）</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>清洗过滤只管“能不能吃”，样本选择管“吃哪一口性价比最高”。如果不管边际价值、把 10 万条大同小异的普通题全塞进去，尤其在 SFT 阶段会严重稀释好梯度，甚至训出“数据加倍、能力反而掉点”的怪事。<strong>上下游关系：</strong>吃的是 <a href="#41-data-quality-filtering">4.1</a> 的质量分与表示特征，向下把精挑出的“单条好样本”交给 <a href="#44-data-mixture-sampling">4.4</a> 做宏观比例编排——牢记：<strong>Selection 管“挑哪条”，Mixture 管“每类占多少”</strong>。</div>
+<p><strong>问题</strong>：在已经清洗过的候选池里，挑出一个<strong>子集</strong>去训练，使得给定预算下效果最好。</p>
+<p><strong>为什么存在</strong>：清洗只回答"这条能不能用"，选择回答"这条值不值"。两者的差别在于选择必须考虑<strong>边际收益</strong>：一条样本的价值依赖于已选中的其他样本（重复的高质量样本第二条几乎无价值）和目标任务。</p>
+<p><strong>不解决的后果</strong>：post-training 阶段最明显——LIMA 用 1000 条精选样本就达到很强的对齐效果，说明大量低价值 SFT 数据不仅无用，还会稀释梯度、引入风格噪声。PT 阶段则表现为"数据加倍但指标不动"。</p>
+<p><strong>方法族</strong></p>
+<pre><code class="language-text">Data Selection
+│
+├── 1. 质量优先（quality-first）
+│   └── 用 §4.1 的打分器取 top-k
+│   思想：最简单基线，也是最常用的。缺点：忽略冗余与覆盖度，容易得到&quot;1 万条同类高分作文&quot;。
+│
+├── 2. 多样性 / Coreset
+│   ├── k-center greedy（Sener 2017）、submodular 最大化（Wei 2015；Kothawade 2021）
+│   └── sensitivity-based importance（Bachem 2017；Feldman 2011）
+│   思想：让子集在表示空间**覆盖**全集。缺点：与任务无关，覆盖了噪声区域也算覆盖。
+│
+├── 3. 影响力 / 梯度（model-aware，最贵最准）
+│   ├── EL2U（Paul 2021）：以梯度范数作为样本重要性
+│   ├── LESS（Xia 2024）：Adam 兼容的影响力估计 + 压缩梯度数据仓，可面向**指定下游任务**选数据
+│   ├── LoGra（Choe 2024）：低秩投影降内存；QLESS（2025）：量化梯度 + 随机投影
+│   思想：一条样本的价值 = 训练它能让**目标任务 loss** 下降多少（influence function 的近似）。
+│   缺点：需要梯度、需要目标任务集合；对&quot;未知的未来任务&quot;无效。
+│
+├── 4. 模型自评（self-assessed）
+│   ├── IFD / Quantity→Quality（Li 2023）：用指令跟随难度作为价值信号
+│   ├── One-Shot / Cherry（Li 2023）、Active Instruction Tuning（Kung 2023，任务级不确定性）
+│   └── SelectIT（Liu 2024）：token / sentence / model 三级打分级联
+│   思想：模型自己觉得&quot;难但可学&quot;的样本信息量最大。便宜、无需外部标注。
+│
+└── 5. LLM-as-evaluator
+    └── GPTScore（Fu 2023）、MoDS（Du 2023）、SelectLLM（Parkar 2024）、Self-Refine（Madaan 2023）
+    思想：用强模型做样本级质量/有用性判定。注意 judge 的风格偏见（Chu 2024）。
+</code></pre>
+<p><strong>演进关系</strong></p>
+<pre><code class="language-text">质量 top-k → 加入多样性(coreset) → 加入模型信号(自评 IFD) → 加入目标任务信号(LESS/影响力) → 工程降本(LoGra/QLESS)
+</code></pre>
+<p>驱动力：每一步都在把<strong>更多与"最终效果"直接相关的信息</strong>引入选择函数，代价是计算量上升；随后必然出现一轮降本工作。这与 §4.1 的模式完全同构——<strong>"引入更强信号 → 蒸馏/压缩降本"是本领域的通用节律</strong>。</p>
+<p><strong>对数据策略的实际意义</strong>
+- 有明确下游目标（如提升代码能力）→ 首选 LESS 式面向任务的影响力选择；只想做通用对齐 → 质量+多样性组合更稳。
+- 一定要留 <strong>random baseline</strong>。大量选择方法在公平预算下打不过"随机采样 + 好的清洗"，这是最常见的自欺来源。
+- Selection 的结果要与 Mixture 解耦汇报：先固定配比再比选择方法，否则两个变量纠缠无法归因。</p>
+<h3 id="44-data-mixture-sampling">4.4 Data Mixture &amp; Sampling（分布粒度）<span class="star">★</span>最核心</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>全篇最核心、老板最常追问的生死问题！总训练预算像胃容量一样是死的，数学多吃 5% 就要从中文或代码扣 5%。配比拍脑袋定错，轻则“跷跷板”（代码涨了中文崩），重则整炉大模型炼到一半发现偏科却根本重训不起。<strong>上下游关系：</strong>上游会被 <a href="#41-data-quality-filtering">4.1 统一阈值过滤</a> 悄悄改写各域存量，下游效果又会被 <a href="#411-data-curriculum-orderinga6">4.11 喂的顺序</a> 和 <a href="#410-a11">4.10 分词/MoE 架构</a> 再次改写，且一切配比必须靠 <a href="#49-data-evaluation">4.9 代理模型消融</a> 拿证据说话。</div>
+<p><strong>问题</strong>：给定 K 个数据源（中文网页、英文网页、代码、数学、书籍、百科……），决定每个源在训练 token 中的占比 w_1 … w_K，Σ w_i = 1。</p>
+<p><strong>为什么存在</strong>：源之间既互补又竞争。总 token 预算固定，给数学多 5% 就要从别处扣 5%；而不同源对不同能力的贡献是非线性、且互相干扰的（代码数据提升推理，但挤压中文知识）。这是数据策略<strong>唯一无法回避、且必须给出数字</strong>的问题。</p>
+<p><strong>不解决的后果</strong>：能力跷跷板（加一类数据，另一类掉点）；训练中期发现配比错误但重训成本不可接受；无法解释"为什么是这个数"导致方案不可复用。</p>
+<p><strong>方法族</strong></p>
+<pre><code class="language-text">Data Mixture
+│
+├── 1. 人工先验 / 复刻既有配方
+│   └── The Pile 的 22 源权重、LLaMA mix（RedPajama-1T 复刻）、Dolma
+│   思想：借用已验证配方，按经验微调。优点：零成本、风险低。缺点：无法解释、不可迁移到新源。
+│
+├── 2. 域重加权优化（learned reweighting）<span class="sup">补充</span>
+│   └── DoReMi（Xie et al. 2023）：用小 proxy model 做 group DRO，学出让最差域也不掉点的权重，再用于大模型
+│   思想：把配比当成一个可优化的分布，目标是最小化最坏域的超额损失。
+│
+├── 3. 混合律 / 可预测建模 <span class="sup">补充</span>
+│   ├── Data Mixing Laws（Ye et al. 2024）：拟合 loss 关于混合比例的函数，从少量实验外推最优配比
+│   └── RegMix（Liu et al. 2024）：小模型上跑多组随机配比 → 回归模型预测 → 选最优
+│   思想：把&quot;试配比&quot;从穷举变成**回归外推**，这是目前最工程友好的范式。
+│
+├── 4. 温度采样 / 语言平衡
+│   └── p_i ∝ q_i^(1/T)，T&gt;1 上采样低资源语言（多语言语料通行做法，CulturaX/Glot500 类工作依赖它）
+│   思想：在&quot;按自然分布&quot;和&quot;完全均匀&quot;之间连续调节。
+│
+└── 5. 质量-多样性联合优化
+    └── QuaDMix：质量分与域分布同时优化，避免&quot;高质量导致分布偏斜&quot;
+</code></pre>
+<p><strong>演进关系</strong></p>
+<pre><code class="language-text">人工先验 → 小模型消融逐项试 → 学习式重加权(DoReMi) → 可外推的混合律(Data Mixing Laws / RegMix) → 与质量联合(QuaDMix)
+</code></pre>
+<p>驱动力：配比的搜索空间随源数指数增长，穷举消融不可行 ⇒ 必须建立"少量实验 → 预测全空间"的能力。</p>
+<p><strong>对数据策略的实际意义</strong>（这一节是你被追问最多的地方）
+- 回答"为什么中文 30%"的正确姿势不是讲直觉，而是给出：<strong>目标能力清单 → 各源对各能力的边际贡献曲线（小模型实测）→ 约束条件（总预算、去重后可用量、license）→ 最优解及其邻域的敏感性</strong>。
+- 注意 <strong>token 口径而非文档口径</strong>：多语言下 tokenizer fertility 不同，"30% 的文档"可能只是 20% 的 token <span class="sup">补充</span>。
+- 配比与课程耦合：同一配比在"均匀混合"和"分阶段/退火"下效果不同（原因见 §4.11），汇报时必须说明是哪一种。</p>
+<h4 id="doremiregmix">深入：为什么"高质量导致分布偏斜"，以及它和 DoReMi/RegMix 的区别</h4>
+<p>（机制与实验数据见 §4.1 末的「深入」，这里只讲配比侧。）</p>
+<p><strong>偏斜是怎么产生的。</strong> 质量打分器都有一个正例定义——FineWeb-Edu 是"教育价值"，GPT-3 那套是"像 Wikipedia / Reddit 高分外链"，KenLM PPL 是"像百科"。定义一旦确定，<strong>各域通过同一阈值的存活率就天差地别</strong>：论文/百科/教科书贴近正例定义，存活率可能六成；论坛/口语可能只剩几个百分点；代码与数学会被系统性判低（见 Part 8 第 8 条）。结果是：</p>
+<pre><code class="language-text">你原本想要的配比：  网页 50% / 论坛 15% / 代码 20% / 数学 10% / 书籍 5%
+       ↓ 过一遍统一质量阈值（top 20%）
+剩下池子的实际构成：网页 55% / 论坛 3%  / 代码 8%  / 数学 6%  / 书籍 28%
+</code></pre>
+<p><strong>你在第二步调配比时，可选的池子已经被第一步改造过了。</strong> 更糟的是某些域剩量不足——想把论坛调回 15%，池子里只剩 3%，只能重复采样（等于给这个域偷偷加 epoch），或者回头单独放宽它的阈值。而一旦你决定"论坛的阈值单独放宽"，你已经在承认<strong>阈值应该按域不同</strong>了，只是手工拍而非参数化。</p>
+<p><strong>为什么换顺序也救不回来</strong>
+- 先过滤后配比：某域被砍到不够，配比目标无法达成。
+- 先配比后过滤：配比定好了，过滤又把它打乱。
+- 本质：一个质量阈值 + 一组域权重是<strong>耦合参数</strong>，分两步优化等于坐标下降只走一轮就停；而且两步的目标函数还不一样（过滤求"质量高"，配比求"下游表现好"）。</p>
+<p>论文里有一条实验结论正是这个论断的直接证据：<strong>在不同质量准则下，最优的数据配比是不同的</strong>。既然"最优配比"并非独立于质量选择而存在，先定质量再定配比就一定次优。</p>
+<p><strong>QuaDMix 如何消掉耦合</strong>：因为某域最终占多少 token = 该域文档数 × 该域采样频率的积分，所以带域下标的 ω_m <strong>既是</strong>"这个域的质量门槛"<strong>也是</strong>"这个域最终占多大体量"——一个参数同时承担过滤与配比两个角色，耦合不再存在。ε_m 则直接对抗偏斜：某域整体分低也不清零，保住覆盖。</p>
+<p><strong>与两个纯配比方法的区别</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th>决策变量</th>
+<th>质量怎么处理</th>
+<th>目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>DoReMi</strong></td>
+<td>域权重 w_m</td>
+<td>固定，不参与优化</td>
+<td>最小化最坏域的超额损失（group DRO）</td>
+</tr>
+<tr>
+<td><strong>RegMix</strong></td>
+<td>域权重 w_m</td>
+<td>固定，不参与优化</td>
+<td>回归外推预测的下游表现</td>
+</tr>
+<tr>
+<td><strong>QuaDMix</strong></td>
+<td>每个文档的采样概率</td>
+<td><strong>质量门槛按域可调，参与优化</strong></td>
+<td>回归外推预测的下游表现</td>
+</tr>
+</tbody>
+</table></div>
+<p>一句话：<strong>决策粒度从"域"下沉到"文档 × 域"，域权重从决策变量变成了副产品。</strong></p>
+<p>从配比视角读实验结果最有说服力：RegMix（纯配比，<strong>500B</strong> token）33.6 &lt; FineWeb-Edu（纯质量，30B token）37.4 &lt; QuaDMix（30B token）39.0/39.5。<strong>纯质量优化打得过纯配比优化，但联合最强，且 QuaDMix 用 30B token 压过 RegMix 的 500B</strong>；数学项 11.5 对 RegMix 的 3.5。</p>
+<p><strong>你现在就能做的零成本诊断</strong></p>
+<blockquote>
+<p>统计每个数据源在当前质量阈值下的<strong>存活率</strong>，列成一张表。</p>
+</blockquote>
+<p>各域存活率差异超过 3 倍，就说明你<strong>已经在遭受分布偏斜</strong>，两步做法必然次优；此时哪怕只把统一阈值改成按域分设，就能拿到大部分收益。这张表还有个附带好处：它是你回答"为什么某域只占 X%"时最直接的证据——可能答案根本不是策略选择，而是"过滤后就剩这么多"。</p>
+<p><strong>落地降级路径（成本从低到高）</strong>
+1. 硬阈值改成"低分区保留 ε"（对应 ε_m，几乎零成本）
+2. 阈值按域分设，手工调（对应 ω_m）
+3. 固定 λ、η，只回归搜 ω_m、ε_m，参数量降到 2M，几十次代理实验即可
+4. 完整 QuaDMix，3000 次代理实验</p>
+<h4 id="doremi">深入：DoReMi 里哪些能抄，哪些不能抄</h4>
+<p><strong>不能抄的是权重表。</strong> DoReMi 公开了 The Pile 的优化权重（Pile-CC 11.21% → 60.57%，PubMed Central 10.71% → 0.46%，ArXiv 10.52% → 0.36%，StackExchange 9.29% → 1.53%，YouTube Subtitles 0.42% → 5.02%）。这组数字是「The Pile 这份语料 + 那个 α_ref + 280M 代理模型」三者的联合产物。论文自己给了最强的反证：<strong>1B 代理模型在同一份 The Pile 上算出的权重模式完全不同</strong>（最大幅上调的是 OpenWebText2 而非 Pile-CC，Appendix 8），但两组权重都能加速主模型——<strong>域权重空间存在多个局部最优</strong>，「哪个域该占多少」在这篇论文里是欠定的。</p>
+<p><strong>能抄的是流程，以及六条已被消融钉死的工程约束</strong></p>
+<ol>
+<li><strong>代理模型 280M 量级，别贪大。</strong> 70M → 150M → 280M 的 avg log-ppl 单调改善（1.53 / 1.52 / 1.40），但 1B 退步到 1.54。论文归因于 Group DRO 优化器在更大代理模型上退化。</li>
+<li><strong>代理模型自身的质量 ≠ 它产出权重的质量。</strong> 1B 代理模型比 1B baseline 更差（avg log-ppl 2.02 vs 1.87，0/22 域更优），但它产出的权重仍让 1B 主模型实现 &gt;2× 加速。<strong>别用「代理模型没训好」当作丢弃这组权重的理由</strong>。论文归因于代理用 loss reweighting 训、主模型用 resampling 训，二者不匹配。</li>
+<li><strong>参考模型必须与代理模型同规模同架构</strong>，否则两个 loss 不同量纲，excess loss 失去意义。这是它与 DRO-LM（用 bigram 当参考）的关键分野。</li>
+<li><strong>excess loss 的两项缺一不可。</strong> 只用代理 loss（挑最难域）avg log-ppl 2.62、0/22 域改善；只用 −参考 loss（挑最易域）4.18、0/22；完整 excess loss 2.13、<strong>22/22</strong>。「挑难的」和「挑简单的」单独都是错的。</li>
+<li><strong>最终权重取轨迹时间平均 ᾱ，不是末步值</strong>；迭代 2–3 轮（上轮 ᾱ 作下轮 α_ref，判据 ‖ᾱ − α_ref‖_∞ &lt; 10⁻³，GLaM 上 3 轮收敛）。注意 The Pile 上论文<strong>没有展示迭代结果</strong>，何时该迭代它自己没讲清。</li>
+<li><strong>域划得越细收益越大</strong>：22 域的 The Pile 上收益明显大于 8 域的 GLaM。但细到样本级时 DRO 会把权重全压到少数最坏样本上（需要 χ²-DRO / CVaR 类正则约束）——论文承认未解决。</li>
+</ol>
+<p><strong>「无权衡」现象及其代价。</strong> 22/22 个域的 log-perplexity 全部改善，包括被砍 95.7% 权重的 PubMed Central（1.60 → 1.46）。论文的解释是域熵假说：低熵域（USPTO、DM Mathematics）少量样本即可学会，高熵域本就接近模型初始的均匀先验，把预算挪给中等熵的通用网页文本可产生<strong>正向迁移</strong>，反过来惠及所有域。<strong>这是假说而非因果论证</strong>，仅有 Appendix D 的一个简单模拟支撑——别在汇报里当定论讲。</p>
+<p><strong>投产收益的量纲</strong>：求权重花主模型 8% 的 FLOPs；The Pile 上 8B 主模型 5 个 one-shot 生成任务平均 26.56% vs baseline 20.03%（+6.5pp），75k 步追上 baseline 200k 步（2.6× 加速）。同尺度设定（X→X，280M/510M/760M/1B）平均是 4× 加速——跨尺度迁移有损耗但仍显著。GLaM 上第 2 轮 iterated DoReMi 追平了「用下游任务调出来的权重」，而后者是偷看了评估集的 oracle。</p>
+<p><strong>一个尚未解决的开放问题，直通 §4.11</strong>：DoReMi 产出的是<strong>静态</strong>权重，但权重轨迹本身在训练早期剧烈变化后才趋稳（论文把「早停 + 外推」列为未来方向，无实测数据）。论文自列的开放问题之一就是「域权重是否应随训练步数动态变化」——这正是「退火阶段该不该换配比」这个实际问题的理论缺口。</p>
+<p><strong>与样本级过滤是互补关系</strong>：论文 related work 明确说 DoReMi 优化域级权重，可与 C4 启发式清洗、DSIR 等样本级方法叠加。QuaDMix 做的就是把这两层合成一个目标函数来解，DoReMi 只解其中一层。</p>
+<h3 id="45-cpt-vs">4.5 CPT：知识注入 vs 灾难性遗忘</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>给全能运动员突击补一门金融/医学新课，如果直接猛灌纯垂域语料，模型会为了迎合新数据把原有通用参数全改坏——结果“垂域涨 10 分、通用掉 15 分”，直接把好好的基座练成智障。<strong>上下游关系：</strong>它本质是在预训练配方上做“增量手术”，强依赖 <a href="#44-data-mixture-sampling">4.4 新旧数据混合（replay）</a>、<a href="#411-data-curriculum-orderinga6">4.11 域顺序</a> 和 <a href="#49-data-evaluation">4.9 前置 proxy 估值</a>，并直接决定后面 <a href="#47-sft">4.7 SFT</a> 时的知识底子厚不厚。</div>
+<p><strong>问题</strong>：在已训好的模型上继续用新语料（新领域 / 新语言 / 新时间）训练，让它学到新东西又不忘旧东西。</p>
+<p><strong>为什么存在</strong>：梯度下降没有"只更新相关参数"的机制，新分布上的训练必然移动共享参数。CPT 的规模（10⁷–10⁹ token）远小于 PT，但学习率与数据分布的剧烈变化足以破坏原有能力。</p>
+<p><strong>不解决的后果</strong>：垂域指标涨 10 点，通用指标掉 15 点，模型整体不可用——这是垂域 CPT 最典型的失败模式。</p>
+<p><strong>方法族与代表工作</strong></p>
+<ul>
+<li><strong>新旧数据混合（replay）</strong>：在新语料里混入一定比例通用数据。AURORA-M 的两阶段设计（CAP 多语言 web/code + CAT 对齐混合）是可参照的模板；EMMA-500 / MaLA 是"546 语言重清洗 + 去重 → CPT Llama-2-7B"的多语言范式。</li>
+<li><strong>课程与域顺序</strong>：Yildiz et al. 2024 给出关键结论——<strong>域排序显著影响结果：相似域顺序利于专精，交错顺序利于迁移</strong>。这直接告诉你"先通用后垂域"还是"交替"取决于你要的是专家还是泛化。</li>
+<li><strong>数据价值前置评估</strong>：与其训完再看，不如先估。</li>
+<li><em>相似度打分</em>：新语料与既有语料/下游任务的 token / embedding / 主题相似度（Shi 2023、Parmar 2024、Mizrahi 2025）；但 Yauney 2023 指出粗粒度相似度有局限。</li>
+<li><em>Proxy model</em>：用近收敛 checkpoint 暴露给候选批次、监控 held-out loss（Wang 2025，也是 Ultra-FineWeb 的基础）；Chen 2024 表明轻量验证循环能可靠预测长期收益；FinPythia 用它找出影响超常的金融语料；AstroMLab-2 证明高度专业化的科学语料<strong>必须</strong>做 proxy 验证。</li>
+<li><strong>知识注入的形式改写</strong>（同样 token 数，效果差异巨大）：</li>
+<li>WRAP（Maini 2024）：改写 web 文本提升数据效率；Phi-4 / YuLan-Mini 的混合风格转换。</li>
+<li>Reasoning CPT（Ishibashi 2025）：让 LLM 还原 STEM/法律文本背后的隐含推理步骤。</li>
+<li>EntiGraph（Yang 2024）：实体关联式语料扩展，增强实体间推理。</li>
+<li>MIND（Akter 2024）：把数学文本转成带知识缺口的合成对话（Nemotron-MIND，&gt;138B token，7 种风格）。</li>
+<li>TRAIT（Liang 2024）：先从通用语料选域匹配样本，再合成"如何应用该领域知识"的段落。</li>
+<li><strong>长上下文 CPT 的筛选</strong>：LADM 用长程注意力依赖度打分，选高依赖样本，用更少 token 得到更好长文本能力。</li>
+<li><strong>时效</strong>：TemporalWiki（Wiki 增量 diff，极少数据达到相当的 PPL 收益）、Nemotron-CC v2（多快照 CC + LLM 改写 + 全局去重，~6.586T token）、Craw4LLM。</li>
+</ul>
+<p><strong>演进逻辑</strong>：<code>直接喂原文 → 混通用数据防遗忘 → 调域顺序 → 前置估值(proxy) → 改写原文提升单 token 信息密度</code>。最后一步是当前最活跃方向：<strong>当语料量受限时，唯一的出路是提高每个 token 的监督密度</strong>。</p>
+<p><strong>实际意义</strong>
+- 垂域 CPT 的默认动作：先用 proxy model 在 1–5% 数据量上验证方向，再放量；通用数据 replay 比例作为一个必调超参（常见量级 10–30%，需实测）。
+- 「知识有没有真进模型」要用<strong>探针式评测</strong>（闭卷 QA、实体级事实题）而不是只看 loss——loss 下降可能只是学到了风格。</p>
+<h3 id="46-contamination-leakage">4.6 Contamination &amp; Leakage</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>数据策略最致命的“自欺欺人”陷阱！评测集和训练集大多都来自公开互联网，一不小心考题原题就混进了训练集。模型像提前偷看了试卷一样跑出惊艳高分，你基于假指标拍板上线，结果用户一问新题当场露馅。<strong>上下游关系：</strong>上游靠 <a href="#42-deduplication">4.2 去重</a> 拦掉大部分原样重复，下游直接卡住 <a href="#49-data-evaluation">4.9 数据评估</a> 的可信度——<strong>不过污染扫描，一切涨分结论都作废</strong>。</div>
+<p><strong>问题</strong>：评测集内容（或其近似）出现在训练数据里，使指标虚高。</p>
+<p><strong>为什么存在</strong>：benchmark 大多来自公开网页（GSM8K、MATH、HumanEval、SWE-bench 的 GitHub issue），而训练数据也来自公开网页。二者在源头上就是同一个池子。</p>
+<p><strong>不解决的后果</strong>：你会基于假指标做真决策——选错配方、错误上线、对外披露的数字无法复现。</p>
+<p><strong>方法族</strong>
+- <strong>n-gram 重叠</strong>（行业事实标准，注意各家口径不同，这本身就是策略选择）：GPT-3 用 13-gram；PaLM 用 8-gram 且重叠 ≥70% 判污染；LLaMA-2 用 10+ token 任意片段。Dodge et al. 2021 对 C4 的系统性审计是这条线的起点。
+- <strong>去重作为上游防线</strong>：绝大多数污染以重复形式存在，dedup 做好能消掉大部分（这也是仓库把 dedup 单列的原因之一）。
+- <strong>成员推断 / canary</strong> <span class="sup">补充</span>：在数据里埋标记串，训练后检查模型是否能复现，用来量化泄漏。
+- <strong>基准自身的可信度审计</strong>：SWE-bench+（Aleithan 2024）与 SWE-bench illusion（Liang 2025）显示，即使不算训练污染，基准的解题捷径也会造成虚高。</p>
+<p><strong>实际意义</strong>
+- 建一条<strong>常驻的污染扫描流水线</strong>：每次数据变更后，对全部内部评测集做 n-gram 扫描并出报告，口径固定并写入数据卡。
+- 汇报指标时同时汇报污染率。发现污染的处理顺序：先从训练集删，其次换评测集，最后才是标注"结果不可比"。</p>
+<h3 id="47-sft">4.7 SFT 数据：来源、过滤与工作流</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>预训练完的基座像读完图书馆的“书呆子”，你问它问题，它可能会顺着把你的问题再续写三段。SFT 就是教它“听懂指令、说人话”。如果指令数据全靠无脑合成或来源单一，模型会迅速染上“AI 腔”、多样性坍缩，甚至把错误推理步骤学成肌肉记忆。<strong>上下游关系：</strong>承接 PT/<a href="#45-cpt-vs">4.5 CPT</a> 练好的知识底子，重度依赖 <a href="#43-data-selection">4.3 样本精选</a>（宁缺毋滥），同时为下游 <a href="#48-rl">4.8 RL</a> 准备好 prompt 池和初始对话能力。</div>
+<p><strong>问题</strong>：造出一批 (instruction, response)，让基座模型学会"按指令做事"。</p>
+<p><strong>为什么存在</strong>：PT/CPT 只教会了"续写"，没教"响应"。而指令数据无法从 web 上直接捡到，必须构造。</p>
+<p><strong>四大来源家族（本质是成本-质量-多样性的三角权衡）</strong>
+1. <strong>已有 NLP 语料转换</strong>：FLAN / T0 / PromptSource 用模板把经典数据集转成指令形态；LIMA 从 Stack Exchange / wikiHow 采样。特点：便宜、任务覆盖广，但形式单一、离真实用户分布远。
+2. <strong>人工构造</strong>：InstructGPT（~13k 标注者书写）、Open-Assistant（161k 会话 / 66k 树，35 语言）、Aya（多语言众包）、Free Dolly（15k，无 AI 无 web）、OL-CC（中文）。特点：质量与合规最好，最贵，规模有限。
+3. <strong>LLM 生成 / 蒸馏</strong>：Self-Instruct（自举）→ Alpaca（52k）→ Evol-Instruct / WizardLM（<strong>逐步复杂化重写</strong>）→ Tree-Instruct（显式控制复杂度）→ Baize（self-chat 造多轮）→ BELLE（150万中文）→ ShareGPT / Vicuna / Instruction Wild（真实用户分享）。特点：便宜、可规模化，风险是多样性坍缩与教师模型偏见继承。
+4. <strong>混合（web + LLM 重写）</strong>：WebR（Zhu 2025，从原始网页里识别 (instruction, response) 候选再用强模型重写）、BARE（base 模型保多样性 + instruct 模型保真实性的双模型方案）。特点：<strong>兼顾真实分布与规模</strong>，是当前最被看好的方向。</p>
+<p><strong>SFT 特有过滤</strong>：Repairity（剔除低质量推理轨迹）、步骤级错误率过滤（He 2025，复杂推理里逻辑错误率显著影响效果）、TFP（Dong 2025，packing 时过滤窗口内语境差异过大的拼接对，同时提升效率与效果）。</p>
+<p><strong>五种工作流模板</strong>（直接拿来当项目模板用）
+1. Corpus-to-Instruction：已有数据 → 清洗去重 → 模板转换 → 质量过滤 →（大、结构化）
+2. Human / Crowdsourced：任务描述 + 种子 → 标注 → 裁定 → 格式化去重 →（小、高质）
+3. LLM-Synthetic：种子 → LLM 扩写 → 自动过滤 → 人工抽检 →（大、多样）
+4. Dialogue + Process-Supervision：多轮日志 → 切分 → 角色标注 → 过程监督 → 隐私安全过滤
+5. 统一系统化：DataFlow / Data-Juicer / NeMo Curator 把上述算子组合并自动执行</p>
+<p><strong>演进关系</strong>：<code>模板转换(FLAN) → 人工精标(InstructGPT) → 自举合成(Self-Instruct) → 复杂度进化(WizardLM) → 真实分布回归(ShareGPT/WebR) → 双模型兼顾多样性与真实性(BARE)</code>。驱动力：先解决"有没有"，再解决"够不够难"，最后解决"像不像真实用户"。</p>
+<p><strong>实际意义</strong>：默认组合是「少量人工高质种子 + 合成扩量 + 严格选择（§4.3）+ 人工抽检」。评估 SFT 数据不要只看单条质量，要看<strong>指令类型分布</strong>与<strong>难度分布</strong>两张直方图。</p>
+<h3 id="48-rl">4.8 RL 数据：可验证奖励与难度过滤</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>如果把题库不加筛选直接丢进强化学习（如 GRPO），模型全做对的简单题和全做错的超难题<strong>梯度都是 0</strong>，等于让几百张 GPU 原地空转烧钱；更致命的是，一旦自动裁判（verifier / RM）存在假阳性漏洞，模型会立刻学会钻空子作弊（reward hacking）。<strong>上下游关系：</strong>承接 <a href="#47-sft">4.7 SFT</a> 后的冷启动模型，并与 <a href="#411-data-curriculum-orderinga6">4.11 动态难度课程</a> 强绑定——模型越练越强，中段难度带也必须在线跟着上移。</div>
+<p><strong>问题</strong>：RL 阶段该用哪些 prompt、奖励从哪来、偏好数据怎么保证可靠。</p>
+<p><strong>为什么存在</strong>：策略梯度的信号来自"有时对有时错"。<strong>全对或全错的 prompt 梯度为零</strong>（GRPO 下组内优势全为 0），等于白烧算力。同时人类偏好标注噪声大、成本高。</p>
+<p><strong>方法族</strong></p>
+<ul>
+<li><strong>RLVR 难度过滤</strong></li>
+<li><em>离线</em>：采样 k 条 rollout 估计 pass-rate，保留 p̂ ∈ [0.2, 0.8]，剔除/降权两端（DAPO, Yu et al. 2025 等广泛采用）。</li>
+<li><em>在线</em>：GRPO（DeepSeekMath、DeepSeek-R1）下用组内 rollout 实时统计 pass-rate；Bae et al. 2025 给出理论与实验支持：保留中段带、其余用异步采样替换以保持 batch 恒定，AIME 上比朴素 GRPO <strong>最高 +10pp</strong> 且步数更少。</li>
+<li><em>可验证性设计</em>：强制 boxed answer / 标签格式 / 编译运行检查 / 符号验证器，让正确性无歧义（DeepSeek-R1）。</li>
+<li><em>奖励可靠区间</em>：PF-PPO（Zhang 2024）只在奖励模型经验可靠的区域内筛选响应，HumanEval/MBPP/LeetCode-Contest 上稳定提升。</li>
+<li><strong>偏好数据（RLHF/RLAIF）</strong></li>
+<li><em>采集</em>：pairwise / ranked（InstructGPT 流程）；自然语言 critique-and-revision（Jin 2023，数据效率高于 pairwise）；多 checkpoint 采样造响应；混合人工 + 代理信号降本。</li>
+<li><em>过滤</em>：标注者间一致性、金标校准、毒性/事实性剔除、margin 过滤低置信对、Filtered DPO（Morimura 2024，删掉"优劣不明显"的对）、RL-THF（Xu 2025，把标注预算投给<strong>难例</strong>）。</li>
+<li><em>评估</em>：RewardBench、轨迹内一致性（IC-RM）、层次化奖励评估（ALaRM）、语义相似 prompt 上的一致性（Trickle-Down）、RM 质量影响分析（<em>the Elephant</em>）。</li>
+<li><em>AI 反馈生成</em>：Constitutional AI（原则驱动 critique-revise）、RLAIF / d-RLAIF（judge 在线出奖励，可省掉 RM）、Self-Rewarding LM（策略自评并迭代）。judge 可靠性要点：pairwise 优于打分、rubric 落地、多 judge 聚合、对人标做 meta-evaluation（Zheng 2023；Gu 2024）。</li>
+</ul>
+<p><strong>演进关系</strong>：<code>人工 pairwise(InstructGPT) → AI 反馈降本(CAI/RLAIF) → 自奖励(Self-Rewarding) → 转向可验证奖励(RLVR) → 数据难度成为主要杠杆(DAPO/Bae)</code>。驱动力：奖励越"可验证"，数据侧的工作就从"标得准"转向"选得对"。</p>
+<p><strong>实际意义</strong>：RL 阶段你的主要交付物是 <strong>prompt 集的难度分布</strong>和 <strong>verifier 的正确率</strong>，而不是数据量。verifier 假阳性会直接教模型作弊，必须先人工核验 verifier。</p>
+<h3 id="49-data-evaluation">4.9 Data Evaluation：怎么证明一批数据有用</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>没有评测闭环，数据策略就退化成“玄学算命”！直接拿大模型全量试错根本烧不起钱，但如果在小模型消融里没钉死评测口径、没查污染、或盲目把小模型结论外推到大模型，就会把 1 个点的评测噪声当成“重大突破”，把整批劣质数据放进主训练。<strong>上下游关系：</strong>它是整条数据生命周期的<strong>总裁判和反馈起点</strong>——上游所有过滤（4.1）、去重（4.2）、选样（4.3）、配比（4.4）和顺序（4.11）的争议，最终全靠这一节的标准化流水线定胜负，且必须绑定 <a href="#46-contamination-leakage">4.6 污染扫描</a>。</div>
+<p><strong>问题</strong>：在不做全量训练的前提下，判断"加入这批数据"是否值得。</p>
+<p><strong>为什么存在</strong>：全量验证一次的成本 = 一次完整训练，迭代不可承受。因此必须有<strong>便宜且可外推</strong>的替代实验。</p>
+<p><strong>方法族（按可信度递增、成本递增排列）</strong>
+1. <strong>静态统计</strong>：token 量、去重率、长度分布、域分布、语言分布、与已有语料的重叠率。只能排除明显问题。
+2. <strong>相似度 / 覆盖度</strong>：与目标任务的 embedding / 主题相似度（Shi 2023、Parmar 2024、Sam 2025、Mizrahi 2025）。注意 Yauney 2023 的局限性结论：粗粒度相似度与最终效果并非单调相关。
+3. <strong>Proxy model 消融</strong>：小模型（或近收敛 checkpoint）上加/不加该数据训同等 token，比 held-out loss 与下游指标（Wang 2025、Chen 2024、FinPythia、AstroMLab-2）。<strong>这是日常最主力的方法。</strong>
+4. <strong>混合律外推</strong> <span class="sup">补充</span>：跑多组配比 → 回归建模 → 预测大模型最优（RegMix / Data Mixing Laws）。适合决策配比而非单批数据。
+5. <strong>数据归因</strong> <span class="sup">补充</span>：influence function 类方法（LESS / LoGra 的机制）反查"某能力提升来自哪批数据"。成本最高，用于事后定责与复盘。</p>
+<p><strong>必须注意的三个陷阱</strong>
+- <strong>小模型结论不总能外推</strong>：某些能力（长链推理）在小模型上根本没出现，消融会得到"无效"的假结论。
+- <strong>held-out loss 与下游指标脱钩</strong>：loss 降但 benchmark 不动很常见，两个都要看。
+- <strong>污染</strong>：见 §4.6，任何"效果提升"结论都要先过污染扫描。</p>
+<p><strong>实际意义</strong>：把 proxy 消融做成标准化流水线（固定模型规模、固定 token 预算、固定评测集、固定随机种子 ≥2），是你在团队里建立可信度的最快路径。所有配方决策都引用这条流水线的产出。</p>
+<h4 id="_2">深入：评测口径本身就是变量（先钉口径，再比数据）<span class="sup">补充</span></h4>
+<p>数据决策的结论只能通过评测读出来，所以<strong>评测实现的方差会直接伪装成数据收益</strong>。DCLM 给了最干净的证据：同一份数据、同一规模，Table 7 与 Table 8 的 MMLU 差 1.0pp —— 也就是说<strong>约 1pp 以下的差异不可解释</strong>。方差来源是 prompt 模板、few-shot 示例选取、答案解析方式，而这三项都不在你的数据变更里。</p>
+<p>两篇专门处理这件事的方法论论文（<strong>不是数据准备论文，但直接决定你的实验能否被采信</strong>）：</p>
+<ul>
+<li><strong>OLMES</strong>（Gu 2024）—— 统一评测标准，核心是 <strong>CF（completion format，比较各选项的续写概率）vs MCF（multiple-choice format，直接让模型输出 A/B/C/D）</strong> 这条区分。同一个模型同一个 benchmark，换格式就能差出好几个点，小模型尤其在 MCF 下崩掉（这正是我之前说「小模型可能低于随机基线」的机制之一：位置偏置、格式不遵循、解析失败）。<strong>你要做的</strong>：在流水线里把格式固定并写进报告，跨团队对比时先核对对方用的是 CF 还是 MCF。<a href="mirrors/479148ca_mirror.html">映照 8.2</a></li>
+<li><strong>Paloma</strong>（Magnusson 2023）—— 把「困惑度评测」本身做成了标准：分域细粒度的 ppl 评测集与配套规范。它对你的直接价值是<strong>给 DoReMi 那类「每个域都要看 log-ppl」的做法提供了现成的分域评测口径</strong>，省得自建 held-out 集时各域样本量不可比。注意 ppl 与下游指标脱钩的问题依然存在（见上文陷阱二），Paloma 解决的是「ppl 测得准不准」，不是「ppl 有没有用」。<a href="mirrors/e236aa0e_mirror.html">映照</a></li>
+</ul>
+<p>配合 DCLM 的 centered accuracy 一起用：<strong>(acc − random) / (1 − random)</strong>，因为各任务随机基线不同（MMLU/ARC/HellaSwag/OpenBookQA 25、CommonSenseQA 20、SIQA 33.3、PIQA/WinoGrande 50），不做中心化就不能跨任务求平均。</p>
+<h4 id="14">附：长上下文 / 检索类评测专题（14 篇，数据策略视角的用法）<span class="sup">补充</span></h4>
+<blockquote>
+<p><strong>这批不是要你精读的论文，是你做长文与检索类数据时的验收口径清单。</strong> 它们全部是 benchmark 或评测方法，不属于数据准备方法论，因此不进 Tier 1/2 主表。用法只有一条：<strong>先选定验收口径，再决定数据怎么造</strong> —— 否则你会造出一批「训练时 loss 很好、验收时说不清」的长文数据。对应的数据侧决策见 Tier 2 #20 LADM（长依赖筛选）与 §4.5。</p>
+</blockquote>
+<ul>
+<li><strong>合成式大海捞针（可控、便宜、易过拟合）</strong>：<a href="mirrors/44f8d157_mirror.html">RULER</a>（长度可控的合成检索基准，做长文数据的第一道回归）、<a href="mirrors/98d30f58_mirror.html">MRCR / Needle Threading</a>（多针穿线，测同时追踪多个目标）、<a href="mirrors/46e29de7_mirror.html">MRCR_v2 / Michelangelo</a>（潜在结构推理，不只是找到而是要综合）、<a href="mirrors/9238ce2d_mirror.html">NoLiMa</a>（<strong>去字面匹配版</strong>）。</li>
+<li><strong>NoLiMa 值得单独说</strong>：它把「针」与「问」之间的字面重叠去掉，逼模型做语义关联而非字符串匹配。这和 §4.2 的信号重复、§4.6 的污染是同一类思路 —— <strong>一个能靠表层匹配通关的评测，测不出你的数据是否真的教会了模型</strong>。你自己造长文验收集时，这条是必须复制的设计。</li>
+<li><strong>综合长文评测（贴近真实任务，但混杂能力）</strong>：<a href="mirrors/a9613669_mirror.html">LongBench</a>（双语多任务）、<a href="mirrors/a80777e0_mirror.html">LongBench-v2</a>（更长更难）、<a href="mirrors/0ff6e6b1_mirror.html">LongBench-Pro</a>（专业级）。<strong>读法</strong>：只看任务构成与长度分布，用来判断它测的能力是否是你要的；分数高低对数据决策没有直接指导。</li>
+<li><strong>超长与长链推理</strong>：<a href="mirrors/0e4d19bf_mirror.html">InfiniteBench</a>（100k+）、<a href="mirrors/5079d01e_mirror.html">LongReason</a>（长上下文推理）。这两个是「小模型消融外推不了」陷阱的典型受害区 —— 相关能力在小模型上根本不出现，别用 proxy 消融来定长链推理的数据配方。</li>
+<li><strong>代码仓库级</strong>：<a href="mirrors/608b7333_mirror.html">RepoBench</a>（仓库级补全）。做代码数据时的长上下文口径，跨文件依赖是它的核心考点。</li>
+<li><strong>检索增强 / 事实性</strong>：<a href="mirrors/3796e5e9_mirror.html">FRAMES</a>（检索+推理+事实性联合）、<a href="mirrors/63c0bf3e_mirror.html">CorpusQA</a>（语料库级问答）。这两个的边界要划清：<strong>它们评的是「模型 + 检索系统」这个整体，不是你的训练数据</strong>。用它们归因数据质量会得到错误结论。</li>
+<li><strong>评测方法论</strong>：<a href="mirrors/e236aa0e_mirror.html">Paloma</a>、<a href="mirrors/479148ca_mirror.html">OLMES</a> —— 这两篇已上提到上一小节，因为它们不是「某个能力的评测集」，而是<strong>评测该怎么做</strong>，与数据策略直接相关。</li>
+</ul>
+<h3 id="410-a11">4.10 架构 × 数据的耦合面（A11）<span class="sup">补充</span></h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>新同学最容易踩的“隐形雷”：明明照着论文复现了经典数据配方，一上线却完全不灵！原因往往是底层运动员换了骨架——从稠密模型（Dense）换成了 MoE，或者换了分词器（Tokenizer）。MoE 的 token dropping 会偷偷丢掉你精选的样本，不同分词效率会让“30% 文档”变成“20% token”，不看架构就会白背锅。<strong>上下游关系：</strong>虽然架构不由你拍板，但它直接改写上游的 <strong>A1 数据预算</strong>、<a href="#44-data-mixture-sampling">4.4 实际配比</a> 和 <a href="#411-data-curriculum-orderinga6">4.11 batch 混排方式</a>。</div>
+<blockquote>
+<p><strong>先划清边界</strong>：本节内容<strong>不是数据策略的决策项</strong>。专家数、激活数、capacity factor、优化器、并行策略由架构与系统团队拍板，你有输入权没有决策权。但它们会<strong>改变你的数据决策的正确答案</strong>，所以必须知道。</p>
+<p>本节完全不来自 Awesome-LLM-Data-Preparation（那是一篇纯 data preparation 综述，通篇不涉及架构），是根据 MoE 侧的公开资料补的。</p>
+</blockquote>
+<p><strong>问题</strong>：同一份数据配方，在 dense 模型和 MoE 模型上不是同一个最优解。</p>
+<p><strong>为什么存在</strong>：数据策略的所有定量结论（多少 token、什么配比、多少 epoch）都是在某个架构假设下测出来的。换架构等于换了实验条件。</p>
+<h4 id="1-a1">耦合点 1：稀疏模型改写数据预算的算法 ← 直接命中 A1</h4>
+<p>Chinchilla（Hoffmann 2022）是<strong>dense 模型</strong>的结论。MoE 有 total params 与 active params 两个数，"最优 token 数"该按哪个算并不显然。相关工作：Clark et al. 2022《Unified scaling laws for routed language models》；以及把 active 参数量、数据规模、专家配置纳入同一公式、并计入内存约束的统一 dense/sparse scaling law（Ludziejewski et al. 2025，其结论之一是 MoE 在内存效率上的优劣与早期认知相反）。</p>
+<p><strong>你要做的</strong>：任何引用 Chinchilla 定数据量的场合，先问一句"我们是 dense 还是 MoE"。答案是 MoE 时，这个数需要重算，别照抄。</p>
+<h4 id="2">耦合点 2：容量更大 ⇒ 更吃多样性、也更易过拟合</h4>
+<p>ST-MoE（Zoph et al. 2022）明确记载早期稀疏模型在下游迁移阶段过拟合严重。</p>
+<p><strong>你要做的</strong>：不要把 dense 上验证过的 SFT 数据量结论（例如 LIMA 式"1000 条足够"）直接搬到 MoE。稀疏模型上去重强度与数据多样性的边际收益都可能更高，需要单独做消融。</p>
+<h4 id="3batch">耦合点 3：batch 内域混合方式 ↔ 负载均衡 ↔ 专家专化（有争议，如实记录）</h4>
+<p>"数据配比会不会决定专家分工"目前<strong>没有一致结论</strong>：</p>
+<ul>
+<li><strong>支持专化</strong>：NLLB（Meta 200 语言 MoE）观察到专家与语言族对齐，某个专家承接多种印度语系语言。</li>
+<li><strong>反对专化</strong>：ST-MoE 与 HuggingFace 的总结指出，由于 load balancing loss 的存在，多语言设置下<strong>并没有</strong>出现单个专家专精某语言；专家更多按 token 组或浅层概念（标点、专有名词）分化。</li>
+<li><strong>绕过争议</strong>：PanGu-Σ 放弃学习式门控，用 Random Routed Experts 把专家按域显式分组，随机路由到组内，从设计上保证均衡并可按域抽出子模型。</li>
+</ul>
+<p>但有一条可以确定：<strong>load balancing loss 是 batch 级计算的</strong>，所以"同一个 batch 内混合多个域，还是按域分块喂"这个纯数据侧决策，在 MoE 上的影响远大于 dense。</p>
+<p><strong>你要做的</strong>：把 batch 组成方式当成一个显式的数据决策记进配方（而不是让 dataloader 默认行为决定它），并在 MoE 上实测两种方案。遇到有人斩钉截铁地讲"专家会按域分化"，记得上面三条互相矛盾的证据。</p>
+<h4 id="4token-dropping">耦合点 4：token dropping —— 实际分布 ≠ 你的配方分布</h4>
+<p>MoE 的每个专家有容量上限（capacity factor），超出的 token 会被丢弃，且丢弃是不均匀的。这意味着你精心筛出的高质量 token 可能在训练时根本没被学到。此外公开分析指出最优专家数与 capacity factor 是<strong>硬件相关</strong>的（推荐每个 TPU/GPU core 至多放一个专家），不是靠数据实验能定的。</p>
+<p><strong>你要做的</strong>：向架构组要两个数——capacity factor，以及<strong>训练中实际消耗的域分布统计</strong>。把后者与你设计的配比做对账。这是最容易被忽略、又最能解释"配比按理该有效但实测没效"的地方。</p>
+<h4 id="5tokenizer">耦合点 5：tokenizer 与上下文长度改写"实际占比"</h4>
+<p>见 A5 与 A7 的相关条目：词表 fertility 决定同一份文档在不同语言上折算出多少 token；packing 与截断策略决定长文档实际贡献多少有效 token。两者都会让"文档占比"与"token 占比"分离。</p>
+<p><strong>本节的通用心法</strong>：当你的数据结论在实测中不成立时，除了怀疑数据，还要怀疑<strong>结论所依赖的架构假设是否已经变了</strong>。反过来，遇到任何"某话题为什么不在这张图里"的疑问，值得追问到底——如果答案是"故意排除且有边界理由"，说明边界清楚；如果答不出理由，那就是真缺口，本节就是这样补进来的。</p>
+<h3 id="411-data-curriculum-orderinga6">4.11 Data Curriculum &amp; Ordering（A6）：为什么"喂的顺序"会影响效果</h3>
+<div class="cluster-intro"><strong>大白话导语 · 为什么不做就会出大事：</strong>同样一桌好菜，把顶级蛋白均匀摊在一年里吃，和在赛前冲刺期集中精准补给，成绩能差一大截！因为大模型训练末期学习率很小，最后喂进去的高质量数据不会被后续梯度冲掉（即“退火 / Annealing”红利）；反过来，早期乱喂极端脏数据还可能直接诱发 loss spike 毁掉整炉训练。<strong>上下游关系：</strong>它是在 <a href="#43-data-selection">4.3 选好样本</a> 与 <a href="#44-data-mixture-sampling">4.4 定好配比</a> 之后的<strong>时间维度调度</strong>——几乎不花额外算力，就能白捡一截性能提升，同时也决定 <a href="#45-cpt-vs">4.5 CPT</a> 里“谁会被遗忘”。</div>
+<p><strong>问题</strong>：同一份数据、同一个配比、同样的 token 预算，只改变喂进去的顺序，效果会不同。要决定的是：什么阶段喂什么。</p>
+<p><strong>根因一句话</strong>：<strong>梯度下降是一条轨迹，不是一个集合函数。</strong></p>
+<p>最终参数是逐步累加出来的：</p>
+<pre><code class="language-text">θ_T  =  θ_0  +  Σ_{t=1..T}   η_t  ·  g(θ_t , B_t)
+                              ↑           ↑
+                        学习率调度   第 t 步的梯度（依赖当时的参数）
+</code></pre>
+<p>关键在 <code>g(θ_t, B_t)</code>：第 t 步的梯度既依赖那一步的数据 <code>B_t</code>，也依赖当时的参数 <code>θ_t</code>，而 <code>θ_t</code> 又由前面所有数据决定。<strong>同一个 batch 在训练早期和末期产生的梯度是完全不同的两个向量。</strong></p>
+<p>顺序无关只在三个条件同时成立时才成立：凸问题、全批量梯度、训到收敛。LLM 训练三条全不满足——高度非凸、mini-batch、通常只跑一个 epoch 且远未收敛。所以顺序<strong>必然</strong>有影响，问题只是多大。</p>
+<p><strong>不解决的后果</strong>：把最好的数据均匀撒在全程，等于放弃一个不花额外算力就能拿到的收益；CPT 里域顺序排错，直接表现为遗忘或专精不足。</p>
+<h4 id="_3">四个机制（按证据强度排序）</h4>
+<p><strong>机制 1：学习率调度让不同时刻的数据"权重"不同</strong>（证据最强，最实用）</p>
+<p>cosine / WSD 调度下训练末期学习率已经很小，这带来一个不对称：末期数据虽然每步更新幅度小，但<strong>不会再被后续大量更新冲掉</strong>；早期数据的影响会被后面成千上万步反复覆写。净效果是<strong>末期数据的边际影响显著大于早期数据</strong>。</p>
+<p>这就是 annealing（退火期换高质量数据）有效的直接原因——把最好的数据留到学习率衰减阶段喂，收益高于均匀撒。YuLan-Mini 的分阶段 / 退火混合配方即属此类。</p>
+<p><strong>机制 2：遗忘 / 近期偏置</strong>（证据强）</p>
+<p>网络对最近见过的分布拟合更好，CPT 阶段这个效应就叫灾难性遗忘。所以<strong>顺序本质上是在决定"谁被遗忘"</strong>。</p>
+<p>Yildiz et al. 2024 的域顺序结论是这条的量化：相似域按顺序排列有利于专精，交错排列有利于迁移。同一份语料、同一个配比，你想要专家还是通才，靠顺序调。</p>
+<p><strong>机制 3：难度必须匹配当前能力</strong>（证据中等，但在 RL 上很强）</p>
+<p>太难的样本在模型还没有相应表征时，梯度信号接近噪声甚至有害；太简单的样本在能力已足够后梯度接近零，白烧算力。而"当前能力"是随时间变化的量——这就是为什么它是<strong>顺序问题而不是过滤问题</strong>：不存在一个固定难度区间对整个训练过程都最优。</p>
+<p>RLVR 的 pass-rate ∈ [0.2, 0.8] 中段带是这条原理的极端版本；也正因为能力在变，才需要 Bae et al. 2025 那种<strong>在线</strong>难度过滤而非一次性离线筛（见 §4.8）。</p>
+<p><strong>机制 4：早期数据决定进入哪个优化盆地</strong>（机制上合理，定量证据较弱——当直觉用，别当结论）</p>
+<p>早期训练塑造内部表征结构，后续训练在此基础上做增量。常被引用的例子是早期全英文语料会让后续多语言扩展更困难。公开的严格对照实验不多，谨慎引用。</p>
+<p>另有一条工程侧的现实理由：早期遇到极端分布（超长文本、纯代码、异常字符密度）容易触发 loss spike，而一次 spike 会污染后面整条轨迹。有团队把"前 N 步只喂温和分布"当稳定性措施——这不是学习效果考虑，是训练稳定性考虑，别混为一谈。</p>
+<h4 id="_4">三个抓手（顺序的收益是"免费"的：不要新数据、不加算力，只改调度）</h4>
+<ol>
+<li><strong>退火期数据配方</strong> —— 最稳健的收益点。留一批高质量 / 目标能力数据在学习率衰减阶段喂。</li>
+<li><strong>CPT 的域顺序与 replay 比例</strong> —— 决定专精还是泛化，对应 C4 与 §4.5。</li>
+<li><strong>batch 内的域混合方式</strong> —— 同一 batch 混多域还是按域分块。dense 上影响有限，MoE 上因 load balancing loss 是 batch 级计算而被放大（见 §4.10 耦合点 3）。<strong>这一条最容易被 dataloader 的默认行为悄悄决定掉</strong>，必须显式记进配方。</li>
+</ol>
+<h4 id="_5">必须保持的怀疑（本节最重要的一句）</h4>
+<p>课程学习（curriculum learning）在深度学习史上的结论是<strong>混杂的</strong>，大量"有效"的报告在公平算力对照下不稳健。按证据强度排：<strong>annealing 最可靠 &gt; 域顺序次之 &gt; 细粒度难度课程最弱</strong>。</p>
+<p>因此顺序类实验的对照要格外严格：同 token 预算、同配比、<strong>只换顺序</strong>、多个随机种子。顺序实验的方差通常比配比实验更大，很容易把噪声当成效果。汇报时必须给出种子间的波动范围，否则这个结论不成立。</p>
+<hr />
+<h2 id="part-5">Part 5. 问题之间的关系</h2>
+<div class="part-intro"><strong>本节导语（把前面散落的珍珠串成一条闭环）：</strong>数据策略里最可怕的错误不是“不会单个算子”，而是<strong>“改了一处，把下游悄悄炸了”</strong>——比如调高过滤阈值却悄悄破坏了配比，或者忘了去重导致污染测试集。这一章画出全链路因果图和先后依赖关系，让你看清每个模块的前因后果；<strong>新同学第 1 天务必把 §5.1 主链看懂</strong>，以后排错才不会头痛医头。</div>
+<h3 id="51">5.1 数据生命周期主链（为什么问题按这个顺序出现）</h3>
+<pre><code class="language-text">Raw Web / Docs
+   │  ← 问题：能不能拿到、拿到的是不是有价值的池子（A1 预算 + B1 获取）
+   ↓
+Parsing / Extraction ── 从 HTML/PDF 里抽出正文，保住公式表格代码
+   │  ← 若这步丢失结构，后面所有质量信号都失真（垃圾进垃圾出）
+   ↓
+Language ID + 格式规整
+   │  ← 语言判错会让后续单语分类器全部失效
+   ↓
+Quality Filtering（规则 → PPL → 分类器 → LLM judge）
+   │  ← 此时才有意义谈&quot;阈值&quot;
+   ↓
+Deduplication（exact → fuzzy → semantic）
+   │  ← 必须在质量过滤之后：否则你在重复内容上浪费打分算力
+   │    （工程上常反过来先粗去重降规模，这是成本权衡，不是原则）
+   ↓
+Compliance（PII / 毒性 / license）
+   │  ← 红线检查，可与上两步并行，但必须在入库前完成
+   ↓
+Data Selection（选样本） ──→ Data Mixture（定配比） ──→ Curriculum（定顺序）
+   │      粒度：样本               粒度：分布              粒度：时间
+   ↓
+Training
+   ↓
+Evaluation ──→ 污染扫描（A9）：指标是真的吗？
+   ↓
+发现能力不足（例如数学弱、长文本弱、某语言弱）
+   ↓
+Capability-oriented Data Collection（B4 / C1-C3 / D 阶段合成）
+   ↓
+重新 Selection / Mixture / Curriculum
+   ↓
+继续训练（CPT / 退火 / Post-training）─┐
+   ↑                                    │
+   └────────────── 闭环 ────────────────┘
+</code></pre>
+<p><strong>关键认知</strong>：这条链不是一次性的流水线，而是一个<strong>以评测为触发器的闭环</strong>。数据策略工程师的日常 80% 时间在闭环的下半段（发现能力不足 → 定向补数据 → 重调配比 → 验证），而不是上半段的清洗。</p>
+<h3 id="52">5.2 三条重要的因果子图</h3>
+<p><strong>(1) 质量如何传导到最终效果</strong></p>
+<pre><code class="language-text">Data Quality（定义与打分）
+      ↘
+       Data Selection（选出哪些样本）
+            ↓
+       Data Mixture（各源占比）
+            ↓
+       Curriculum（喂的顺序）
+            ↓
+          Training
+            ↓
+         Evaluation
+            ↓
+      （反馈修正上游每一层）
+</code></pre>
+<p>含义：<strong>质量不是独立目标，它是通过选择和配比才影响效果的</strong>。这解释了一个高频困惑："我提高了质量分阈值，为什么效果反而掉了"——因为高分样本的域分布偏斜，破坏了原有配比。</p>
+<p><strong>(2) 污染的形成与拦截</strong></p>
+<pre><code class="language-text">Data Collection（评测集来自公开网页，训练集也来自公开网页）
+       ↑
+   Deduplication（大部分污染以重复形态存在 ⇒ 去重是第一道防线）
+       ↑
+Contamination 检测（n-gram / canary，第二道防线）
+       ↑
+Benchmark 可信度审计（第三道：基准本身是否有捷径）
+</code></pre>
+<p>含义：污染不是"检测出来再处理"的问题，而是<strong>从采集阶段就注定存在、需要三层防线</strong>的问题。</p>
+<p><strong>(3) CPT 的三方拉扯</strong></p>
+<pre><code class="language-text">新知识注入（域/语言/时效）
+        ↕  竞争
+通用能力保持（防遗忘）
+        ↕  受约束于
+可用语料规模（往往严重不足）
+        ↓
+出路一：replay 混合比例 + 域顺序
+出路二：提高单 token 信息密度（改写 / 反推理 / 合成对话）
+出路三：先用 proxy model 选出高价值子集，少而精
+</code></pre>
+<h3 id="53">5.3 依赖关系速查（谁必须先解决）</h3>
+<ul>
+<li>学 Mixture 之前必须先懂 Evaluation：不会做消融就没法定配比。</li>
+<li>学 Selection 之前必须先懂 Quality：选择函数的输入就是质量信号。</li>
+<li>学 Contamination 之前必须先懂 Dedup：两者共享同一套匹配技术。</li>
+<li>学 CPT 之前必须先懂 PT 的全链路：CPT 是在 PT 语料结构上做增量。</li>
+<li>学 RL 数据之前必须先懂 SFT 数据：prompt 集与验证器大量复用 SFT 阶段的产物。</li>
+</ul>
+<hr />
+<h2 id="part-6-tier-123">Part 6. 论文阅读地图（Tier 1/2/3）</h2>
+<div class="part-intro"><strong>本节导语（拒绝盲目刷论文，把时间花在最值钱的 15 篇上）：</strong>大模型数据相关论文有上千篇，新手很容易陷入“每天追最新 arXiv、却连经典基线都没吃透”的焦虑。这一章按 ROI 帮你分成三档：<strong>先死磕 Tier 1 这 15 篇基石论文</strong>（读完你就超过了大多数半吊子），Tier 2 等工作中做到对应模块再查，Tier 3 知道名字即可，绝对不要从头背到尾。</div>
+<p>三个层级对应三种掌握程度：<strong>知道问题存在</strong>（扫读摘要+图表）/ <strong>理解问题</strong>（读方法与实验设计）/ <strong>能解决问题</strong>（能复现关键实验、能改造方法）。Tier 1 要求第三层，Tier 2 第二层，Tier 3 第一层。</p>
+<h3 id="_6">关于「阿墨解读」列（三张表通用）</h3>
+<p>Tier 1、Tier 2 与下方「基础 vs 进阶」表里的「阿墨解读」链接，都指向已生成的解读页。当前共 <strong>43 篇论文 / 44 个页面</strong>（FineWeb 有两版），其中：</p>
+<ul>
+<li><strong>数据准备主线 29 篇</strong>：覆盖 Tier 1 全部 15 条与 Tier 2 的 CPT、综述、评测口径三组；Tier 2 其余分组与 Tier 3 尚未生成，表格里留空。</li>
+<li><strong>长上下文 / 检索类评测 12 篇 + 附送 MAI-Thinking-1 1 篇</strong>：不进 Tier 表。前者集中放在 §4.9 末的专题里，因为它们是 benchmark 与评测方法而非数据准备方法，<strong>用途是验收口径，不是阅读清单</strong>。</li>
+</ul>
+<p><strong>三种生成模式，读法不同</strong></p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>后缀</th>
+<th>是什么</th>
+<th>什么时候用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>映照</strong></td>
+<td><code>_mirror.html</code></td>
+<td>逐节对照原文重写，重在图文还原，可能内嵌原图</td>
+<td>想看图表、想核对某个具体数字</td>
+</tr>
+<tr>
+<td><strong>灵犀</strong></td>
+<td><code>_agentic.html</code></td>
+<td>Agent 自主研读并规划章节，重在文字论证深度</td>
+<td>想快速拿到「结论 + 批判 + 开放问题」</td>
+</tr>
+<tr>
+<td><strong>三遍阅读</strong></td>
+<td><code>_threepass.html</code></td>
+<td>按「略读 → 精读 → 批判」三轮递进</td>
+<td>想跟着别人的阅读过程走一遍</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>三条使用纪律</strong></p>
+<ol>
+<li><strong>分数不可跨模式横比。</strong> 三套模式打分口径不同。FineWeb 是现成的例子：映照 6.3 与灵犀 8.7 是同一篇，低分那版才是内嵌 10 张原图、看图必用的版本。<strong>不要因为分数低而跳过映照版。</strong></li>
+<li><strong>解读页不能替代原文，只能包裹原文。</strong> 正确用法是读原文前过一遍建立骨架、读完后再过一遍查漏。文档里凡是引用解读页的结论，我都尽量标了它出自论文哪张表；解读页自己标为「报告作者推算」的数值（如 DoReMi 那条净算力节省 54.5%）不要当论文原文引用。</li>
+<li><strong>所有论文解读镜像均已本地化保存至 <code>mirrors/</code> 目录。</strong> 支持直接离线或通过 GitHub Pages 打开阅读，不依赖外部内网服务。</li>
+</ol>
+<h3 id="tier-115">Tier 1：必须精读（15 篇，按阅读顺序）</h3>
+<blockquote>
+<p>「阿墨解读」列的模式与分数口径见上一小节。读原文前后各过一遍。</p>
+</blockquote>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>论文</th>
+<th>解决什么问题</th>
+<th>为什么必读</th>
+<th>阿墨解读</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>A Pretrainer's Guide to Training Data</strong>（Longpre 2023）</td>
+<td>数据年龄/质量/毒性过滤对模型的系统影响</td>
+<td>唯一一篇把多个数据决策放在一起做对照实验的"总纲"，先读它建立全局直觉</td>
+<td><a href="mirrors/cd2dd657_mirror.html">映照 6.2</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>C4 / T5</strong>（Raffel 2020）</td>
+<td>大规模启发式清洗的原型</td>
+<td>所有规则过滤的祖本，规则细节至今被复用</td>
+<td><a href="mirrors/6724a83c_mirror.html">映照 7.4</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>CCNet</strong>（Wenzek 2020）</td>
+<td>语言 ID + 去模板 + PPL 清洗的可扩展流水线</td>
+<td>定义了"多语言 web 清洗"的标准形态</td>
+<td><a href="mirrors/baefde99_mirror.html">映照 8.9</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>Deduplicating Training Data Makes LMs Better</strong>（Lee 2021）<br><em>附读</em>：MinHash / LSH 原理（Broder 1997）</td>
+<td>去重为什么必要、EXACTSUBSTR</td>
+<td>去重领域的奠基论文，四条危害的实证来源。附读不必读全文，搞懂 shingle 大小与相似度阈值如何影响召回即可，配合 Data-Juicer / NeMo Curator 的实现看效率最高</td>
+<td><a href="mirrors/2845535b_mirror.html">映照 8.6</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>SemDeDup</strong>（Abbas 2023）</td>
+<td>语义冗余</td>
+<td>把去重从字符串搬到语义空间的转折点</td>
+<td><a href="mirrors/e78cefb2_mirror.html">映照 8.6</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>The Pile</strong>（Gao 2020）</td>
+<td>多源混合物的第一次开放实践</td>
+<td>理解"配比"这件事的历史起点；DoReMi 那套配比优化要解决的原始问题，Pile 是经典范本</td>
+<td><a href="mirrors/a4ea6931_mirror.html">映照 7.6</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>FineWeb / FineWeb-Edu</strong>（Penedo 2024）</td>
+<td>轻量可扩展过滤 + 教育价值分类器</td>
+<td>现代 PT 数据流水线的事实标准，报告里的消融方法论极值得抄</td>
+<td><a href="mirrors/9fb60361_mirror.html">映照 6.3（内嵌 10 张原图）</a> —— <strong>看图用这版</strong>，图 6 是 C4 各过滤规则的单独效果消融<br><a href="mirrors/35df3880_agentic.html">灵犀 8.7</a> —— 看深度文字论证用这版</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>DataComp-LM</strong>（Li 2024）</td>
+<td>数据为中心的标准化对比基准</td>
+<td>教你如何"公平地比较两份数据"，这是本岗位的核心技能</td>
+<td><a href="mirrors/60fe2543_agentic.html">灵犀 8.9</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>DoReMi</strong>（Xie 2023）<strong><span class="sup">补充</span></strong></td>
+<td>域权重的学习式优化</td>
+<td>配比问题第一篇真正算法化的工作；可复用的是流程与六条工程约束，<strong>不是它公开的 Pile 权重表</strong>（见 §4.4 深入）</td>
+<td><a href="mirrors/d182ae74_agentic.html">灵犀 8.7</a></td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>Data Mixing Laws</strong> 或 <strong>RegMix</strong>（2024）<strong><span class="sup">补充</span></strong></td>
+<td>从少量实验外推最优配比</td>
+<td>直接给你"为什么是这个百分比"的可交付方法</td>
+<td><a href="mirrors/3d191e87_mirror.html">映照 8.6</a>（Data Mixing Laws）</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong>Chinchilla</strong>（Hoffmann 2022）<strong><span class="sup">补充</span></strong></td>
+<td>参数与数据的最优配比</td>
+<td>决定数据总量的定量基础，面试与汇报必被问；注意仅对 dense 成立，MoE 下需重算（见 §4.10）</td>
+<td><a href="mirrors/bb0d0c98_mirror.html">映照 6.8</a></td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong>域顺序对持续学习的影响</strong>（Yildiz 2024）</td>
+<td>同一份数据换顺序，得到专精还是迁移</td>
+<td>A6 / §4.11 目前唯一的实证支柱；"顺序是不花额外算力的收益"这个论断的出处，也是 CPT 排序决策的依据</td>
+<td><a href="mirrors/f92835dc_mirror.html">映照 8.7</a></td>
+</tr>
+<tr>
+<td>13</td>
+<td><strong>LIMA</strong>（Zhou 2023）</td>
+<td>对齐所需数据量的下界</td>
+<td>"少而精"论断的原点，重塑 SFT 数据观</td>
+<td><a href="mirrors/ca95911c_mirror.html">映照 8.7</a></td>
+</tr>
+<tr>
+<td>14</td>
+<td><strong>Self-Instruct</strong>（Wang 2023）+ <strong>Evol-Instruct/WizardLM</strong>（Xu 2023）</td>
+<td>指令数据的自举与复杂化</td>
+<td>合成数据的两个基本操作，后续几乎所有工作的基座</td>
+<td><a href="mirrors/53113b71_mirror.html">映照 8.6</a>（Self-Instruct）<br><a href="mirrors/0140db1c_mirror.html">映照 8.4</a>（WizardLM）</td>
+</tr>
+<tr>
+<td>15</td>
+<td><strong>DeepSeek-R1</strong>（2025）+ <strong>DAPO</strong>（Yu 2025）</td>
+<td>可验证奖励与难度过滤</td>
+<td>当前 RL 数据策略的主线，pass-rate 中段带是可直接用的规则</td>
+<td><a href="mirrors/58fd2c87_agentic.html">灵犀</a>（DeepSeek-R1）<br><a href="mirrors/59adaa67_mirror.html">映照 8.7</a>（DAPO）</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Tier 1 之外的额外解读</strong>：<a href="mirrors/5e6f3696_mirror.html">MAI-Thinking-1 映照 8.4</a> —— 不在本地图的 15 篇内，属于推理模型侧的材料；从数据策略角度看，值得关注的是它的推理数据构造与验证方式（对应 D5 过程监督数据、§4.8）。</p>
+<h3 id="tier-2">Tier 2：建议精读（按主题分组）</h3>
+<blockquote>
+<p>与 Tier 1 同一口径，模式与分数说明见 §Part 6 开头「关于『阿墨解读』列」。空白 = 尚未生成。Tier 2 只要求做到第二层掌握（读懂方法与实验设计），不要求能复现。</p>
+</blockquote>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>主题</th>
+<th>论文</th>
+<th>解决什么问题</th>
+<th>读它的收获</th>
+<th>阿墨解读</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>质量与规模化打分</strong></td>
+<td><strong>Ultra-FineWeb</strong>（Wang 2025）</td>
+<td>万亿 token 级过滤的成本</td>
+<td>「验证驱动的轻量分类器」范式：用近收敛 checkpoint 验证候选批次，再把信号蒸馏进廉价分类器。你缩减打分成本时的首选模板</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td></td>
+<td><strong>JQL</strong>（2025）</td>
+<td>35 语言的 LLM-as-judge</td>
+<td>多语言场景下 judge 一致性怎么保；中文之外还要做别的语言时必读</td>
+<td></td>
+</tr>
+<tr>
+<td>3</td>
+<td></td>
+<td><strong>QuaDMix</strong>（2025）</td>
+<td>质量与配比的耦合</td>
+<td>详见 §4.1 / §4.4 两处「深入」；本表内唯一把质量阈值当作可优化参数的工作</td>
+<td></td>
+</tr>
+<tr>
+<td>4</td>
+<td></td>
+<td><strong>FinerWeb-10BT</strong>（Henriksson 2025）</td>
+<td>文档级过滤太粗</td>
+<td>行级过滤：一篇好文档里的导航栏、版权声明该单独删掉。粒度下沉的代表</td>
+<td></td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>去重进阶</strong></td>
+<td><strong>SoftDedup</strong>（Hu 2024）</td>
+<td>硬删除丢掉了有用信息</td>
+<td>按冗余度给样本降权而非删除，兼得降本与涨点。你面对「删了怕丢信息」时的第三条路</td>
+<td></td>
+</tr>
+<tr>
+<td>6</td>
+<td></td>
+<td><strong>D4</strong>（2023）</td>
+<td>语义去重后仍不够多样</td>
+<td>SemDeDup 之后再做「离质心远的优先保留」，把去重与多样性主动选择接起来</td>
+<td></td>
+</tr>
+<tr>
+<td>7</td>
+<td></td>
+<td><strong>LSHBloom</strong>（2024）</td>
+<td>web 规模去重的内存墙</td>
+<td>MinHashLSH + Bloom 的工程降本，纯落地向</td>
+<td></td>
+</tr>
+<tr>
+<td>8</td>
+<td></td>
+<td><strong>Mosaic Memory</strong>（2024）</td>
+<td>模糊去重到底够不够</td>
+<td><strong>结论必读</strong>：加了扰动的近重复仍会被记住 —— 现有模糊去重是必要但不充分的。你做隐私/记忆化风险评估时的直接依据</td>
+<td></td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>选择</strong></td>
+<td><strong>LESS</strong>（Xia 2024）</td>
+<td>面向特定任务选 SFT 数据</td>
+<td>影响力函数（Adam 兼容 + 压缩梯度库）这条线里方法论最完整的一篇，先读它再看降本变体</td>
+<td></td>
+</tr>
+<tr>
+<td>10</td>
+<td></td>
+<td><strong>IFD / Cherry</strong>（Li 2023）</td>
+<td>无需外部打分器的质量信号</td>
+<td>模型自评难度（IFD）与 few-shot 信号（Cherry），零标注成本的两个可用信号</td>
+<td></td>
+</tr>
+<tr>
+<td>11</td>
+<td></td>
+<td><strong>SelectIT</strong>（Liu 2024）</td>
+<td>单一打分不稳</td>
+<td>token / 句子 / 模型三级打分级联，降低单点噪声</td>
+<td></td>
+</tr>
+<tr>
+<td>12</td>
+<td></td>
+<td><strong>MoDS</strong>（Du 2023）</td>
+<td>面向目标模型选数据</td>
+<td>「同一批数据对不同模型价值不同」这个论断的出处</td>
+<td></td>
+</tr>
+<tr>
+<td>13</td>
+<td><strong>CPT</strong></td>
+<td><strong>TemporalWiki</strong>（Jang 2022）</td>
+<td>知识时效</td>
+<td>只训增量 diff 就能拿到可比的 ppl 收益 —— 时效性刷新不必重训全量</td>
+<td><a href="mirrors/0fcbd2d2_mirror.html">映照 8.7</a></td>
+</tr>
+<tr>
+<td>14</td>
+<td></td>
+<td><strong>AURORA-M</strong>（Nakamura 2024）</td>
+<td>多语言 + 代码 + 安全同时要</td>
+<td>两阶段模板（CAP 多语言 web/code → CAT 对齐混合）+ 人工红队复核，435B token 的完整配方</td>
+<td><a href="mirrors/0cae6315_mirror.html">映照 8.3</a></td>
+</tr>
+<tr>
+<td>15</td>
+<td></td>
+<td><strong>EMMA-500 / MaLA</strong>（Ji 2024）</td>
+<td>长尾语言语料</td>
+<td>546 语言重清洗去重后 CPT Llama-2-7B，多语言扩展的参照实现</td>
+<td><a href="mirrors/c63f839f_mirror.html">映照 8.3</a></td>
+</tr>
+<tr>
+<td>16</td>
+<td></td>
+<td><strong>WRAP</strong>（Maini 2024）</td>
+<td>同样 token 数如何更值钱</td>
+<td>改写 web 文本提升数据效率 —— 「提高单 token 信息密度」这条出路的原点</td>
+<td><a href="mirrors/72f23e4b_threepass.html">三遍阅读 9.0</a></td>
+</tr>
+<tr>
+<td>17</td>
+<td></td>
+<td><strong>EntiGraph / Synthetic CPT</strong>（Yang 2024）</td>
+<td>小语料里的知识关联太稀疏</td>
+<td>实体链接式语料扩展，逼出实体间推理。信息密度三思路之一</td>
+<td><a href="mirrors/2e5fbd94_mirror.html">映照 7.4</a></td>
+</tr>
+<tr>
+<td>18</td>
+<td></td>
+<td><strong>MIND</strong>（Akter 2024）</td>
+<td>数学能力的 CPT 数据</td>
+<td>把 OpenWebMath 转成带知识缺口的多风格合成对话（7 种）。三思路之二</td>
+<td><a href="mirrors/d4889b39_mirror.html">映照 6.8</a></td>
+</tr>
+<tr>
+<td>19</td>
+<td></td>
+<td><strong>Reasoning CPT / Mining Hidden Thoughts</strong>（Ishibashi 2025）</td>
+<td>文本里隐含的推理链没被学到</td>
+<td>让 LLM 重建 STEM/法律文本背后被省略的推理步骤。三思路之三</td>
+<td><a href="mirrors/ba7b8855_mirror.html">映照 8.4</a></td>
+</tr>
+<tr>
+<td>20</td>
+<td></td>
+<td><strong>LADM</strong>（长依赖筛选）</td>
+<td>长上下文数据怎么选</td>
+<td>用注意力跨段依赖强度打分，更少 token 拿到更好长上下文表现。做长文本能力时的核心筛选依据</td>
+<td><a href="mirrors/7b94951f_mirror.html">映照</a></td>
+</tr>
+<tr>
+<td>21</td>
+<td><strong>RLHF / 偏好</strong></td>
+<td><strong>InstructGPT</strong>（Ouyang 2022）</td>
+<td>对齐数据的全流程原型</td>
+<td>~13k 标注员撰写的 prompt + 示范 → RM → PPO；至今是强 baseline，读它建立偏好数据的基本盘</td>
+<td></td>
+</tr>
+<tr>
+<td>22</td>
+<td></td>
+<td><strong>Constitutional AI</strong>（Bai 2022）</td>
+<td>安全标注成本</td>
+<td>原则驱动的批评-修订，无需人标即可产出偏好对；安全 rubric 显式化</td>
+<td></td>
+</tr>
+<tr>
+<td>23</td>
+<td></td>
+<td><strong>RLAIF / d-RLAIF</strong>（Lee 2023）</td>
+<td>人标偏好不可扩展</td>
+<td>LLM-as-judge 产出偏好；d-RLAIF 直接在线查 judge、干掉 RM</td>
+<td></td>
+</tr>
+<tr>
+<td>24</td>
+<td></td>
+<td><strong>Self-Rewarding LM</strong>（Yuan 2024）</td>
+<td>judge 也需要迭代</td>
+<td>策略模型自评自奖，策略与内部 judge 同步进步</td>
+<td></td>
+</tr>
+<tr>
+<td>25</td>
+<td></td>
+<td><strong>Filtered DPO</strong>（Morimura 2024）</td>
+<td>偏好对本身是噪声</td>
+<td>删掉「优劣不明显」的对 —— 偏好数据清洗最低成本的一刀</td>
+<td></td>
+</tr>
+<tr>
+<td>26</td>
+<td></td>
+<td><strong>RL-THF</strong>（Xu 2025）</td>
+<td>标注预算怎么花</td>
+<td>定向标注难例以最大化预算效用</td>
+<td></td>
+</tr>
+<tr>
+<td>27</td>
+<td></td>
+<td><strong>RewardBench</strong>（2024）</td>
+<td>RM 好不好怎么知道</td>
+<td>奖励模型的评测集，做 RM 时的必备体检项</td>
+<td></td>
+</tr>
+<tr>
+<td>28</td>
+<td></td>
+<td><strong>Bae et al. 2025</strong>（在线难度过滤）</td>
+<td>RLVR 里 prompt 难度漂移</td>
+<td>保留 pass-rate 处于中段带的 prompt、异步补采样保持 batch 恒定，AIME 上最高 +10pp 且步数更少。§4.8 里可直接落地的规则</td>
+<td></td>
+</tr>
+<tr>
+<td>29</td>
+<td><strong>推理数据</strong></td>
+<td><strong>PAL</strong>（Gao 2023）/ <strong>PoT</strong>（Chen 2023）</td>
+<td>自然语言算不准</td>
+<td>把计算外包给程序解释器 —— 「可验证」的最早形态之一</td>
+<td></td>
+</tr>
+<tr>
+<td>30</td>
+<td></td>
+<td><strong>BiRM</strong>（Chen 2025）</td>
+<td>过程奖励只看历史</td>
+<td>双向过程奖励，同时预测未来成功概率</td>
+<td></td>
+</tr>
+<tr>
+<td>31</td>
+<td></td>
+<td><strong>DCoT</strong>（Puerto 2025）</td>
+<td>单链推理无法自纠</td>
+<td>一次推理内产出多条不同链，支持自我纠错</td>
+<td></td>
+</tr>
+<tr>
+<td>32</td>
+<td></td>
+<td><strong>Repairity</strong>（Tang 2025）</td>
+<td>蒸馏来的推理轨迹质量参差</td>
+<td>系统性过滤低质轨迹，只留高质样本</td>
+<td></td>
+</tr>
+<tr>
+<td>33</td>
+<td></td>
+<td><strong>He et al. 2025</strong>（步骤级错误率）</td>
+<td>答案对但过程错</td>
+<td>步骤级错误率显著影响效果 → 按逻辑错误率剔除样本。答案级验证不够用的实证依据</td>
+<td></td>
+</tr>
+<tr>
+<td>34</td>
+<td><strong>综述打底</strong></td>
+<td><strong>Albalak 2024</strong>（Data Selection 综述）</td>
+<td>选择方法的全景</td>
+<td>补全你在 Selection 一块的方法族地图</td>
+<td><a href="mirrors/668d8051_mirror.html">映照 8.2</a></td>
+</tr>
+<tr>
+<td>35</td>
+<td></td>
+<td><strong>Du 2024</strong>（数据合成与增强综述）</td>
+<td>合成数据的全景</td>
+<td>同上，合成侧</td>
+<td><a href="mirrors/0102daf6_mirror.html">映照 7.8</a></td>
+</tr>
+<tr>
+<td>36</td>
+<td></td>
+<td>本仓库对应的 <strong>JCST 数据准备综述</strong></td>
+<td>本图谱的原始底本</td>
+<td>遇到本文档某处交代不清时，回去查它的对应章节</td>
+<td><a href="mirrors/0aa2ed05_mirror.html">映照 7.0</a></td>
+</tr>
+<tr>
+<td>37</td>
+<td><strong>数据集案例</strong><br>（读 workflow<br>不读列表）</td>
+<td><strong>Dolma</strong>（Soldaini 2024）</td>
+<td>3T token + 模块化工具链</td>
+<td>可复现流水线的标杆，工具比语料更值钱</td>
+<td></td>
+</tr>
+<tr>
+<td>38</td>
+<td></td>
+<td><strong>RedPajama-V2</strong>（2023）</td>
+<td>80+ CC 快照 + 40+ 质量信号</td>
+<td><strong>不预先过滤、只发信号</strong>，让下游自己定阈值 —— 这个设计思路值得抄</td>
+<td></td>
+</tr>
+<tr>
+<td>39</td>
+<td></td>
+<td><strong>Nemotron-CC v2</strong>（2025）</td>
+<td>时效刷新</td>
+<td>多快照 + LLM 改写 + 全局去重，~6.586T token；CPT 刷新的现代配方</td>
+<td></td>
+</tr>
+<tr>
+<td>40</td>
+<td></td>
+<td><strong>Infinity-Instruct</strong>（2025）</td>
+<td>通用 SFT 集</td>
+<td>两阶段：&gt;100M 池混合选择去重 → 指令进化 + 诊断式过滤</td>
+<td></td>
+</tr>
+<tr>
+<td>41</td>
+<td></td>
+<td><strong>OpenMathInstruct-2</strong>（Toshniwal 2024）</td>
+<td>数学 SFT 集</td>
+<td>14M 题解对的构造与验证方式</td>
+<td></td>
+</tr>
+<tr>
+<td>42</td>
+<td></td>
+<td><strong>KodCode-V1</strong>（2025）</td>
+<td>代码 SFT/RL 集</td>
+<td>合成任务 → 可验证解 + 单测 → 自动评测 → 去重 → 多风格；「可验证性从构造阶段就设计进去」的样板</td>
+<td></td>
+</tr>
+<tr>
+<td>43</td>
+<td><strong>评测口径</strong><br><span class="sup">补充</span></td>
+<td><strong>OLMES</strong>（Gu 2024）</td>
+<td>换个答题格式就差好几个点</td>
+<td>CF vs MCF 的区分；你的消融结论能否被别人复现，先看这条。详见 §4.9 深入</td>
+<td><a href="mirrors/479148ca_mirror.html">映照 8.2</a></td>
+</tr>
+<tr>
+<td>44</td>
+<td></td>
+<td><strong>Paloma</strong>（Magnusson 2023）</td>
+<td>分域 ppl 怎么测才可比</td>
+<td>给 DoReMi 那类「逐域看 log-ppl」的做法提供现成口径，省得自建 held-out 集各域样本量不可比</td>
+<td><a href="mirrors/e236aa0e_mirror.html">映照</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>读法提醒</strong>：第 37–42 行这批数据集，<strong>只看 pipeline 图和每步保留率</strong>，不要读源列表。Yildiz 2024（域顺序）原在本组 CPT 内，已上调至 Tier 1 #12。长上下文 / 检索类的 12 篇 benchmark 不进本表，见 §4.9 末的「长上下文 / 检索类评测专题」—— 它们是验收口径而非阅读目标。</p>
+<h3 id="tier-3">Tier 3：知道即可</h3>
+<p>ClueWeb22、CulturaX、GlotCC、HPLT v2、Common Corpus、Zyda-2（大规模语料的存在与规模）；GenDedup、TLSH、TF-IDF 去重等小众变体；EL2U / LoGra / QLESS（知道影响力方法有降本路线即可）；PMC-LLaMA / Me-LLaMA / Biomed-Enriched / AstroMLab / FinPythia / Sailor / Glot500（垂域与语言 CPT 的样例，按需查）；ToolBench / WebWalkerQA / SWE-bench 系列（做 agent 数据时再读）；MinerU（用工具而非读论文）。</p>
+<h3 id="vs">「基础 vs 进阶」标记（刚入职先读哪篇）</h3>
+<blockquote>
+<p><strong>两张表口径不同，别互相套用</strong>：Tier 1/2/3 是<strong>全局阅读优先级</strong>（这篇对整个岗位有多重要）；本表是<strong>单个问题域内的入门顺序</strong>（想搞懂这个问题从哪篇入手）。因此"基础"不必然是 Tier 1——CPT 就是例子：整体优先级低于预训练主线，但你一旦要做 CPT，它们就是该读的第一篇。方括号标注了每篇所在的位置。</p>
+</blockquote>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>问题</th>
+<th>基础（先读）</th>
+<th>进阶（后读）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>总纲</td>
+<td>Longpre 2023《A Pretrainer's Guide》[T1 #1]</td>
+<td>DCLM [T1 #8]（学"怎么公平比较两份数据"）</td>
+</tr>
+<tr>
+<td>去重</td>
+<td>Lee et al. 2021 [T1 #4] + MinHash/LSH 原理 [T1 #4 附读]</td>
+<td>SemDeDup [T1 #5] → D4 → SoftDedup → GenDedup → Mosaic Memory [均 T2]</td>
+</tr>
+<tr>
+<td>质量</td>
+<td>C4 规则 [T1 #2] + CCNet [T1 #3] + FineWeb [T1 #7]</td>
+<td>Ultra-FineWeb → JQL → QuaDMix [均 T2，机制见 §4.1 深入]</td>
+</tr>
+<tr>
+<td>选择</td>
+<td>LIMA [T1 #13] + IFD [T2]</td>
+<td>LESS [T2] → LoGra/QLESS [T3] → 影响力理论</td>
+</tr>
+<tr>
+<td>配比</td>
+<td>The Pile 的 22 源配比表 [T1 #6]（读法：只看配比与理由，别背源名）</td>
+<td>DoReMi [T1 #9] → Data Mixing Laws / RegMix [T1 #10]，对比见 §4.4 深入</td>
+</tr>
+<tr>
+<td>顺序</td>
+<td>Yildiz 2024 [T1 #12]</td>
+<td>退火配方（YuLan-Mini 等 [T2]），机制见 §4.11</td>
+</tr>
+<tr>
+<td>规模</td>
+<td>Chinchilla [T1 #11]</td>
+<td>data-constrained scaling（Muennighoff 2023）[T2]；MoE 下的差异见 §4.10</td>
+</tr>
+<tr>
+<td>CPT</td>
+<td>TemporalWiki [T2]</td>
+<td>EntiGraph / Reasoning CPT / TRAIT [均 T2]</td>
+</tr>
+<tr>
+<td>SFT</td>
+<td>Self-Instruct [T1 #14] + LIMA [T1 #13]</td>
+<td>WizardLM [T1 #14] → WebR → BARE [均 T2]</td>
+</tr>
+<tr>
+<td>RL 数据</td>
+<td>DeepSeek-R1（数据视角）[T1 #15]</td>
+<td>DAPO [T1 #15] → Bae 2025 → PF-PPO [均 T2]</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="part-7">Part 7. 学习前置知识</h2>
+<div class="part-intro"><strong>本节导语（看论文卡壳时来这里“查缺口”，别从头补微积分）：</strong>很多新同学读 DoReMi、LESS 或 RLVR 论文看不懂，以为是自己太笨，其实往往只是缺了某个具体小前置（比如不懂假设检验、不懂 tokenizer fertility 或 GRPO 组内优势）。这章帮你标清每项基础只需学到“够用”还是必须“精通”，<strong>尤其推荐直奔 §7.7 前置依赖图</strong>，哪篇论文卡壳就按图精准补哪块。</div>
+<p>标注要求：<strong>够用</strong>=知道概念能看懂论文；<strong>熟练</strong>=能自己实现/调参；<strong>精通</strong>=能设计与判断。</p>
+<h3 id="71">7.1 数学基础</h3>
+<ul>
+<li>概率与统计：分布、期望方差、大数定律、假设检验与置信区间 —— <strong>熟练</strong>。理由：所有消融实验的结论都依赖"这个差异是否显著"，这是最常被忽视又最致命的短板。</li>
+<li>线性代数：向量空间、内积/余弦相似度、矩阵分解、低秩投影 —— <strong>够用</strong>（低秩是 LoGra 类方法的核心）。</li>
+<li>优化：梯度下降、学习率调度、Adam —— <strong>够用</strong>（理解退火与影响力方法的前提）。</li>
+<li>信息论：熵、交叉熵、KL、困惑度 —— <strong>熟练</strong>。PPL 是最常用的质量代理信号，必须知道它偏好什么。</li>
+</ul>
+<h3 id="72">7.2 机器学习基础</h3>
+<ul>
+<li>分类器与评估：precision/recall/AUC、阈值选择、类别不平衡 —— <strong>精通</strong>。理由：质量过滤本质就是一个二分类系统的阈值工程。</li>
+<li>泛化与过拟合、训练/验证/测试划分 —— <strong>熟练</strong>（污染问题的理论根基）。</li>
+<li>聚类与最近邻检索：k-means、LSH、ANN —— <strong>熟练</strong>（去重与多样性选择的基础设施）。</li>
+<li>主动学习与 coreset 思想 —— <strong>够用</strong>。</li>
+</ul>
+<h3 id="73">7.3 深度学习基础</h3>
+<ul>
+<li>Transformer 结构、attention 计算与复杂度 —— <strong>熟练</strong>（理解长文本数据为何昂贵、LADM 在测什么）。</li>
+<li>训练动力学：batch size、学习率、warmup、annealing、梯度累积 —— <strong>熟练</strong>。</li>
+<li>影响力函数 / 梯度相似度的直觉 —— <strong>够用</strong>。</li>
+</ul>
+<h3 id="74-llm">7.4 LLM 基础</h3>
+<ul>
+<li>Tokenizer 与 BPE、fertility 概念 —— <strong>熟练</strong>（token 口径 vs 文档口径的坑）。</li>
+<li>训练三阶段（PT / CPT / Post-training）各自目标与规模 —— <strong>精通</strong>（这是你的地图主轴）。</li>
+<li>SFT / DPO / PPO / GRPO 的数据接口（各自需要什么形态的数据）—— <strong>熟练</strong>。</li>
+<li>记忆与泛化、scaling law —— <strong>熟练</strong>。</li>
+<li>评测体系：MMLU / GSM8K / MATH / HumanEval / SWE-bench 的构造方式与已知缺陷 —— <strong>精通</strong>。理由：你所有决策的仪表盘就是这些指标，不懂它们的偏差等于闭眼开车。</li>
+</ul>
+<h3 id="75">7.5 数据工程基础</h3>
+<ul>
+<li>大规模文本处理：Spark 或 Ray、分片、shuffle 成本直觉 —— <strong>够用</strong>。</li>
+<li>常用工具链：Data-Juicer、NeMo Curator、Dolma Toolkit、DataFlow、Trafilatura、MinerU、Presidio —— <strong>熟练</strong>（至少各跑通一次 demo）。</li>
+<li>数据格式与存储：JSONL、Parquet、WebDataset、列式存储的读取代价 —— <strong>够用</strong>。</li>
+<li>可复现工程：数据版本、数据卡（data card）、算子级统计留档 —— <strong>熟练</strong>。</li>
+</ul>
+<h3 id="76-llm">7.6 LLM 数据策略基础（本文档的主体）</h3>
+<ul>
+<li>Quality / Dedup / Selection / Mixture / Curriculum / Evaluation / Contamination / Compliance —— <strong>精通</strong>其中 Quality、Dedup、Mixture、Evaluation 四项；其余<strong>熟练</strong>。</li>
+<li>消融实验设计（对照组、单变量、随机种子、显著性）—— <strong>精通</strong>。这是把上面所有知识变成可信结论的唯一通道。</li>
+</ul>
+<h3 id="77">7.7 前置依赖图（为什么你现在看不懂某篇论文）</h3>
+<pre><code class="language-text">LESS / LoGra（影响力选择）
+├── 前置：梯度、Adam、低秩投影、influence function 直觉
+└── 若看不懂，通常是缺&quot;梯度相似度 ≈ 训练收益&quot;这一层直觉
+
+DoReMi / RegMix（配比）
+├── 前置：分布鲁棒优化(DRO) 或 回归外推 + 消融实验设计
+└── 若看不懂，通常是缺&quot;loss 可以被建模为配比的函数&quot;这一层认知
+
+SemDeDup / D4
+├── 前置：embedding、k-means、余弦相似度阈值
+└── 难点其实在&quot;阈值与簇大小的耦合&quot;，不在算法
+
+QuaDMix
+└── 前置：质量打分 + 配比优化两条线都要先懂，否则只能看懂标题
+
+Bae et al. 2025（在线难度过滤）
+└── 前置：GRPO 的组内优势计算方式；不懂这个就看不出&quot;为什么全对全错没梯度&quot;
+</code></pre>
+<hr />
+<h2 id="part-8-50">Part 8. 实际工作问题地图（50+）</h2>
+<div class="part-intro"><strong>本节导语（你的“线上急诊手册”，遇到真实难题直接 Ctrl+F 对号入座）：</strong>真正干活时，老板和算法同事不会问你“请背诵 QuaDMix 公式”，只会甩来一句“数据翻倍怎么不涨点？”“提高质量阈值中文怎么掉了？”。这里收录了 80+ 条一线高频真问题，每条都直接给出<strong>所属模块 → 背后根因 → 对症解法/论文</strong>，建议收藏起来随时当排障字典用。</div>
+<p>格式：<strong>问题 → 所属节点 → 根因方向 → 可用方法/论文</strong>。</p>
+<h3 id="a1">规模与预算（A1）</h3>
+<ol>
+<li>数据量翻倍但指标没涨 → A1+A3+A5 → 增量多为重复或与目标能力无关 → 先查去重率与域分布，再看 Chinchilla 是否已过最优点 <span class="sup">补充</span></li>
+<li>只有 500 亿 token，模型该做多大 → A1 → 参数-数据配比 → Chinchilla <span class="sup">补充</span></li>
+<li>垂域语料只有 20 亿 token，能重复训几遍 → A1 → 多 epoch 收益衰减 → Muennighoff 2023 <span class="sup">补充</span></li>
+<li>砍掉 90% 数据还能不能训 → A1+A2 → 质量-数量权衡 → DCLM、FineWeb 的保留率消融</li>
+<li>采购一批第三方数据要不要买 → A8+A3 → 先估重叠率与边际价值 → 与现有语料交叉去重 + proxy 消融</li>
+</ol>
+<h3 id="a2">质量与过滤（A2）</h3>
+<ol start="6">
+<li>质量阈值为什么定 0.75 而不是 0.85 → A2 → 保留率-效果曲线的拐点 → FineWeb-Edu 式分档消融</li>
+<li>提高质量阈值后中文能力掉了 → A2+A5 → 高分样本域分布偏斜，破坏配比 → QuaDMix 思路</li>
+<li>质量分类器把代码和数学都判成低质 → A2 → 正例定义偏见（以百科腔为标准）→ 分域分别训打分器</li>
+<li>低资源语言没有质量分类器可用 → A2 → 跨语言迁移失效 → JQL</li>
+<li>LLM judge 打分太贵，全量跑不动 → A2 → 需要蒸馏降本 → Ultra-FineWeb、FineWeb-Edu</li>
+<li>规则过滤到底该保留哪些规则 → A2 → 规则误伤统计 → C4/Gopher 规则 + 逐规则保留率与抽样</li>
+<li>论坛口语数据 PPL 很高，要不要删 → A2 → PPL 偏好百科腔 → 换分类器信号，别只用 PPL</li>
+<li>怎么给"质量"下一个可落地的定义 → A2 → 用下游效果反定义 → Ultra-FineWeb 的 verification 思路</li>
+</ol>
+<h3 id="a3">去重（A3）</h3>
+<ol start="14">
+<li>为什么必须去重 → A3 → 算力/记忆/多样性/污染四条 → Lee et al. 2021</li>
+<li>去重阈值 0.8 会不会砍掉长尾知识 → A3 → 硬删的信息损失 → 改用 SoftDedup 或抽样人工核查</li>
+<li>做了 MinHash 还需要语义去重吗 → A3 → 改写型重复 n-gram 不相似 → SemDeDup</li>
+<li>去重后模型还是逐字背出训练文本 → A3 → 模糊去重不充分 → Mosaic Memory</li>
+<li>跨数据集去重应该先删哪一侧 → A3 → 保留高质量源的副本 → 定义源优先级顺序</li>
+<li>代码数据怎么去重（fork 很多） → A3 → 结构性重复 → git hash（The Stack）+ Levenshtein（PaLM）</li>
+<li>去重算不动，10T token 内存爆 → A3（工程）→ LSHBloom、NeMo Curator FED</li>
+</ol>
+<h3 id="a4">选择（A4）</h3>
+<ol start="21">
+<li>SFT 数据该用 1 万条还是 100 万条 → A4 → 边际收益递减 → LIMA vs 大规模集的对照</li>
+<li>想专项提升代码能力，怎么从大池子里选 → A4 → 面向目标任务的影响力 → LESS</li>
+<li>各种选择方法打不过随机采样 → A4 → 缺公平预算对照 → 必须设 random baseline</li>
+<li>没有标注预算，怎么估样本价值 → A4 → 模型自评 → IFD、Cherry、SelectIT</li>
+<li>选出来的样本高度同质 → A4 → 只优化质量未管多样性 → coreset / submodular / D4</li>
+<li>影响力方法显存不够 → A4（工程）→ LoGra、QLESS</li>
+</ol>
+<h3 id="a5a6">配比与课程（A5、A6）</h3>
+<ol start="27">
+<li>为什么中文占 30% 而不是 50% → A5 → 目标能力的边际贡献 + 可用量约束 → RegMix / Data Mixing Laws <span class="sup">补充</span></li>
+<li>为什么数学只占 5% → A5 → 边际收益在 5% 后转平且挤压其他域 → 小模型配比扫描</li>
+<li>加了数学数据，中文知识掉点 → A5 → 能力跷跷板（预算竞争）→ DoReMi 的最坏域视角 <span class="sup">补充</span></li>
+<li>低资源语言要不要上采样、上采样多少 → A5 → 温度采样 T 的选择 → CulturaX / Glot500 实践</li>
+<li>配比调优要跑多少组实验 → A5 → 回归外推替代穷举 → RegMix <span class="sup">补充</span></li>
+<li>文档占比 30%，为什么 token 占比只有 20% → A5 → tokenizer fertility 差异 → 统一用 token 口径 <span class="sup">补充</span></li>
+<li>同样的配比，换了顺序效果差很多 → A6 → 域顺序影响遗忘与迁移 → Yildiz 2024</li>
+<li>高质量数据该均匀撒还是最后退火 → A6 → 退火期数据权重更高 → YuLan-Mini 式分阶段配方 <span class="sup">部分补充</span></li>
+<li>训练中期发现配比错了，要不要重训 → A6+A8 → 用后续阶段/退火纠偏而非重训 → CPT + annealing</li>
+</ol>
+<h3 id="a7">长文本（A7）</h3>
+<ol start="36">
+<li>为什么长文本要分 16K/32K/64K 桶 → A7 → 长度分布与显存/吞吐约束 → 长度分桶实践 <span class="sup">补充</span></li>
+<li>长文本数据从哪来（自然长文太少） → A7+B2 → 文档解析 + 拼接 → MinerU；注意拼接的伪长依赖</li>
+<li>Packing 会不会让不相关内容互相干扰 → A7 → 窗口内语境串扰 → TFP</li>
+<li>怎么判断一条长文本是"真长依赖" → A7 → 长程注意力依赖度 → LADM</li>
+</ol>
+<h3 id="a8">评估与归因（A8）</h3>
+<ol start="40">
+<li>怎么判断一个数据集值不值得加入训练 → A8 → proxy 消融 + 重叠率 → Wang 2025、FinPythia</li>
+<li>小模型消融说没用，大模型上会不会有用 → A8 → 能力涌现导致外推失效 → 至少两个规模点验证</li>
+<li>held-out loss 降了但 benchmark 没动 → A8 → loss 与能力脱钩 → 两个指标都汇报</li>
+<li>某项能力涨了，是哪批数据的贡献 → A8 → 数据归因 → 留一消融 或 influence（LESS/LoGra）<span class="sup">部分补充</span></li>
+<li>怎么衡量数据多样性 → A8 → 覆盖度/聚类熵/域分布 → SemDeDup 的簇结构、D4</li>
+<li>新增知识到底进模型了吗 → A8+C6 → loss 下降可能只学到风格 → 闭卷事实探针评测</li>
+</ol>
+<h3 id="a9">污染（A9）</h3>
+<ol start="46">
+<li>指标突然涨很多，是不是污染了 → A9 → n-gram 扫描 → GPT-3(13-gram)/PaLM(8-gram 70%)/LLaMA-2(10-token) 口径</li>
+<li>污染扫描该用什么口径 → A9 → 口径本身是策略选择，需固化 → 选一套写入数据卡</li>
+<li>发现污染了怎么处理 → A9 → 优先从训练集删，其次换评测集 → Dodge 2021</li>
+<li>基准本身可信吗 → A9 → 捷径与标注问题 → SWE-bench+、SWE-bench illusion</li>
+<li>合成数据会不会间接泄露评测集 → A9+D6 → 教师模型可能已被污染 → 对合成数据同样做扫描 <span class="sup">补充</span></li>
+</ol>
+<h3 id="a10">合规与治理（A10）</h3>
+<ol start="51">
+<li>这批数据能不能商用 → A10 → license 审查 → Common Corpus、The Stack v2 license detect</li>
+<li>PII 怎么处理才算合规 → A10 → regex → NER → 分类器多层 → Presidio、ROOTS/WanJuan-CC 实践</li>
+<li>毒性过滤删太多导致某社群语料消失 → A10 → 过滤的公平性副作用 → Dodge 2021 的 C4 审计结论</li>
+<li>偏见怎么在数据层缓解 → A10 → 反事实数据增强 → CDA/CDS、Ngo 2021</li>
+<li>半年后别人怎么复现我这份数据 → A10 → 数据卡 + 算子级统计 → Dolma / RedPajama-V2 / DCLM 范式</li>
+</ol>
+<h3 id="cptc">CPT（C）</h3>
+<ol start="56">
+<li>垂域 CPT 后通用能力掉了 → C4 → 灾难性遗忘 → replay 比例 + AURORA-M 两阶段</li>
+<li>通用数据要混多少 → C4 → 需实测（常见 10–30%）→ 小规模扫描</li>
+<li>领域语料太少怎么办 → C6 → 提高单 token 信息密度 → WRAP、TRAIT、MIND、EntiGraph</li>
+<li>光喂原文模型学不会用 → C6 → 缺"如何应用知识"的监督 → TRAIT、Reasoning CPT</li>
+<li>时效性知识怎么更新 → C3 → 增量差分语料 → TemporalWiki、Nemotron-CC v2</li>
+<li>扩一门新语言要准备什么 → C2 → 语料 + 词表适配 → EMMA-500、Sailor、Nag 2024</li>
+<li>CPT 该按什么顺序喂多个域 → C1+A6 → 专精 vs 迁移的取舍 → Yildiz 2024</li>
+</ol>
+<h3 id="post-trainingd">Post-training（D）</h3>
+<ol start="63">
+<li>SFT 数据是自己标还是蒸馏 → D1 → 成本-质量-合规三角 → 四来源家族对比</li>
+<li>合成指令多样性不够 → D1/D6 → 种子与模板坍缩 → Evol-Instruct、Tree-Instruct、BARE</li>
+<li>推理数据里有错误步骤要不要删 → D5 → 步骤级错误率影响显著 → Repairity、He 2025</li>
+<li>Reward model 不准 → D3 → 标注一致性与校准 → RewardBench、Filtered DPO、RL-THF</li>
+<li>标注预算有限该标哪些 → D2 → 投给难例 → RL-THF</li>
+<li>RL 训练不动，loss 没信号 → D4 → prompt 全对或全错 → pass-rate ∈[0.2,0.8]，DAPO、Bae 2025</li>
+<li>verifier 有假阳性，模型学会作弊 → D4 → 奖励可验证性不足 → 强制格式 + 人工核验 verifier + PF-PPO</li>
+<li>能不能全用合成数据 → D6 → 多样性坍缩与崩塌风险 → BARE、SYNTHETIC-1 的 verifier 校验 <span class="sup">部分补充</span></li>
+<li>Agent 轨迹数据怎么造 → D7 → 自动构造 + 可验证检查 → ToolBench、KodCode、SWE-bench Verified</li>
+</ol>
+<h3 id="a11">架构耦合（A11）<span class="sup">补充</span></h3>
+<ol start="72">
+<li>我们要训 MoE，数据量还按 Chinchilla 算吗 → A11+A1 → total vs active params 的口径问题 → Clark 2022、统一 dense/sparse scaling law</li>
+<li>dense 上调好的配比搬到 MoE 上失效了 → A11 → 架构假设已变，且可能有 token dropping → 要实际域分布统计对账</li>
+<li>同一个 batch 该混多个域还是按域分块 → A11+A6 → load balancing 是 batch 级的 → MoE 上必须实测两种方案</li>
+<li>有人说专家会按语言分化，真的吗 → A11 → 证据互相矛盾 → NLLB 支持 / ST-MoE 反对 / PanGu-Σ 显式绑定</li>
+<li>MoE 的 SFT 数据量要不要和 dense 不同 → A11 → 容量大更易过拟合 → ST-MoE，需单独消融</li>
+<li>配比按理该有效但实测没效，还能怀疑什么 → A11 → 实际训到的分布 ≠ 配方分布 → 查 capacity factor 与 token dropping</li>
+</ol>
+<h3 id="a2-a5">质量 × 配比耦合（A2 × A5）</h3>
+<ol start="78">
+<li>提高质量阈值后某个域几乎没了 → A2×A5 → 各域存活率差异导致分布偏斜 → <strong>先列各域存活率表</strong>（零成本诊断），再考虑按域分设阈值 / QuaDMix（§4.4 深入）</li>
+<li>想把某域调回 30%，但池子里剩量不够 → A2×A5 → 过滤已经改造了可选池 → 重复采样（等于偷偷加 epoch）还是放宽该域阈值，二选一要显式决策</li>
+<li>为什么某域最终只占 X% → A2×A5 → 可能不是策略选择，而是"过滤后就剩这么多" → 存活率表就是答案</li>
+<li>换了一套质量准则后，原来调好的配比还能用吗 → A2×A5 → 不同质量准则下最优配比不同（QuaDMix 实验结论）→ 必须重调</li>
+</ol>
+<hr />
+<h2 id="part-9">Part 9. 三个月学习路径</h2>
+<div class="part-intro"><strong>本节导语（光看不练假把式：3 个月从新人到能独立拍板配方的施工图）：</strong>数据策略不是背书岗位，而是靠实验和数字说话的实干岗位。这章把你入职前 12 周拆成 5 个带明确“硬产出”的里程碑——从第 1 周摸清团队家底，到第 6~8 周亲手搭出 proxy 消融流水线，再到第 11~12 周独立解真实业务问题。照着走完，你就具备了转正和独当一面的硬底气。</div>
+<p>原则：<strong>每个阶段都必须有动手产出</strong>，否则停留在"知道问题存在"而到不了"能解决"。</p>
+<h3 id="1-12">第 1 阶段（第 1–2 周）：建立基础概念与地图</h3>
+<ul>
+<li>读：本文档 Part 1/2/5 反复读三遍，直到能凭记忆画出 §5.1 的生命周期链。</li>
+<li>读：Longpre 2023《A Pretrainer's Guide》+ 本仓库 README（两轴分类 + 阶段对照表）+ surveys 页。</li>
+<li>补前置：§7.4 的训练三阶段与评测体系；§7.1 的假设检验。</li>
+<li><strong>产出</strong>：一页纸，写清"我们团队当前模型的数据现状"——源清单、各源占比、清洗算子、评测集列表。找同事对一遍，错的地方就是你的知识缺口清单。</li>
+</ul>
+<h3 id="2-35-quality-dedup">第 2 阶段（第 3–5 周）：理解核心数据问题（Quality / Dedup）</h3>
+<ul>
+<li>读：C4 → CCNet → Lee 2021 → FineWeb → SemDeDup → Mosaic Memory。</li>
+<li>动手：拿 10–50GB 中文 + 英文 web 数据，用 Data-Juicer 或自写脚本走完：语言 ID → 规则过滤 → PPL → 分类器 → exact 去重 → MinHash 去重。<strong>每一步记录保留率并抽样 100 条人读</strong>。</li>
+<li><strong>产出</strong>：一份「保留率-抽样质量」报告 + 你自己的规则集与阈值，并能解释每个阈值的依据。</li>
+</ul>
+<h3 id="3-68">第 3 阶段（第 6–8 周）：选择、配比与评估（本岗位的核心）</h3>
+<ul>
+<li>读：DCLM → DoReMi → RegMix / Data Mixing Laws → Chinchilla → LIMA → LESS。</li>
+<li>动手（最重要的一步）：搭一条 <strong>proxy 消融流水线</strong>——固定小模型（0.1–0.5B）、固定 token 预算、固定评测集、≥2 个随机种子。用它跑三组实验：
+  1. 质量阈值三档（top 10%/20%/40%）
+  2. 配比扫描（比如中文占比 20/30/40/50%）
+  3. 随机采样 vs 某个选择方法（公平预算）</li>
+<li><strong>产出</strong>：一份能回答"为什么是这个配比"的实验报告，含敏感性分析（最优点邻域内效果变化多大）。这份东西基本等于你转正材料。</li>
+</ul>
+<h3 id="4-910-workflow">第 4 阶段（第 9–10 周）：理解数据集案例（读 workflow，不背名字）</h3>
+<ul>
+<li>读 datasets 页，但只读 <strong>Workflow detail 列</strong>。对下列六份逐一画出流程图并标注每步保留率（能查到的部分）：FineWeb、Dolma、RedPajama-V2、Nemotron-CC v2、Infinity-Instruct、KodCode-V1。</li>
+<li>对比：为什么 Dolma 强调模块化与可复现，而 Nemotron-CC v2 强调多快照 + LLM 改写？答案在它们各自的目标（研究可比性 vs 新鲜度与信息密度）。</li>
+<li><strong>产出</strong>：一张对比表——六份数据的目标、关键算子、独特取舍。以后设计新配方时直接照着挑。</li>
+</ul>
+<h3 id="5-1112">第 5 阶段（第 11–12 周）：分析真实业务问题</h3>
+<ul>
+<li>读：CPT 线（Yildiz 2024、AURORA-M、WRAP、TRAIT）+ Post-training 线（Self-Instruct、WizardLM、DeepSeek-R1 数据视角、DAPO、Bae 2025）。</li>
+<li>动手：挑一个团队正在遇到的真实问题（大概率是 Part 8 里的某条），走完完整链路：<strong>指标现象 → 能力缺口假设 → 数据根因假设 → 定位到本地图节点 → 选方法 → 设计消融 → 出结论 → 给配方建议</strong>。</li>
+<li><strong>产出</strong>：一份完整的数据策略提案，含备选方案与风险。</li>
+</ul>
+<h3 id="_7">贯穿全程的三个习惯</h3>
+<ol>
+<li><strong>任何结论都带保留率、样本抽样和显著性</strong>。没有这三样的结论在这个岗位上不算结论。</li>
+<li><strong>维护一份自己的"阈值台账"</strong>：每个过滤/去重/配比参数的当前值、依据实验、上次修改时间。这是团队里最稀缺的资产。</li>
+<li><strong>每读一篇论文回答五问</strong>：解决什么问题 / 以前的方法为什么不够 / 用了什么方法 / 实验说明了什么 / 对我们的配方有什么启发。第五问答不出来就不要记进笔记。</li>
+</ol>
+<h3 id="_8">最终要形成的思维链路</h3>
+<pre><code class="language-text">模型出现问题（某指标掉点 / 某能力弱）
+      ↓
+能力缺什么？（拆到可测量的评测集）
+      ↓
+数据可能有什么问题？（覆盖不足 / 质量差 / 配比被挤压 / 污染 / 形式不对）
+      ↓
+属于本地图哪个节点？（A1–A10 / B / C / D）
+      ↓
+根因是什么？（用统计 + 抽样验证假设，不靠猜）
+      ↓
+有哪些数据策略可解？（Part 4 的方法族）
+      ↓
+有哪些论文支持？（Part 6 的 Tier 1/2）
+      ↓
+怎么设计实验验证？（proxy 消融流水线，单变量 + 对照 + 多种子）
+      ↓
+最终数据方案（配方 + 阈值 + 配比 + 顺序 + 风险与回退）
+</code></pre>
+<hr />
+<h2 id="_9">附：一页速查卡</h2>
+<div class="part-intro"><strong>本节导语（开会汇报、评审方案前最后扫一遍的 7 条防翻车铁律）：</strong>当你准备把一套数据配方发给团队评审或提交上卡训练前，花 30 秒对照下面 7 条铁律做“起飞前检查”——绝大多数线上翻车和评审被问哑，都能提前在这里拦截下来。</div>
+<ul>
+<li>定位问题：先问"这是样本粒度（Selection）、分布粒度（Mixture）还是时间粒度（Curriculum）的问题？"——这一问能解决多数混淆。</li>
+<li>任何"效果提升"结论：先过污染扫描，再看是否有 random baseline，再看种子数。</li>
+<li>任何阈值：必须有保留率-效果曲线 + 被砍内容画像 + <strong>各域存活率表</strong>（差异超 3 倍即已发生分布偏斜）。</li>
+<li>任何配比：必须用 token 口径，必须给敏感性分析。</li>
+<li>任何新语料：先 proxy model 小规模验证，再放量。</li>
+<li>数据结论在实测中不成立时：除了怀疑数据，还要怀疑<strong>架构假设是否变了</strong>（dense→MoE、token dropping、tokenizer 换了）。见 §4.10。</li>
+<li>本领域的通用节律：<strong>引入更强信号 → 效果提升 → 成本不可接受 → 蒸馏/压缩降本 → 成为新基线</strong>。看到一篇很贵的方法，就去找它的降本后继工作。</li>
+</ul></main>
+</div>
+<a id="top" href="#" title="回到顶部">&#8593;</a>
+<script>
+const links=[...document.querySelectorAll('#toc a')];
+const heads=links.map(a=>document.getElementById(a.hash.slice(1))).filter(Boolean);
+const onScroll=()=>{let cur=null;for(const h of heads){if(h.getBoundingClientRect().top<120)cur=h;}
+links.forEach(a=>a.classList.toggle('on',cur&&a.hash==='#'+cur.id));};
+document.addEventListener('scroll',onScroll,{passive:true});onScroll();
+</script>
+</body></html>

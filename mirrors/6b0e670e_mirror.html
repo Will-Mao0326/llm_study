@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | GPT：用生成式预训练提升语言理解能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | GPT：用生成式预训练提升语言理解能力">
+<meta property="og:description" content="作者证明：先在海量无标注文本上训练一个能&quot;预测下一个词&quot;的语言模型，再用少量标注数据针对具体任务做微调，就能在12个语言理解任务中的9个上刷新最好成绩——而且模型结构几乎不用改。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者证明：先在海量无标注文本上训练一个能&quot;预测下一个词&quot;的语言模型，再用少量标注数据针对具体任务做微调，就能在12个语言理解任务中的9个上刷新最好成绩——而且模型结构几乎不用改。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">GPT：用生成式预训练提升语言理解能力</div>
+  <div class="hero-meta">Alec Radford, Karthik Narasimhan, Tim Salimans, Ilya Sutskever | OpenAI (Preprint, 2018)</div>
+  <div>
+    <span class="hero-type">学术论文（自然语言处理/深度学习）</span>
+    <span class="tag">自然语言处理</span> <span class="tag">预训练</span> <span class="tag">Transformer</span> <span class="tag">半监督学习</span> <span class="tag">迁移学习</span>
+  </div>
+  <div class="hero-sentence">作者证明：先在海量无标注文本上训练一个能"预测下一个词"的语言模型，再用少量标注数据针对具体任务做微调，就能在12个语言理解任务中的9个上刷新最好成绩——而且模型结构几乎不用改。</div>
+  <a class="source-link" href="https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.9</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一个老大难问题：标注数据太贵了</h4>
+<p>想象你要教一个AI理解语言。最直接的办法是给它看大量&quot;标准答案&quot;——比如上万条标好&quot;这句话是正面还是负面&quot;的句子。但问题来了：<strong>这些标注数据又贵又少</strong>。请人工标注既费时又费钱，很多领域根本凑不出足够的量。</p>
+<p>与此同时，互联网上有<strong>海量的无标注文本</strong>——书籍、网页、文章，取之不尽。于是一个自然的想法浮出水面：能不能让AI先从这些免费的原始文本里学到语言的规律，再拿去解决具体任务？</p>
+<p>换句话说，就像一个孩子先通过大量阅读积累语感，然后才去做具体的阅读理解题，而不是每种题型都从零学起。</p>
+<h4 class="md-h2">之前的人做到哪一步了</h4>
+<p>作者在Related Work中梳理了三条已有的技术路线：</p>
+<p><strong>第一条：词向量（Word Embeddings）。</strong> 这是当时最成功的做法，像Word2Vec、GloVe这些方法，从无标注文本里学出每个词的向量表示。但它的局限很明显——<strong>只能传递&quot;词级别&quot;的信息</strong>，没法捕捉句子甚至段落层面的深层语义。</p>
+<p><strong>第二条：无监督预训练。</strong> 也就是先训练一个模型作为&quot;好的起点&quot;，再微调。Dai等人、Howard和Ruder都用语言模型预训练来改进文本分类。但他们用的是LSTM（一种循环网络），<strong>这种网络&quot;记忆力&quot;有限，只能捕捉较短范围的信息</strong>。</p>
+<p><strong>第三条：辅助训练目标。</strong> 这是容易被忽略的一支。早在2008年，Collobert和Weston就尝试给主任务加上词性标注、命名实体识别等一堆辅助任务来帮助学习；后来Rei又给序列标注任务加了个辅助语言建模目标。这条路的思路是&quot;在训练时顺带做几件相关的事&quot;。</p>
+<h4 class="md-h2">卡住大家的两个难题</h4>
+<p>作者点明，要用好无标注文本，横在面前有两道坎：</p>
+<ol class="md-list" start="1">
+<li><strong>用什么目标去学最有效？</strong> 是让模型预测下一个词（语言建模）？还是做机器翻译？还是判断句子间的连贯性？当时的研究发现，<strong>每种目标在不同任务上各有胜负，没有统一的赢家</strong>。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>学到的东西怎么迁移到目标任务？</strong> 有的做法要为每个任务改模型结构，有的要设计复杂的训练流程，有的要加辅助目标——<strong>五花八门，没有共识</strong>。</li>
+</ol>
+<p>正是这两个不确定性，让&quot;半监督学习&quot;在NLP领域一直难以形成有效方案。这篇论文要做的，就是给出一套统一、简洁的答案。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">NLP的核心矛盾：无标注文本海量而廉价，标注数据稀缺而昂贵</span> | <span class="highlight-tag">已有三条路线（词向量、无监督预训练、辅助目标）各有局限，尤其词向量只能传递词级信息、LSTM记忆范围有限</span> | <span class="highlight-tag">两大未解难题：最优预训练目标是什么？如何有效迁移到下游任务？</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">词向量方法已被广泛用于提升多种NLP任务，但仅传递词级信息</span> | <span class="data-tag">语言建模、机器翻译、篇章连贯等不同预训练目标在不同任务上各有优劣，无统一赢家</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与方法概述
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一句话概括这篇论文的创新</h4>
+<p>作者提出了一个<strong>两阶段的半监督框架</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>第一阶段——生成式预训练（Generative Pre-Training，GPT的名字由来）</strong>：在海量无标注文本上训练一个Transformer语言模型，让它学会&quot;根据前文预测下一个词&quot;。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>第二阶段——判别式微调（Discriminative Fine-tuning）</strong>：把预训练好的模型拿到具体任务上，用少量标注数据做微调。</li>
+</ol>
+<h4 class="md-h2">关键差异：几乎不改结构</h4>
+<p>这套方案和前人最大的不同，在于<strong>迁移时几乎不改动模型结构</strong>。</p>
+<p>以前的做法是：针对不同任务（比如问答、文本蕴含），要在预训练模型上面搭一个专门定制的&quot;帽子&quot;结构。这样做等于每换一个任务就要重新设计和训练一批新参数。</p>
+<p>作者的巧思是：<strong>与其改模型，不如改输入</strong>。他们用一种叫&quot;遍历式&quot;（traversal-style）的方法，把各种结构化的输入（比如句子对、文档+问题+答案）统统转换成一段连续的词序列，喂给同一个预训练模型。这样一来，模型结构基本不动，只需要加一个简单的线性输出层。</p>
+<p><strong>直觉上，这就像一把万能钥匙</strong>：不是为每把锁配一把钥匙，而是把所有的锁都改造成能用同一把钥匙打开。</p>
+<h4 class="md-h2">为什么选Transformer而不是LSTM</h4>
+<p>作者特意选择了Transformer架构。相比循环网络（RNN/LSTM），<strong>Transformer有更结构化的&quot;记忆&quot;，能更好地处理文本中的长距离依赖</strong>。后面的实验会证明，这个选择对迁移效果至关重要。</p>
+<h4 class="md-h2">成绩单：12个任务赢了9个</h4>
+<p>这个&quot;任务无关&quot;的通用模型，打败了那些为每个任务量身定做的模型，在12个任务中的9个上刷新了当时的最好成绩（SOTA）。具体的绝对提升幅度包括：</p>
+<ul class="md-list">
+<li>常识推理（Stories Cloze Test）：<strong>+8.9%</strong></li>
+<li>问答（RACE）：<strong>+5.7%</strong></li>
+<li>文本蕴含（MultiNLI）：<strong>+1.5%</strong></li>
+<li>GLUE多任务基准：<strong>+5.5%</strong></li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两阶段框架：无监督生成式预训练 + 有监督判别式微调</span> | <span class="highlight-tag">核心创新是"改输入而非改结构"——用遍历式输入变换处理结构化任务，模型架构几乎不变</span> | <span class="highlight-tag">选用Transformer而非LSTM，以捕捉长距离依赖，这是迁移成功的关键</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">12个任务中9个达到SOTA</span> | <span class="data-tag">常识推理(Story Cloze)绝对提升8.9%</span> | <span class="data-tag">问答(RACE)绝对提升5.7%</span> | <span class="data-tag">文本蕴含(MultiNLI)绝对提升1.5%</span> | <span class="data-tag">GLUE多任务基准提升5.5%（从68.9提升到72.8）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                技术框架与模型细节
+            </h3>
+            <div class="section-content"><h4 class="md-h2">整体架构一览</h4>
+<p>下面这张图是全文的核心。左边是Transformer的架构和训练目标，右边展示了不同任务的输入如何被转换成统一的词序列格式。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6b0e670e_fig1.png" alt="Figure 1 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第4页)</figcaption>
+</figure></p>
+<h4 class="md-h2">第一阶段：无监督预训练</h4>
+<p>预训练的目标很朴素——<strong>根据前面的词，预测下一个词</strong>。给定一段文本的词序列 U，模型要最大化下面这个似然：</p>
+<p>$$L_1(U) = \sum_i \log P(u_i \mid u_{i-k}, \ldots, u_{i-1}; \Theta)$$</p>
+<p>这里的 k 是&quot;上下文窗口&quot;的大小，也就是往前看多少个词。本质上，这就是在做&quot;文字接龙&quot;——看前文，猜下一个字。</p>
+<p>模型用的是<strong>多层Transformer解码器</strong>（12层）。它的计算流程是：</p>
+<p>$$h_0 = U W_e + W_p$$</p>
+<p>$$h_l = \text{transformer\_block}(h_{l-1})$$</p>
+<p>$$P(u) = \text{softmax}(h_n W_e^T)$$</p>
+<p>这里有几个值得注意的技术点：</p>
+<ul class="md-list">
+<li>$W_e$ 是<strong>词嵌入矩阵</strong>，$W_p$ 是<strong>位置嵌入矩阵</strong>（告诉模型每个词在句子里的位置）。</li>
+<li>一个容易被忽略但很关键的细节：<strong>输出层复用了词嵌入矩阵的转置 $W_e^T$</strong>。也就是说，输入端把词转成向量的矩阵，和输出端把向量转回词概率的矩阵，是同一个（共享权重）。这是当时的常见设计，既节省了参数，也让输入输出的语义空间保持一致。</li>
+</ul>
+<h4 class="md-h2">第二阶段：有监督微调</h4>
+<p>预训练完成后，把模型搬到具体任务上。假设有一个标注数据集，每条样本是一段词序列 $x_1, \ldots, x_m$ 配一个标签 y。做法是：</p>
+<p>把输入喂进预训练模型，取最后一层Transformer的输出 $h_l^m$，接一个新的线性输出层（参数 $W_y$）来预测标签：</p>
+<p>$$P(y \mid x_1, \ldots, x_m) = \text{softmax}(h_l^m W_y)$$</p>
+<p>对应的优化目标是最大化：</p>
+<p>$$L_2(C) = \sum_{(x,y)} \log P(y \mid x_1, \ldots, x_m)$$</p>
+<h4 class="md-h2">一个小技巧：辅助语言建模目标</h4>
+<p>作者发现，在微调时<strong>顺便保留预训练的语言建模目标</strong>，会有两个好处：(a) 提升泛化能力，(b) 加速收敛。于是最终的目标是两者的加权组合：</p>
+<p>$$L_3(C) = L_2(C) + \lambda \cdot L_1(C)$$</p>
+<p>换句话说，微调时不只让模型学着做任务，还让它&quot;别忘了怎么接龙&quot;。</p>
+<h4 class="md-h2">输入变换：把结构&quot;拉直&quot;成序列</h4>
+<p>这是本文最妙的工程设计，思路来自Rocktäschel等人的&quot;遍历式&quot;方法。对不同任务，做法如下：</p>
+<ul class="md-list">
+<li><strong>文本蕴含</strong>：把前提句和假设句拼起来，中间用一个分隔符（$）隔开。</li>
+<li><strong>相似度</strong>：两个句子没有先后顺序，所以把两种顺序都拼一遍，各自过一遍模型，再把两个表示逐元素相加。</li>
+<li><strong>问答与常识推理</strong>：把文档、问题、每个候选答案拼成一串 [z; q; \$; a_k]，每个候选独立处理，最后用softmax选出概率最高的答案。</li>
+</ul>
+<p>所有变换都会加上随机初始化的开始符和结束符。<strong>关键在于：无论任务多复杂，最终都变成一段连续的词序列，用同一个模型处理。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练目标就是"文字接龙"——最大化根据前文预测下一词的似然</span> | <span class="highlight-tag">输出层复用词嵌入矩阵的转置(W_e^T)，实现输入输出权重共享，节省参数且统一语义空间</span> | <span class="highlight-tag">微调时保留辅助语言建模目标(λL_1)可提升泛化并加速收敛</span> | <span class="highlight-tag">遍历式输入变换把结构化输入"拉直"成连续序列，是几乎不改架构的核心手段</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">使用12层Transformer解码器</span> | <span class="data-tag">微调时仅需新增W_y和分隔符嵌入两类额外参数</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_1(U) = Σ_i log P(u_i | u_{i-k},...,u_{i-1}; Θ)</div><div class="formula-item">P(u) = softmax(h_n W_e^T)  (输出层与词嵌入共享权重)</div><div class="formula-item">P(y|x_1,...,x_m) = softmax(h_l^m W_y)</div><div class="formula-item">L_3(C) = L_2(C) + λ·L_1(C)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置
+            </h3>
+            <div class="section-content"><h4 class="md-h2">预训练语料：为什么选书？</h4>
+<p>作者用的是<strong>BooksCorpus数据集</strong>，包含7000多本未出版的书，涵盖冒险、奇幻、爱情等各种题材。</p>
+<p>这个选择大有讲究。书籍的一大特点是<strong>包含长段连续的文本</strong>——一个故事、一段论述可以连绵几百上千词。这让模型能学会依赖&quot;长距离信息&quot;。</p>
+<p>作者特意做了对比：另一个常用的数据集&quot;1B Word Benchmark&quot;（ELMo用的就是它）大小差不多，但它是<strong>在句子级别打乱的</strong>——这就破坏了长距离结构。作者的模型在BooksCorpus上取得了很低的困惑度18.4，说明它把语言规律学得相当好。</p>
+<h4 class="md-h2">模型规格</h4>
+<ul class="md-list">
+<li><strong>12层解码器结构的Transformer</strong>，带掩码自注意力</li>
+<li>隐藏状态768维，12个注意力头</li>
+<li>前馈网络内部维度3072</li>
+<li>优化器：Adam，最大学习率2.5e-4，前2000步线性预热后用余弦退火降到0</li>
+<li>训练100个epoch，每批64个长度512词的连续序列</li>
+<li>词表：用字节对编码（BPE），4万次合并</li>
+<li>正则化：残差、嵌入、注意力上都用0.1的dropout</li>
+<li>激活函数：GELU（高斯误差线性单元）</li>
+<li>位置编码：用可学习的位置嵌入，而非原始Transformer的正弦编码</li>
+</ul>
+<h4 class="md-h2">一个值得点破的历史细节</h4>
+<p>作者提到用了&quot;一个改进版的L2正则化&quot;，权重衰减系数0.01，并引用了Loshchilov和Hutter的工作[37]。<strong>这个改进后来广为人知，就是大名鼎鼎的AdamW优化器</strong>——它把权重衰减从梯度更新中解耦出来，如今几乎是训练大模型的标配。在2018年这还是个不太起眼的技术选择，现在回看颇有历史纵深感。</p>
+<p>此外，数据预处理上用了ftfy库来清洗文本、修正标点和空白，并用spaCy做分词（属次要细节）。</p>
+<h4 class="md-h2">微调设置</h4>
+<p>微调时基本沿用预训练的超参数，只是：</p>
+<ul class="md-list">
+<li>分类器加0.1的dropout</li>
+<li>学习率6.25e-5，批大小32</li>
+<li><strong>模型微调速度很快，大多数任务3个epoch就够了</strong></li>
+<li>辅助目标权重 λ 设为0.5</li>
+</ul>
+<p>&quot;3个epoch就够&quot;这一点很能说明预训练的威力——底子打好了，学新任务就快。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">选用BooksCorpus是因为它含长段连续文本，能训练长距离依赖，而句子级打乱的语料会破坏这种结构</span> | <span class="highlight-tag">改进版L2正则化即后来广为人知的AdamW（解耦权重衰减）</span> | <span class="highlight-tag">预训练困惑度低至18.4，微调仅需3个epoch即可见效</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">BooksCorpus含7000+本书；预训练困惑度18.4</span> | <span class="data-tag">12层Transformer，768维状态，12个注意力头，3072维前馈层</span> | <span class="data-tag">预训练：Adam，最大学习率2.5e-4，100 epoch，批大小64×512词</span> | <span class="data-tag">BPE词表4万次合并，dropout 0.1，GELU激活</span> | <span class="data-tag">微调：学习率6.25e-5，批大小32，3 epoch，λ=0.5</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果
+            </h3>
+            <div class="section-content"><h4 class="md-h2">四大类任务全面测试</h4>
+<p>作者在四类语言理解任务上评估：自然语言推理、问答、语义相似度、文本分类。下面逐一看战绩。</p>
+<h4 class="md-h2">自然语言推理（NLI）</h4>
+<p>NLI要求读两个句子，判断它们的关系是&quot;蕴含&quot;、&quot;矛盾&quot;还是&quot;中立&quot;。这很难，因为涉及词汇蕴含、指代、语法歧义等各种语言现象。</p>
+<p>作者在5个数据集上测试，<strong>其中4个上显著超越基线</strong>：</p>
+<ul class="md-list">
+<li>MNLI：+1.5%</li>
+<li>SciTail：+5%</li>
+<li>QNLI：+5.8%</li>
+<li>SNLI：+0.6%</li>
+</ul>
+<p>唯一的例外是<strong>RTE</strong>（只有2490个训练样本，是最小的数据集之一）：GPT只拿到56%的准确率，<strong>低于Multi-task BiLSTM+Attn模型报告的61.7%</strong>。作者坦诚这可能是因为数据量太小，并推测如果引入多任务训练应该会有帮助。这是一个诚实的负面结果。</p>
+<h4 class="md-h2">问答与常识推理</h4>
+<p>用了RACE数据集（中学英语考试的阅读理解，包含大量需要推理的题目）和Story Cloze Test（给多句故事选正确结尾）。</p>
+<p>这两个任务都需要处理长距离上下文，正是GPT的强项。结果<strong>大幅领先</strong>：</p>
+<ul class="md-list">
+<li>Story Cloze：<strong>+8.9%</strong>（86.5% vs 之前最好77.6%）</li>
+<li>RACE整体：<strong>+5.7%</strong>（59.0%）</li>
+</ul>
+<p>这有力证明了模型处理长文本的能力。</p>
+<h4 class="md-h2">语义相似度</h4>
+<p>用了三个数据集：MRPC（新闻改述）、QQP（Quora问题对）、STS-B。<strong>三个中两个达到SOTA</strong>：</p>
+<ul class="md-list">
+<li>STS-B：绝对提升1个点</li>
+<li>QQP：比Single-task BiLSTM+ELMo+Attn提升了显著的4.2%</li>
+<li>MRPC：F1达到82.3（与已有最好水平相当）</li>
+</ul>
+<h4 class="md-h2">文本分类</h4>
+<ul class="md-list">
+<li><strong>CoLA</strong>（判断句子是否符合语法）：得分45.4，<strong>比之前最好的35.0大幅跃升</strong>。这特别说明模型学到了内在的语言规律。</li>
+<li><strong>SST-2</strong>（情感二分类）：91.3%准确率，与SOTA相当。</li>
+<li><strong>GLUE综合基准</strong>：总分72.8，<strong>显著超过之前最好的68.9</strong>。</li>
+</ul>
+<h4 class="md-h2">总结这张成绩单</h4>
+<p>综合来看，GPT在12个数据集里9个刷新纪录，很多情况下甚至打败了模型集成（多个模型投票）。而且<strong>它对数据集大小不敏感</strong>——从只有5.7k训练样本的STS-B，到55万样本的SNLI，都表现出色。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">NLI五个数据集中四个显著超越基线，仅在最小的RTE上败给Multi-task BiLSTM+Attn(61.7% vs GPT的56%)</span> | <span class="highlight-tag">问答任务大幅领先：Story Cloze +8.9%，RACE +5.7%，凸显长距离建模优势</span> | <span class="highlight-tag">CoLA从35.0跃升到45.4，显示模型学到了内在语言规律</span> | <span class="highlight-tag">GLUE综合分72.8，显著超过前最好的68.9</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">NLI: MNLI+1.5%, SciTail+5%, QNLI+5.8%, SNLI+0.6%</span> | <span class="data-tag">RTE: 56.0% (低于Multi-task BiLSTM+Attn的61.7%)</span> | <span class="data-tag">Story Cloze: 86.5% (+8.9%); RACE: 59.0% (+5.7%)</span> | <span class="data-tag">语义相似度: QQP +4.2%, STS-B +1点, MRPC F1=82.3</span> | <span class="data-tag">CoLA: 45.4 (前最好35.0); SST-2: 91.3%; GLUE: 72.8 (前最好68.9)</span> | <span class="data-tag">适用于5.7k到55万样本的各种规模数据集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                分析与消融研究
+            </h3>
+            <div class="section-content"><h4 class="md-h2">迁移的层数越多越好</h4>
+<p>作者做了个有意思的实验：从预训练模型迁移不同数量的层到下游任务，看效果怎么变。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6b0e670e_fig2.png" alt="Figure 2 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>如上图左边所示，结果很清晰：<strong>迁移的层越多，效果越好</strong>。仅迁移词嵌入就有提升，而每多迁移一个Transformer层还能继续带来收益——在MultiNLI上完整迁移比只迁词嵌入高出约9%。这说明<strong>预训练模型的每一层都学到了对下游任务有用的东西</strong>，不是只有最底层的词嵌入有用。</p>
+<h4 class="md-h2">零样本行为：模型&quot;无师自通&quot;了什么</h4>
+<p>作者想搞清楚：为什么语言模型预训练这么有效？他们提出一个假设——<strong>生成模型为了把&quot;文字接龙&quot;做好，其实被迫学会了执行很多我们要测试的任务</strong>。</p>
+<p>为验证这一点，他们设计了一系列不用微调、直接用预训练模型解题的&quot;启发式方法&quot;，比如：</p>
+<ul class="md-list">
+<li><strong>CoLA（语法判断）</strong>：用模型给句子打的平均对数概率来判断，概率高的就是合语法的。</li>
+<li><strong>SST-2（情感）</strong>：在句子后加个&quot;very&quot;，让模型在&quot;positive&quot;和&quot;negative&quot;之间选概率高的。</li>
+<li><strong>RACE（问答）</strong>：选模型给出平均对数概率最高的答案。</li>
+</ul>
+<p>如上图右边所示，随着预训练的进行，<strong>这些零样本能力稳步提升</strong>——说明生成式预训练确实在持续培养各种任务相关的能力。同时，<strong>LSTM的零样本表现波动更大</strong>，这印证了Transformer的结构本身更利于迁移。</p>
+<h4 class="md-h2">消融实验：拆掉零件看谁最重要</h4>
+<p>作者做了三组对照实验（对应下表），非常能说明问题：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>平均分</th>
+</tr></thead><tbody>
+<tr>
+<td>Transformer + 辅助LM（完整版）</td>
+<td>74.7</td>
+</tr>
+<tr>
+<td>Transformer 去掉预训练</td>
+<td>59.9</td>
+</tr>
+<tr>
+<td>Transformer 去掉辅助LM</td>
+<td>75.0</td>
+</tr>
+<tr>
+<td>LSTM + 辅助LM</td>
+<td>69.1</td>
+</tr>
+</tbody></table>
+<p><strong>第一个发现——预训练是绝对的功臣。</strong> 去掉预训练后，平均分从74.7暴跌到59.9，<strong>下降了14.8%</strong>。这是所有因素里影响最大的。</p>
+<p><strong>第二个发现——Transformer明显优于LSTM。</strong> 把Transformer换成LSTM，平均分从74.7跌到69.1，<strong>掉了5.6分</strong>。LSTM只在MRPC一个数据集上略胜。这再次证明架构选择很重要。</p>
+<p><strong>第三个有趣的细节——辅助LM目标不是总有帮助。</strong> 注意看：去掉辅助LM目标后，整体平均分反而略微上升（75.0 vs 74.7）！但如果细看各任务，会发现<strong>辅助目标主要对大数据集（如NLI任务、QQP）有帮助，而小数据集反而不受益甚至受损</strong>。这个细致的观察提醒我们：一个技巧的好坏，往往取决于具体场景，不能一概而论。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">迁移层数越多效果越好，完整迁移比仅迁词嵌入在MultiNLI上高约9%，说明每层都有用</span> | <span class="highlight-tag">零样本能力随预训练稳步提升，验证"生成模型为做好接龙而学会了各种任务"的假设</span> | <span class="highlight-tag">预训练是最大功臣：去掉后平均分从74.7暴跌至59.9（-14.8%）</span> | <span class="highlight-tag">有趣现象：去掉辅助LM整体平均分反而略高(75.0 vs 74.7)，但大数据集确实受益于辅助目标</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">完整模型平均分74.7；去掉预训练降至59.9（-14.8%）</span> | <span class="data-tag">换成LSTM平均分降至69.1（-5.6），仅MRPC略优</span> | <span class="data-tag">去掉辅助LM平均分75.0，略高于完整版74.7</span> | <span class="data-tag">LSTM零样本表现方差更大，Transformer更利于迁移</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论与影响
+            </h3>
+            <div class="section-content"><h4 class="md-h2">作者做成了什么</h4>
+<p>作者用一个<strong>任务无关的单一模型</strong>，通过&quot;生成式预训练 + 判别式微调&quot;，在语言理解上取得了强劲表现。通过在含大量长文本的语料上预训练，模型获得了丰富的世界知识和处理长距离依赖的能力，这些能力被成功迁移到问答、语义相似度、文本蕴含、文本分类等判别式任务上，在12个数据集中的9个上刷新了SOTA。</p>
+<h4 class="md-h2">回应一个长期目标</h4>
+<p>&quot;用无监督预训练来提升有监督任务的表现&quot;，一直是机器学习研究的重要目标。作者的工作给出了两个关键启示：</p>
+<ol class="md-list" start="1">
+<li><strong>什么模型最合适？</strong> —— Transformer（因为它能处理长距离依赖）。</li>
+<li><strong>什么数据最合适？</strong> —— 含长距离依赖的文本（比如书籍，而非打乱的句子）。</li>
+</ol>
+<p>他们希望这能推动无监督学习的新研究，不仅在语言理解领域，也扩展到其他领域，进一步搞清楚&quot;无监督学习何时以及为何有效&quot;。</p>
+<h4 class="md-h2">后见之明（超出原论文，供参考）</h4>
+<p>&gt; 以下为读者视角的补充，非论文原文内容。</p>
+<p>站在今天回看，这篇2018年的论文正是<strong>GPT系列的开山之作</strong>（论文里称模型为&quot;Finetuned Transformer LM&quot;，&quot;GPT&quot;这个名字是社区后来赋予的）。它奠定的&quot;大规模预训练 + 下游微调&quot;范式，几乎定义了此后整个大语言模型时代的技术路线。文中&quot;零样本行为&quot;的初步探索，也预示了后来GPT-2、GPT-3在零样本/少样本能力上的爆发。可以说，很多今天习以为常的做法，源头都能追溯到这篇看似朴素的工作。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">单一任务无关模型在12个数据集中9个达到SOTA</span> | <span class="highlight-tag">两大启示：最适合的模型是Transformer，最适合的数据是含长距离依赖的文本</span> | <span class="highlight-tag">回应了机器学习长期目标——无监督预训练确实能显著提升有监督任务</span></div>
+            
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>核心范式：先在海量无标注文本上做生成式语言模型预训练，再用少量标注数据针对具体任务微调——这套"预训练+微调"框架成为后续大模型时代的基础。</li>
+<li>关键创新是"改输入而非改结构"：用遍历式输入变换把各种结构化任务统一成连续词序列，让同一个模型几乎不改架构就能处理多种任务。</li>
+<li>Transformer优于LSTM：得益于更强的长距离依赖建模能力，消融实验显示换成LSTM平均分下降5.6，且Transformer零样本表现更稳定。</li>
+<li>预训练是决定性因素：去掉预训练平均分暴跌14.8%，是所有消融因素中影响最大的。</li>
+<li>12个任务9个刷新SOTA，Story Cloze +8.9%、RACE +5.7%、GLUE +5.5%，且从5.7k到55万样本的各种数据规模都表现出色。</li>
+<li>细节耐人寻味：辅助LM目标并非总是有益，去掉后整体平均分反而略高(75.0 vs 74.7)，只对大数据集有帮助——说明技巧好坏依赖具体场景。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法极其简洁通用：一套模型加简单的输入变换就能横扫多类任务，避免了为每个任务定制架构的繁琐。</li>
+<li class="strength-item">实验充分且诚实：不仅报告了9个SOTA的胜绩，也如实承认在小数据集RTE上败给多任务BiLSTM，负面结果坦诚。</li>
+<li class="strength-item">分析深入：通过迁移层数实验、零样本行为分析和消融研究，系统回答了"为什么有效"的问题，而非仅堆砌成绩。</li>
+<li class="strength-item">长远影响巨大：奠定了此后整个大语言模型时代的"预训练+微调"技术范式。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">预训练成本高：需要在大语料上训练100个epoch，对当时的算力是不小的门槛。</li>
+<li class="weakness-item">小数据集任务上仍有短板：RTE上不如多任务模型，作者也承认未探索多任务训练这一可能的改进方向。</li>
+<li class="weakness-item">模型规模相对有限：仅12层，后续工作证明扩大规模能带来质变，本文尚未触及这一维度。</li>
+<li class="weakness-item">辅助目标的作用未完全厘清：为何它只对大数据集有益，去掉后整体反而略好，论文未给出深入的机理解释。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">确立了"通用预训练模型"的可行性，直接催生了GPT-2、GPT-3乃至今天的大语言模型浪潮。</li>
+<li class="question-item">证明了Transformer + 长文本数据是无监督迁移的黄金组合，为后续数据和架构选择提供了明确指引。</li>
+<li class="question-item">零样本能力的初步观察，预示了后来"提示学习"和"少样本学习"等重要方向。</li>
+<li class="question-item">为其他领域（如视觉、语音）的无监督预训练研究提供了可借鉴的思路和信心。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告质量优秀，结构清晰、数据准确、语言通俗生动，成功平衡了专业性与可读性，仅需在相关工作定位和技术机制深度上做小幅补强即可。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，通俗性、准确性和结构性都很出色，尤其在区分原文观点与后见之明、澄清宽泛表述上体现了难得的严谨态度；小幅补充遗漏数据点和个别技术细节后即可达到近乎完美。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，结构清晰、通俗易懂且分析深入，仅在个别数据表述（MRPC、GLUE口径）和原文/补充解读的边界标注上有小瑕疵，稍作修正即为上乘之作。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 14:41
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

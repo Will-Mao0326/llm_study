@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>模型训练踩坑实录 · 新手排障与避坑手册</title>
+<style>
+  :root{
+    --fg:#1f2328;--muted:#59636e;--border:#d1d9e0;--bg:#f6f8fa;--card:#ffffff;
+    --accent:#0969da;--accent-bg:#ddf4ff;--accent-border:#b6e3ff;
+    --good:#1a7f37;--good-bg:#dafbe1;
+    --warn:#9a6700;--warn-bg:#fff8c5;
+    --bad:#cf222e;--bad-bg:#ffebe9;
+    --purple:#6639ba;--purple-bg:#fbefff;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);line-height:1.72}
+  main{max-width:1060px;margin:0 auto;padding:32px 20px 72px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* Header & Hero */
+  .hero{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px 26px;margin-bottom:18px}
+  .hero h1{margin:0 0 8px;font-size:28px;line-height:1.3}
+  .hero .sub{color:var(--muted);margin:0 0 16px;font-size:15px}
+  .hero-note{background:#f0f6fc;border:1px solid var(--accent-border);border-radius:8px;padding:12px 15px;font-size:14px;margin-bottom:16px}
+  .hero-note b{color:#0550ae}
+
+  /* 4-Card Mind Map */
+  .qmap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+  .qcard{background:#fbfcfd;border:1px solid var(--border);border-radius:9px;padding:11px 13px;transition:border-color .15s,box-shadow .15s}
+  .qcard:hover{border-color:var(--accent);box-shadow:0 2px 8px rgba(9,105,218,.08)}
+  .qcard .qnum{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:2px}
+  .qcard .qtitle{font-size:15px;font-weight:700;margin-bottom:4px;color:var(--fg)}
+  .qcard .qdesc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:6px}
+  .qcard .qlinks{font-size:12.5px}
+  .qcard .qlinks a{display:inline-block;margin-right:8px;font-weight:600}
+
+  /* Glossary collapsible */
+  details.glossary{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 18px;margin-bottom:18px}
+  details.glossary summary{cursor:pointer;font-weight:700;font-size:14.5px;color:var(--fg);list-style:none;display:flex;align-items:center;justify-content:space-between}
+  details.glossary summary::-webkit-details-marker{display:none}
+  details.glossary summary::after{content:"点击展开 ▾";font-size:12.5px;font-weight:500;color:var(--accent)}
+  details.glossary[open] summary::after{content:"收起 ▴"}
+  .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #eaeef2;font-size:13.5px}
+  .gitem{background:#fbfcfd;border:1px solid #eaeef2;border-radius:8px;padding:9px 12px}
+  .gitem b{color:#0550ae}
+
+  /* TOC */
+  .toc{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 18px;margin:0 0 22px;font-size:14px}
+  .toc b{display:block;margin-bottom:6px;font-size:13.5px;color:var(--muted)}
+  .toc a{display:inline-block;margin:2px 14px 2px 0;white-space:nowrap;font-weight:500}
+
+  /* Section Headings */
+  h2{margin:40px 0 6px;font-size:21px;border-left:5px solid var(--accent);padding-left:11px;line-height:1.35}
+  .sec-intro{margin:0 0 14px;color:var(--muted);font-size:14px;padding-left:16px}
+  h3{margin:26px 0 8px;font-size:17.5px;line-height:1.4}
+
+  /* Cards & Callouts */
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:14px 0}
+  .lead{border-left:5px solid var(--bad);background:#fffafa}
+  .lead .verdict{font-size:16.5px;margin:0 0 6px}
+  .lead .verdict b{color:var(--bad)}
+  .plain{background:#f8fafc;border-left:3px solid #8c959f;padding:8px 13px;border-radius:0 6px 6px 0;margin:8px 0 12px;font-size:14px;color:var(--fg)}
+  .plain b{color:#24292f}
+  .tip{background:var(--good-bg);border:1px solid #aceebb;border-radius:8px;padding:11px 15px;font-size:13.8px;margin:12px 0}
+  .warn-box{background:var(--warn-bg);border:1px solid #ead48b;border-radius:8px;padding:11px 15px;font-size:13.8px;margin:12px 0}
+  .note{font-size:13px;color:var(--muted)}
+  .sub{color:var(--muted);font-size:14px}
+
+  /* Figure */
+  figure{margin:16px 0;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px}
+  figure img{width:100%;height:auto;display:block;border-radius:6px}
+  figcaption{font-size:13px;color:var(--muted);margin-top:8px;text-align:center}
+
+  /* KPI Strip */
+  .kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:14px 0}
+  .kpi div{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+  .kpi .n{font-size:26px;font-weight:700;line-height:1.2;margin-bottom:4px}
+  .kpi .l{font-size:13px;color:var(--muted)}
+  .bad,.down{color:var(--bad);font-weight:600}
+  .good,.up{color:var(--good);font-weight:600}
+  .warn{color:var(--warn);font-weight:600}
+
+  /* Badges & Tags */
+  .tag,.badge{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--accent-bg);color:#0550ae;margin-right:6px;vertical-align:middle;line-height:1.6}
+  .tag.r{background:var(--bad-bg);color:var(--bad)}
+  .tag.g{background:var(--good-bg);color:var(--good)}
+  .tag.y{background:var(--warn-bg);color:var(--warn)}
+  .tag.p{background:var(--purple-bg);color:var(--purple)}
+
+  /* Tables */
+  .tbl-wrap{overflow-x:auto;margin:10px 0}
+  table{border-collapse:collapse;width:100%;font-size:13.8px;margin:8px 0;background:var(--card)}
+  th,td{border:1px solid var(--border);padding:8px 10px;vertical-align:top;text-align:left}
+  th{background:#f6f8fa;font-weight:600}
+  ul,ol{padding-left:22px}
+  li{margin:4px 0}
+  code{background:#eff1f3;padding:1px 5px;border-radius:4px;font-size:12.8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+  /* 6-Step Flow */
+  .flow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+  .step-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 15px;font-size:13.8px;display:flex;flex-direction:column;gap:6px}
+  .step-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  .step-num{font-size:13px;font-weight:700;color:var(--accent)}
+  .step-cost{font-size:11.5px;padding:1px 7px;border-radius:999px;background:#f0f6fc;color:#0550ae;border:1px solid var(--accent-border)}
+  .step-title{font-size:15px;font-weight:700;color:var(--fg)}
+  .step-why{font-size:12.8px;color:var(--muted);background:#fbfcfd;border-top:1px dashed #e1e6eb;padding-top:6px;margin-top:auto}
+  .step-why b{color:#3c4650}
+
+  /* Pitfall Collapsible Groups */
+  .pit-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+  .pit-btns{display:flex;gap:8px}
+  .sbtn{border:1px solid var(--border);background:var(--card);color:var(--fg);padding:5px 12px;border-radius:20px;font-size:12.5px;cursor:pointer;transition:all .15s}
+  .sbtn:hover{border-color:var(--accent);color:var(--accent)}
+  details.pit{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 18px;margin:10px 0}
+  details.pit summary{cursor:pointer;font-weight:700;font-size:15px;padding:2px 0;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  details.pit summary::-webkit-details-marker{display:none}
+  details.pit summary::after{content:"展开查看 ▾";font-size:12.5px;font-weight:500;color:var(--accent);white-space:nowrap}
+  details.pit[open] summary::after{content:"收起 ▴"}
+  .pit-desc{font-size:13px;color:var(--muted);margin:8px 0 6px}
+
+  /* Checklist */
+  .check-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .check label{display:flex;align-items:flex-start;gap:10px;padding:8px 6px;font-size:14.5px;cursor:pointer;border-bottom:1px solid #f0f2f5}
+  .check label:last-child{border-bottom:none}
+  .check label:hover{background:#fbfcfd;border-radius:6px}
+  .check input{margin-top:4px;transform:scale(1.08);cursor:pointer;flex-shrink:0}
+  .check .c-main{display:block;font-weight:500;color:var(--fg)}
+  .check .c-why{display:block;font-size:12.5px;color:var(--muted);margin-top:1px}
+  .progress{height:9px;background:#eaeef2;border-radius:5px;overflow:hidden;margin:6px 0 8px}
+  .progress i{display:block;height:100%;width:0;background:var(--good);transition:width .2s}
+
+  /* Back to top & Footer */
+  .backtop{position:fixed;right:20px;bottom:22px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--fg);box-shadow:0 3px 12px rgba(0,0,0,.08);text-decoration:none}
+  .backtop:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+  footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
+
+  @media(max-width:900px){
+    .qmap{grid-template-columns:repeat(2,1fr)}
+    .flow{grid-template-columns:repeat(2,1fr)}
+  }
+  @media(max-width:560px){
+    .qmap,.flow{grid-template-columns:1fr}
+  }
+  @media print{
+    body{background:#fff}
+    main{max-width:none;padding:10px}
+    .toc,.pit-btns,.backtop,details[open] summary::after{display:none}
+    figure,table,.card,.step-card{break-inside:avoid}
+  }
+</style>
+</head>
+<body id="top">
+<main>
+
+  <!-- 顶部导读：面向新同学的全局心智模型 -->
+  <section class="hero">
+    <h1>模型训练踩坑实录 · 案例、排障与避坑手册</h1>
+    <p class="sub">给刚上手大模型训练的同学：用一次真实烧卡事故做解剖，讲清<strong>为什么会踩坑、出问题时按什么顺序查、开训前怎么把坑拦在门外</strong>。</p>
+
+    <div class="hero-note">
+      <b>新同学先看这里：看完这篇，能少烧几百万算力、少熬十个通宵！</b><br>
+      很多人第一次训模型掉点时，直觉都是去“调学习率、换超参、加数据、再训一遍”——结果越调越懵。真实工程里，<strong>80% 的“模型越训越笨”根本不是算法或算力问题，而是对话模板、loss 掩码、数据拼接、评测口径这些看似不起眼的链路细节埋了雷</strong>。全篇按下面 4 块组织，建议新同学按顺序通读一遍，平时排障直接按锚点跳转：
+    </div>
+
+    <div class="qmap">
+      <div class="qcard">
+        <div class="qnum">模块 1 · 真实破案</div>
+        <div class="qtitle">真实踩坑解剖</div>
+        <div class="qdesc">同一份数据训 Qwen 拿高分、训 DSV4 却越训越傻——完整复盘怎么从异常分数追到 1 行模板 Bug。</div>
+        <div class="qlinks"><a href="#case1">看案例一 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">模块 2 · 排障铁律</div>
+        <div class="qtitle">6 步排障铁律</div>
+        <div class="qdesc">掉点时千万别瞎猜！按“最便宜、最高频 → 最昂贵”的顺序查，半小时定位锅在评测、数据还是模型。</div>
+        <div class="qlinks"><a href="#method">看六步流程 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">模块 3 · 暗坑字典</div>
+        <div class="qtitle">5 类高频暗坑</div>
+        <div class="qdesc">覆盖模板、掩码、并行显存、数值优化、评测口径 22 个经典坑，每条讲清「症状 → 根因 → 怎么防」。</div>
+        <div class="qlinks"><a href="#pitfalls">查暗坑清单 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">模块 4 · 防呆门禁</div>
+        <div class="qtitle">开训前防呆自查表</div>
+        <div class="qdesc">每次提交大作业前花 5 分钟逐项打勾，自动保存进度，把低级事故彻底拦在烧卡之前。</div>
+        <div class="qlinks"><a href="#checklist">去勾选自查 →</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 新手 1 分钟黑话速查 -->
+  <details class="glossary">
+    <summary>新手 1 分钟黑话速查（读案例一时遇到 chat_template / system reminder / iter0000 / Cook / loss mask 不认识就点这里）</summary>
+    <div class="ggrid">
+      <div class="gitem"><b>chat_template（对话模板）</b>：把多轮对话 JSON（谁说的话、工具返回什么）拼成模型真正吃进去的一长串文本的“排版脚本”（常见为 Jinja 模板）。排版漏一个标记，模型就可能完全学歪。</div>
+      <div class="gitem"><b>system reminder（系统提醒）</b>：对话<strong>中间</strong>临时插进去的一条 <code>role=system</code> 提示（比如提醒模型当前有哪些工具/规则），而不是只在对话最开头出现一次。</div>
+      <div class="gitem"><b>思考标记（think token）</b>：像 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code>、<code>&lt;think&gt;…&lt;/think&gt;</code> 这类特殊暗号，用来告诉模型“现在轮到你先打草稿思考，再给正式回答”。</div>
+      <div class="gitem"><b>热启基座（iter0000）</b>：本次微调的“起跑线模型”（第 0 步还没开始这次 SFT 时的底座权重）。评效果一定要拿训后版本和 <code>iter0000</code> 比，才能看出这次训练到底是加分还是帮倒忙。</div>
+      <div class="gitem"><b>SFT（监督微调）</b>：用“问题 + 完整轨迹/标准答案”去教基座模型按期望方式思考和调用工具。一般只对模型回答（含思考）部分算 loss。</div>
+      <div class="gitem"><b>原始存储 / 打包（Cook） / 数据验收</b>：数据流水线的三道关卡——<b>原始存储</b>保存原始对话 JSONL；<b>打包（Cook）</b>是把原始数据套上模板、分词、算好 mask 打包成训练包；<b>数据验收</b>是检查/审计打包后训练数据的抽检与回归环节。</div>
+      <div class="gitem"><b>label / loss mask（标签掩码）</b>：决定“哪些 token 要算误差、更新参数”。通常用户提问、工具输出设为 <code>-100</code>（不计 loss），只对助手思考与回答算 loss；mask 一旦错位，模型就会背错内容。</div>
+      <div class="gitem"><b>小样本过拟合</b>：只拿 20 条样本让模型反复死记硬背，看 loss 能不能降到接近 0。这是性价比极高的“链路试金石”——连 20 条都背不下来，说明代码或数据管线必有硬 Bug。</div>
+      <div class="gitem"><b>packing（样本拼接）</b>：为了不浪费 GPU 算力，把几条短对话首尾拼成一条长序列一起算；但必须用注意力掩码隔开，否则后一条会偷看到前一条的内容（跨样本污染）。</div>
+      <div class="gitem"><b>TaskCreate / Read-before-Edit</b>：代码 Agent 的核心好习惯——先拆解任务计划（TaskCreate）、先充分读代码（Read）再动手改（Edit）并跑测试验证；这些“行为指标”往往比总分更早暴露退化。</div>
+    </div>
+  </details>
+
+  <!-- 快速跳转目录 -->
+  <div class="toc"><b>快速跳转目录</b>
+    <a href="#case1">1 案例一：对话模板不兼容（真实破案）</a>
+    <a href="#method">2 通用排查流程（6 步铁律）</a>
+    <a href="#pitfalls">3 常见踩坑清单（5 类 22 坑）</a>
+    <a href="#checklist">4 开训前自查清单（10 项打勾）</a>
+  </div>
+
+  <!-- ==================== 1. 案例一 ==================== -->
+  <h2 id="case1">案例一：对话模板不兼容导致“越训越差”</h2>
+  <p class="sec-intro"><b>为什么必须懂这一节：</b>这是真实发生过的典型工程暗坑——原始数据 92% 健康、换个基座也能跑出高分，却因为模板对“句中系统提醒”的边界处理漏了一个标记，直接把模型越训越蠢。跟着完整走一遍“现象 → 根因 → 复训九维对照 → 四阶段取证”，你会掌握最值钱的排障思维。</p>
+
+  <div class="card lead">
+    <p class="verdict"><b>一句话结论：</b>不是数据脏，也不是模型弱。DSV4-Flash 的对话模板碰到对话中间插入的系统提醒时会漏打「开始思考」标记，训练把模型带偏了。已修复并验收通过。</p>
+    <p style="margin:0;color:var(--muted);font-size:14px">评测基准：DeepSWE 1.1（113 题）；新旧训练包均已逐条对比核验。</p>
+  </div>
+
+  <figure>
+    <img src="assets/dsv4_bug_for_leader.png" alt="DSV4-Flash 对话模板不兼容 Claude Code 数据格式：现象、根因、修复与进展">
+    <figcaption>问题排查与修复一页图总结（2560×1440）。</figcaption>
+  </figure>
+
+  <h3>1. 现象：同份数据，换基座就崩</h3>
+  <div class="kpi">
+    <div><div class="n good">56.6%</div><div class="l">同份数据训练 Qwen3.8：效果正常</div></div>
+    <div><div class="n bad">39.3%</div><div class="l">同份数据训练 DSV4-Flash：越训越差</div></div>
+    <div><div class="n">40.7 → 45.9 → 39.3</div><div class="l">DSV4-Flash 底座 → 2K → 3K 的三段评测</div></div>
+  </div>
+  <ul>
+    <li>抽检 <b>92%</b> 的原始数据，数据本身健康。</li>
+    <li>DSV4 训完后明显“变笨”：不再列任务计划，思考变极简。</li>
+    <li>关键疑问：<b>为什么同一份数据只训坏了 DSV4？</b></li>
+  </ul>
+  <div class="plain"><b>新手破案视角：</b>如果数据本身是坏的，Qwen3.8 应该一起掉分；如果 DSV4 底座本身不行，至少不会“训到 3K 步反而比没训的底座（40.7%）更低”。<strong>“同数据、不同基座表现冰火两重天”</strong>，几乎瞬间就把怀疑范围缩小到“数据和特定基座的接口层（Tokenizer / Chat Template）”。</div>
+
+  <h3>2. 根因：模板不认“对话中间的系统提醒”</h3>
+  <ol>
+    <li><b>触发条件。</b>Claude Code 数据会在用户提问之后、工具返回之后，插入系统提醒（system reminder）。</li>
+    <li><b>模板行为。</b>DSV4-Flash 只认开头的系统提示；碰到对话中间的系统提醒，就漏打「开始思考」标记。</li>
+    <li><b>对照。</b>Qwen 模板天然支持这种位置；DeepSeek 新版 V4.1-Flash 官方也已专门修复。</li>
+  </ol>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th style="width:14%">版本</th><th>实际送进模型的训练文本形态</th><th style="width:24%">模型学到的</th></tr>
+      <tr><td><span class="tag r">不兼容</span></td><td>提问 + 中间提醒 →（漏掉「开始思考」）→ 直接粘连模型回答</td><td class="bad">回答前不思考</td></tr>
+      <tr><td><span class="tag g">修复后</span></td><td>提问 + 换行 + 提醒 →（正常「开始思考」）→ 清晰的学习模型回答</td><td class="good">每轮正常带思考标记</td></tr>
+    </table>
+  </div>
+
+  <h3>3. 为什么会越训越差</h3>
+  <div class="plain"><b>打个比方更好懂：</b>你可以把「开始思考」标记 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code> 看作考场上的<strong>发令枪</strong>。训练时，原本优秀的 Claude Code 样本被剪掉了发令枪，只有偏极简的 Codex 样本带着发令枪；等到评测考场一打响发令枪，模型立刻条件反射，按 Codex 的极简风格去答题，把原本会的复杂规划全丢了。</div>
+  <ul>
+    <li>训练时，<b>100%</b> 的 Claude Code 首轮都丢了思考标记（句中位置也丢了 <b>30%</b>）。</li>
+    <li>但另一批 Codex 数据没有中间提醒，保留了完整的思考标记。</li>
+    <li>于是模型学到的规律是“<b>有些回答该思考，有些不用</b>”；评测时一加思考标记，模型反而被带偏去模仿 Codex，越训越偏。</li>
+  </ul>
+
+  <h3>4. 修复与验收</h3>
+  <ul>
+    <li><b>修模板兼容：</b>把对话中间的系统提醒换行并入用户输入，确保每轮都能正常打出思考标记。修复代码已合入数据管道 PR。</li>
+    <li><b>新数据验收：</b>抽检 25 组新数据，<b>0 漏标</b>；文本与系统提醒无任何丢失；评测恢复到 <b class="good">100%</b>。</li>
+    <li><b>下一步：</b>用新数据重新训练 DSV4-Flash。</li>
+  </ul>
+
+  <h3>5. 修复后的复训验证：加入热启基座 iter0000 后的关键发现</h3>
+  <p>修完模板后做了一组对照：把热启基座 iter0000 也一起评测，再与 SFT 到 2K、3K 步的两个版本、以及同数据的 Qwen3.8-27B 放在同一张表里比。结果彻底解释了“为什么 SFT 效果差”：SFT 并不是整体变强或整体变弱，而是<b>修好了一个短板，同时抹掉了几个长板</b>。</p>
+  <div class="tbl-wrap">
+    <table>
+      <tr><th style="width:19%">维度</th><th>Dsv4-iter0000（热启）</th><th>Dsv4-s2000</th><th>Dsv4-s3000</th><th>Qwen3.8-27B</th><th style="width:24%">因果结论</th></tr>
+      <tr><td>公共 105 题准确率</td><td><b>40.00%</b>（42/105）</td><td class="up">45.71%（48/105）</td><td class="down">39.05%（41/105）</td><td>55.24%（58/105）</td><td>s2000 微涨 +5.7%，s3000 跌破热启基座</td></tr>
+      <tr><td>500–1999 大仓</td><td>39.3%（11/28）</td><td class="down">29.6%（−9.7%）</td><td class="down">22.2%（−17.1%）</td><td>57.1%（16/28）</td><td>SFT 把大仓能力单调训崩</td></tr>
+      <tr><td>Python / Go</td><td>41.2% / 41.2%</td><td>38.2% / 54.5%</td><td><span class="down">30.3%</span> / <span class="up">57.6%</span></td><td>52.9% / 70.6%</td><td>Go 大涨 +16%，Python 单调跌 −11%</td></tr>
+      <tr><td>空思考轮次占比</td><td>32.68%（6,136 轮）</td><td class="up">0.00%</td><td class="up">0.00%</td><td>0.00%</td><td>SFT 彻底补齐了空思考短板</td></tr>
+      <tr><td>多工具并行率</td><td>7.55%</td><td class="down">2.66%（−65%）</td><td class="down">2.93%（−61%）</td><td>16.91%</td><td>SFT 把基座原本会的并行调用训没了</td></tr>
+      <tr><td>Read 次数 / Edit 错率</td><td>44.4 次 / 1.36%</td><td class="down">27.9 次 / 3.35%</td><td class="down">24.7 次 / 3.10%</td><td>31.3 次 / 1.90%</td><td>阅读量砍半、Edit 错率涨 2.5 倍</td></tr>
+      <tr><td>TaskCreate 规划题数</td><td>69 / 113（412 次）</td><td class="down">0 / 113</td><td class="down">0 / 113</td><td>10 / 113</td><td>任务拆解能力被 SFT 彻底抹零</td></tr>
+      <tr><td>代码锚定 / 显式验证</td><td>94.8 / 3.26</td><td class="down">70.2 / 0.62</td><td class="down">71.0 / 0.59</td><td>95.9 / 1.23</td><td>符号锚定降 −26%，复现意识暴跌 −82%</td></tr>
+      <tr><td>超时卡死（running）</td><td>0 题（均耗 90m）</td><td class="down">4 题（197m）</td><td class="down">6 题（172m）</td><td>0 题（64m）</td><td>由 4 题早停翻转为 4–6 题 10h+ 卡死</td></tr>
+    </table>
+  </div>
+  <p class="note">表中数字转写自复训验证的原始表格（深色底截图）。红色标出相对热启基座退化的项，绿色标出改善的项。</p>
+
+  <div class="card">
+    <b>这张表怎么读（新手读评测表的 6 个抓手）</b>
+    <ul>
+      <li><b>基线要选对。</b>比较对象是热启基座 iter0000，而不是“没训过的模型”。s3000 的总分 39.05% 看起来只差一点，但它是<b>低于</b>基线的——训了 3000 步，净效果是负的。</li>
+      <li><b>总分掩盖了方向相反的变化。</b>s2000 总分 +5.7%，但拆开看：空思考修好了（32.68% → 0），大仓 −9.7%、并行率 −65%、规划题数 69 → 0。能力之间在互相抵消。</li>
+      <li><b>单调性比单点更重要。</b>大仓 39.3 → 29.6 → 22.2，Python 41.2 → 38.2 → 30.3，都是随训练步数单调下滑，说明是数据分布问题，不是随机波动。</li>
+      <li><b>同一份数据会让两项能力反向变化。</b>Go +16%、Python −11%，说明 SFT 数据里两类任务的样本形态差异大，模型在两者之间做了取舍。</li>
+      <li><b>“行为习惯”比正确率更早暴露问题。</b>Read 次数 44.4 → 24.7、Edit 错率 1.36% → 3.10%，模型从“先读再改”变成“少读多改”；显式验证 3.26 → 0.59，说明复现意识几乎消失。</li>
+      <li><b>卡死是能力退化的下游表现。</b>超时题从 0 变成 4–6 题，和规划能力被抹零、并行调用消失是同一件事的不同侧面。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <b>由此得到的行动项</b>
+    <ol>
+      <li><b>先查 SFT 数据里有没有这些能力的样本</b>：多工具并行调用、TaskCreate 规划、Read-before-Edit、显式验证（跑测试/复现）。没有就得补，靠调超参数补不回来。</li>
+      <li><b>把“相对热启基座的 delta”作为主指标</b>，每个能力维度单独看，不要只看总分。</li>
+      <li><b>训练中途做能力探针</b>：2K、3K 各评一次，出现单调下滑就停下查数据，别等训完。</li>
+      <li><b>数据配比按 token 和目标能力配</b>，不要按文件数；同一批数据里互相冲突的任务类型要分开统计。</li>
+      <li><b>把行为指标纳入评测</b>：并行率、Read/Edit 次数与错率、规划题数、验证次数，这些比准确率更早、更直接地反映“模型被训成了什么样”。</li>
+    </ol>
+  </div>
+
+  <h3>6. 完整链路：从现象到修复的四个阶段</h3>
+  <p class="sub" style="margin-top:-4px">评测行为对比 → 原始轨迹排查 → 训练包逐 Token 取证 → chat_template 修复与新包验收。P0 根因：<b>非首轮 system 吞掉思考头</b>。</p>
+
+  <div class="card">
+    <span class="tag">STAGE 1</span><b>评测异常与行为对比</b>（DeepSWE 1.1 · 113 题）
+    <p class="note" style="margin:4px 0 10px">发现“同源数据训 Qwen 正常、训 DSV4 退化”的反常信号。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:28%">1A 准确率退化与跨模型对比（5 模型对照）</th><th style="width:28%">1B CoT 风格漂移与工具退化（行为指纹）</th><th>1C 关键反事实推理（提出假设）</th></tr>
+        <tr>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li>Teacher 1017：70.8%（80/113），开场 100% “Let me”</li>
+              <li>Qwen3.8-27B：56.6%（64/113），同数据训练正常</li>
+              <li class="down">DSV4-Flash：iter0 40.7% → s2000 45.9% → s3000 39.3%</li>
+              <li>异常现象：s3000 反向跌破基座，平均耗时骤至 172m</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li class="down">思考开场漂移：“We need…” 极简电报体 21% → 35.4%</li>
+              <li class="down">TaskCreate 塌陷：69/113 → 0/113</li>
+              <li class="down">并行调用骤降：Qwen 16.9% vs DSv4 仅 2.7%</li>
+              <li class="down">编辑出错翻倍：Edit Error 1.36% → 3.01%</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>相同点：</b>Qwen3.8-27B 与 DSv4-Flash 共用同套 SFT 数据</li>
+              <li><b>差异点：</b>模型结构 / Tokenizer / Chat Template 不同</li>
+              <li><b>第一步假设：</b>原始数据里 Codex 电报体占比过高？</li>
+              <li><b>下一步：</b>按配比拉取 BOS 原始训练数据大规模抽检</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="tag g">STAGE 2</span><b>原始 SFT 训练数据审计</b>（BOS 分层抽样 · 55 数据集）
+    <p class="note" style="margin:4px 0 10px">排除原始数据损坏，锁定 Claude Code 与 Codex 的消息角色结构差异。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:50%">2A 大样本 BOS 抽检（N = 2,788，覆盖 91.56% / 138.6B Tokens）</th><th>2B 关键结构分叉：Qwen ChatML vs DSv4 模板</th></tr>
+        <tr>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>Claude Code（N=2,073）：</b>原始轨迹健康，“Let me” 开场 50%、并行调用 20.3%、含 TaskCreate</li>
+              <li><b>Codex（N=395）：</b>电报体 “We need” 风格来源，但占比低，不足以解释 DSv4 整体崩溃</li>
+              <li><b class="good">结论：</b>原始 JSONL 无系统性损坏 → 排除“原数据污染”假设</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>Claude Code 独有：</b>首轮 user 后跟第 2 条 <code>role=system</code>（agent 列表）；tool 结果后跟 system 提醒</li>
+              <li><b>Codex / 纯文：</b>仅首条有 system，对话中间从不出 <code>role=system</code></li>
+              <li><b class="good">为何 Qwen 没事：</b>ChatML 逐条包 <code>&lt;|im_start|&gt;role</code>，天然兼容句中 system → 锁定 DSv4 的 Cook 环节</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="border-color:#f0b3ad">
+    <span class="tag r">STAGE 3</span><b>Cook 数据逐 Token 取证与 P0 根因锁定</b>
+    <p class="note" style="margin:4px 0 10px">100% 实锤：非首轮 system 导致 Claude Code 丢失思考头，并且 loss_mask 错位。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:28%">3A 旧 Cook 包实测（25 序列全量审计）</th><th style="width:32%">3B 源码定位：chat_template.jinja 缺陷</th><th>3C 因果闭环：为什么推理时“变身 Codex”</th></tr>
+        <tr>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li class="down">CC 完整 Turn-1：33/33（100%）缺 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code></li>
+              <li class="down">CC 句中回合：42/139（30.2%）缺思考头（tool → sys 之后）</li>
+              <li class="good">Codex / 纯文：0/9 与 0/92，缺失率均为 0%</li>
+              <li>文本粘连现场：branch + “Let me” 直接粘在 tool 结果后面</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>无角色分隔符：</b>DSv4-Flash 无 <code>&lt;|System|&gt;</code> 这类特殊 token</li>
+              <li><b>Step 1 遗漏：</b>合并循环没处理非首轮 <code>role == system</code></li>
+              <li><b>Step 3 误判：</b>过渡区只匹配 user / developer 才输出思考头</li>
+              <li><b>Loss 错位：</b><code>{% generation %}</code> 紧贴 system，mask 整体前移</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>训练期条件分布：</b>只有 Codex 在 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code> 后出词</li>
+              <li><b>CC 首轮缺失：</b>全部完整首轮都没见过 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code></li>
+              <li><b>推理期强触发：</b>评测拼上 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code> 后直接落入 Codex 的 “We need” 分布</li>
+              <li class="down">→ TaskCreate 清零、并行退化</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="border-color:#a6d8b4">
+    <span class="tag g">STAGE 4</span><b>模板修复、上游对标（DSv4.1-Flash）与新包数据管线实测验收</b>
+    <p class="note" style="margin:4px 0 10px">修复 <code>chat_template.jinja</code> → 提交代码修复 → 重新构建数据包 → 数据管线验收。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:33%">4A 模板修复与上游 V4.1 对标</th><th style="width:30%">4B 单测与离线真实轨迹压测</th><th>4C 新包 · 数据管线实测（25 序列）</th></tr>
+        <tr>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>V4-Flash 修复：</b>user / tool 后的 system 并入 user（<code>\n\n</code> 分隔）</li>
+              <li><b>兜底分支：</b>独立句中 system 转 developer；过渡区含 system</li>
+              <li><b>HF V4.1-Flash：</b>官方已通过新增 <code>&lt;|System|&gt;</code> + idx&gt;0 解决</li>
+              <li><b>修复方式：</b>修复对话模板中句中 system 消息的合并与兜底逻辑，并通过回归单测验收</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li><b>回归单测：</b><code>tests/test_dsv4_chat_template.py</code>（8 项全覆盖）</li>
+              <li><b>代码检查：</b>ruff check / format + pytest 7 passed</li>
+              <li><b>真实轨迹压测：</b>15 条真实轨迹 / 707 轮 assistant</li>
+              <li><b class="good">离线结果：</b>0 缺失、0 粘连，<code>&lt;think&gt;&lt;/think&gt;</code> 100% 配平</li>
+            </ul>
+          </td>
+          <td>
+            <ul style="margin:0;padding-left:18px">
+              <li class="up"><b>CC 完整 Turn-1：</b>53/53（100%）恢复 <code>&lt;|Assistant|&gt;&lt;|think&gt;</code></li>
+              <li class="up"><b>CC 全部：</b>2,769 轮，Assist 思考头 2,769（0 异常）</li>
+              <li><b>分隔与 Mask：</b>tool → sys 32/32 <code>\n\n</code> 隔开；mask 始于 <code>&lt;think&gt;</code></li>
+              <li><b>当前进度：</b>已 Cook 406 shards（10.6B tok），全部健康</li>
+            </ul>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <b>这个案例最值得记住的五点</b>
+    <ol>
+      <li><b>先做“同数据换基座”对照。</b>同一份数据在 Qwen 上正常、在 DSV4 上崩，几乎可以立刻把问题锁定在“模板/格式适配”，而不是数据质量或模型能力。</li>
+      <li><b>不要只看数据文件，要看“渲染后的训练文本”。</b>数据本身合法不代表模板拼出来的 prompt 合法。漏掉一个标记，肉眼很难在原始 jsonl 里发现。</li>
+      <li><b>“变笨”是症状，“标记丢失”才是病因。</b>模型不列计划、思考变简，都是缺少思考标记后的连锁反应。</li>
+      <li><b>混合数据会把错误放大。</b>一批数据丢标记、另一批不丢，模型学到的不是“不思考”，而是“有时思考”，这比统一丢标记更难恢复。</li>
+      <li><b>验收要可量化。</b>“抽检 25 组、0 漏标”“评测 100% 恢复”这种口径，比“看起来正常了”可靠得多。</li>
+    </ol>
+  </div>
+
+  <!-- ==================== 2. 通用排查流程 ==================== -->
+  <h2 id="method">通用排查流程：训练效果不对时按这个顺序查</h2>
+  <p class="sec-intro"><b>为什么必须懂这一节：</b>训练掉点时，新手最容易一上来就“改学习率、换数据配比、重跑一炉”——既烧卡又找不到真凶。下面 6 步严格按<strong>“排查成本最低、出坑概率最高”到“成本最高”</strong>的铁律排序，先花几分钟排除 80% 的低级工程坑。</p>
+
+  <div class="flow">
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 1 步</span><span class="step-cost">5 分钟 · 零算力</span></div>
+      <div class="step-title">核对评测口径没变</div>
+      <div>检查题集、采样参数（temperature / top_p）、评测模板、<code>max_tokens</code>、答案解析脚本是否和基线完全一致。</div>
+      <div class="step-why"><b>为什么放第 1 步：</b>成本几乎为零，却最常背锅——很多“掉点了”其实是评测尺子变了，模型压根没坏。</div>
+    </div>
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 2 步</span><span class="step-cost">最快定界 · 少走弯路</span></div>
+      <div class="step-title">找对照实验定界</div>
+      <div>做“同数据换基座”或“同基座换数据”对照，快速判断问题出在数据本身、模板适配，还是模型/训练配置。</div>
+      <div class="step-why"><b>为什么放第 2 步：</b>一刀切开“锅在数据侧还是模型侧”，就像案例一，直接省掉几天无效排查。</div>
+    </div>
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 3 步</span><span class="step-cost">5 分钟 · 看看板</span></div>
+      <div class="step-title">查训练监控曲线</div>
+      <div>看 <code>train/val loss</code>、<code>grad_norm</code>、学习率曲线、吞吐是否有尖峰、断崖、死平或续训跳变。</div>
+      <div class="step-why"><b>为什么放第 3 步：</b>一眼分清是“训练算炸/没收敛（看数值与优化）”，还是“曲线很漂亮但学歪了（查数据与模板）”。</div>
+    </div>
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 4 步</span><span class="step-cost">10 分钟 · 肉眼实锤</span></div>
+      <div class="step-title">打印真实送入的文本</div>
+      <div>把 Cook / DataLoader 最终喂给模型的完整文本和 token id 导出几条，逐字符看角色分隔、换行和特殊标记。</div>
+      <div class="step-why"><b>为什么放第 4 步：</b>原始 JSONL 合法 ≠ 渲染后的训练序列合法，模板粘连、漏标、乱截断在这里无所遁形。</div>
+    </div>
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 5 步</span><span class="step-cost">15 分钟 · 量化统计</span></div>
+      <div class="step-title">统计 label 与 loss mask</div>
+      <div>脚本统计有效 token 占比、被 <code>-100</code> 掩掉的位置、特殊标记（EOS / think）在 label 中出现的真实次数。</div>
+      <div class="step-why"><b>为什么放第 5 步：</b>专抓“文本看着全对，但关键位置没算 loss 或 mask 错位”的隐形杀手。</div>
+    </div>
+    <div class="step-card">
+      <div class="step-head"><span class="step-num">第 6 步</span><span class="step-cost">半小时 · 终极试金石</span></div>
+      <div class="step-title">20 条小样本过拟合</div>
+      <div>只取 20 条样本训到 loss 接近 0，检查模型能否精准复述出来；若连 20 条都背不下来，说明链路必有硬 Bug。</div>
+      <div class="step-why"><b>为什么放最后一步：</b>成本比前 5 步略高（需起小训练），但能端到端兜底验证 shift、梯度回传、优化器是否真在工作。</div>
+    </div>
+  </div>
+
+  <div class="tip">
+    <b>记住这条铁律顺序：</b>先排除<b>评测口径</b>，再排除<b>数据与模板</b>，接着核查<b>mask 与链路闭环</b>，<b>最后才怀疑模型结构和超参数</b>。实战里绝大多数“训崩了”都死在前四步，而不是优化器公式写错了。
+  </div>
+
+  <!-- ==================== 3. 常见踩坑清单 ==================== -->
+  <h2 id="pitfalls">常见踩坑清单</h2>
+  <p class="sec-intro"><b>为什么必须懂这一节：</b>把前人烧卡换来的 5 大类、22 个高频暗坑按“数据与模板 → 损失与掩码 → 并行与显存 → 数值与优化 → 评测与口径”归类，每条拆清<strong>「表面症状 → 底层根因 → 怎么查 & 怎么防」</strong>。遇到怪现象，直接展开对应分组对号入座。</p>
+
+  <div class="pit-toolbar">
+    <span class="note">提示：默认展开第一组，点击各组标题可折叠/展开。</span>
+    <div class="pit-btns">
+      <button type="button" class="sbtn" id="expandAll">全部展开（5 组）</button>
+      <button type="button" class="sbtn" id="collapseAll">全部收起</button>
+    </div>
+  </div>
+
+  <details class="pit" open>
+    <summary><span>一、数据与对话模板 <span class="tag r">最高发</span></span></summary>
+    <p class="pit-desc">源头进料一旦变形，后面再贵的显卡也只是在高速学习错误模式。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:18%">坑</th><th style="width:22%">表面症状</th><th style="width:27%">底层根因（为什么会踩）</th><th>怎么查 &amp; 怎么防</th></tr>
+        <tr>
+          <td><b>对话中间的系统提醒不被模板识别</b> <span class="tag r">本页案例</span></td>
+          <td>回答前缺少思考/角色标记；同类数据在别的基座上正常</td>
+          <td>模板只处理首条 <code>role=system</code>，遇到句中提醒走漏分支，导致思考头丢失且 mask 前移</td>
+          <td>导出渲染后的训练文本逐字符比对；把中间提醒并入用户输入或改用支持该位置的模板，并加单测回归。</td>
+        </tr>
+        <tr>
+          <td><b>tokenizer 与模板不匹配</b></td>
+          <td>特殊标记被拆成普通文本；序列异常变长、效果变差</td>
+          <td>模板里写了词表未注册的 special token，分词器把它按普通字母切碎，模型认不出结构边界</td>
+          <td>检查 <code>chat_template</code> 里的特殊 token 是否在词表中；对比 <code>apply_chat_template</code> 前后的 token id。</td>
+        </tr>
+        <tr>
+          <td><b>多轮对话只保留最后一轮</b></td>
+          <td>模型不会多轮追问；长对话上下文能力退化</td>
+          <td>数据预处理或截断逻辑误把历史轮裁掉，模型训练时根本没见过完整多轮上下文</td>
+          <td>抽一条样本打印全部轮次，确认历史轮是否被截断或误删。</td>
+        </tr>
+        <tr>
+          <td><b>packing 跨样本污染</b></td>
+          <td>回答串到别的文档后面；loss 异常偏低</td>
+          <td>多条样本拼进同一条序列后没按文档边界隔断注意力，后一条偷看了前一条的无关上下文</td>
+          <td>packing 时必须用注意力掩码按文档隔断；检查 <code>cu_seqlens</code> 或 attention mask 是否正确。</td>
+        </tr>
+        <tr>
+          <td><b>截断发生在关键位置</b></td>
+          <td>回答被从中间切断，模型学会“话说一半”甚至丢结束符</td>
+          <td>粗暴按 <code>max_seq_len</code> 硬切尾部，把推理结论、工具调用尾或 EOS 刚好裁掉</td>
+          <td>按 token 数统计被截断样本比例；对长样本单独采样、过滤或提高长度上限。</td>
+        </tr>
+        <tr>
+          <td><b>数据混合比例失衡</b></td>
+          <td>某类能力突然变强、另一类明显退化</td>
+          <td>按“文件数”或“条数”配比时，长轨迹样本的实际 token 占比远超预期，把其他能力稀释掉了</td>
+          <td>统计各来源的 <b>token 占比</b>而不是文件数；按 token 比例与目标能力配比。</td>
+        </tr>
+      </table>
+    </div>
+  </details>
+
+  <details class="pit">
+    <summary><span>二、损失与 label 掩码 <span class="tag y">极隐蔽</span></span></summary>
+    <p class="pit-desc">文本看起来全对、loss 也在降，但模型可能根本没在对的地方学——最容易瞒天过海的一类坑。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:18%">坑</th><th style="width:22%">表面症状</th><th style="width:27%">底层根因（为什么会踩）</th><th>怎么查 &amp; 怎么防</th></tr>
+        <tr>
+          <td><b>把 prompt 也算了 loss</b></td>
+          <td>模型学着复述用户问题；回答质量下降</td>
+          <td>用户提问和工具输出没标为 <code>-100</code>，梯度被大量消耗在背诵输入提示上</td>
+          <td>确认非回答位置的 label 为 <code>-100</code>；统计有效 token 占比并抽样可视化高亮。</td>
+        </tr>
+        <tr>
+          <td><b>loss 归一化方式不一致</b></td>
+          <td>长短样本权重失衡；开梯度累积后效果变差</td>
+          <td>每个微批先各自除有效 token 数再求和，导致短样本里单个 token 的梯度权重大于长样本</td>
+          <td>统一按 token 还是按样本平均；梯度累积时先累加总 loss 再除以总有效 token 数，而不是各自平均后相加。</td>
+        </tr>
+        <tr>
+          <td><b>特殊标记被 mask 掉</b></td>
+          <td>模型停不下来（不吐结束符）或从不主动输出思考标记</td>
+          <td>切片边界差 1 位，误把 <code>EOS</code> 或 <code>&lt;think&gt;/&lt;/think&gt;</code> 也置成了 <code>-100</code>，模型从未因漏打它们受罚</td>
+          <td>统计 label 中特殊 token 的出现次数，必须为正数且与回答轮数匹配。</td>
+        </tr>
+        <tr>
+          <td><b>标签错位一位</b></td>
+          <td>loss 初期几乎不下降；生成内容不断重复前文</td>
+          <td>自回归训练要求位置 <code>t</code> 预测 <code>t+1</code>；忘了 shift（或框架内外重复 shift 两次）导致对错答案</td>
+          <td>检查 shift：<code>logits[:, :-1]</code> 对 <code>labels[:, 1:]</code>，确认只做一次；用 20 条小样本过拟合一测便知。</td>
+        </tr>
+      </table>
+    </div>
+  </details>
+
+  <details class="pit">
+    <summary><span>三、并行配置与显存 <span class="tag">工程与效率</span></span></summary>
+    <p class="pit-desc">卡数一多、并行度一改，形状对齐、显存峰值和实际 batch 很容易悄悄偏离预期。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:18%">坑</th><th style="width:22%">表面症状</th><th style="width:27%">底层根因（为什么会踩）</th><th>怎么查 &amp; 怎么防</th></tr>
+        <tr>
+          <td><b>序列长度不能被并行度整除</b></td>
+          <td>CP / TP 报形状错，或无声报错导致结果错位</td>
+          <td>张量/上下文并行需要把序列或隐藏维均匀切分到多张卡，除不尽时拼接顺序或 padding 会错乱</td>
+          <td>先按最小公倍数补齐，或换能整除的切分；检查 all-gather 后的还原顺序。</td>
+        </tr>
+        <tr>
+          <td><b>激活值显存估算不足</b></td>
+          <td>前向一切正常，OOM 却突然发生在反向传播</td>
+          <td>反向求导需要缓存前向中间激活值（通常是隐藏状态显存的十几倍），长序列下瞬间吃满显存</td>
+          <td>开启 activation checkpointing（重计算换显存）；开训前先用最长序列压测峰值显存。</td>
+        </tr>
+        <tr>
+          <td><b>micro-batch 与梯度累积配错</b></td>
+          <td>实际全局 batch 与预期不符，收敛变慢或直接发散</td>
+          <td>加卡/改 DP 后忘了同步调梯度累积步数，导致真实 GBS 翻倍或减半，原学习率不再匹配</td>
+          <td>启动日志直接打印实际 <code>GBS = MBS × 累积步数 × DP</code>，逐项与配置表核对。</td>
+        </tr>
+        <tr>
+          <td><b>数据加载成为瓶颈</b></td>
+          <td>GPU 利用率呈锯齿状周期性掉到很低</td>
+          <td>CPU 在线分词或慢速存储跟不上 GPU 消费速度，昂贵的显卡大部分时间在空等喂料</td>
+          <td>看 data loader 等待时间；增加预取 worker、换更快存储、把分词与 Cook 提前离线完成。</td>
+        </tr>
+      </table>
+    </div>
+  </details>
+
+  <details class="pit">
+    <summary><span>四、数值与优化 <span class="tag p">防练炸</span></span></summary>
+    <p class="pit-desc">一旦出现 NaN、loss 尖峰或假收敛，不及时止损就会把后面几千步算力全部白烧。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:18%">坑</th><th style="width:22%">表面症状</th><th style="width:27%">底层根因（为什么会踩）</th><th>怎么查 &amp; 怎么防</th></tr>
+        <tr>
+          <td><b>loss 尖峰或直接 NaN</b></td>
+          <td>某一步 loss 突然飙升后不再恢复，甚至全屏 NaN</td>
+          <td>遇到极端坏数据、注意力 logits 暴涨或除零，大梯度把权重一步冲飞</td>
+          <td>查 <code>grad_norm</code> 尖峰、logits 过大、除零；加梯度裁剪、QK-Norm、z-loss；必要时回滚 ckpt 并跳过坏数据。</td>
+        </tr>
+        <tr>
+          <td><b>BF16 吃掉小更新</b></td>
+          <td>loss 长时间死平不动，参数几乎没有变化</td>
+          <td>BF16 尾数精度只有 7 bit，当 <code>lr × grad</code> 远小于权重本身时，加法直接被舍入成 0</td>
+          <td>优化器必须保留 FP32 主权重（master weights）；必要时梯度累加也用 FP32。</td>
+        </tr>
+        <tr>
+          <td><b>学习率与 batch 不匹配</b></td>
+          <td>大 batch 下收敛极慢，或刚开始几百步就震荡发散</td>
+          <td>batch 变大后梯度噪声变小，步长没按比例缩放或 warmup 过短导致初期步子迈太大</td>
+          <td>按线性/平方根缩放规则调整学习率，并重新配置足够长的 warmup。</td>
+        </tr>
+        <tr>
+          <td><b>续训时优化器状态没恢复</b></td>
+          <td>从 ckpt 续训后，loss 瞬间向上跳变一大截</td>
+          <td>只加载了模型权重而没加载 Adam 一二阶动量与当前 step，学习率调度和优化器状态被重置</td>
+          <td>确认 ckpt 里包含优化器状态、LR scheduler 与当前 step；开大作业前先实测一次中断续训。</td>
+        </tr>
+      </table>
+    </div>
+  </details>
+
+  <details class="pit">
+    <summary><span>五、评测与口径 <span class="tag g">别被假分骗</span></span></summary>
+    <p class="pit-desc">尺子不准，训练越努力越可能南辕北辙——评测本身也是最容易出乌龙的环节。</p>
+    <div class="tbl-wrap">
+      <table>
+        <tr><th style="width:18%">坑</th><th style="width:22%">表面症状</th><th style="width:27%">底层根因（为什么会踩）</th><th>怎么查 &amp; 怎么防</th></tr>
+        <tr>
+          <td><b>评测模板与训练模板不一致</b></td>
+          <td>训练 loss 降得很好，评测指标反而大幅下降</td>
+          <td>训练和推理拼出的系统提示、分隔符或思考标记不一致，触发分布偏移（Train-Eval Skew）</td>
+          <td>直接复用训练同一套 <code>apply_chat_template</code>；把评测实际发送的 prompt 导出与训练文本逐字对比。</td>
+        </tr>
+        <tr>
+          <td><b>采样参数漂移</b></td>
+          <td>同一权重跑两次评测差异很大、结果无法复现</td>
+          <td>不同人或不同版本脚本改了 <code>temperature</code>、<code>top_p</code>、<code>max_tokens</code> 或随机种子</td>
+          <td>固定 temperature、top_p、max_tokens、seed；评测脚本与配置版本入库存档。</td>
+        </tr>
+        <tr>
+          <td><b>只报一个总分</b></td>
+          <td>总分看似持平或微涨，上线后却发现核心能力退化</td>
+          <td>不同能力一涨一跌在总分里互相抵消（如案例一 Go +16% 掩盖了 Python −11% 与大仓 −17%）</td>
+          <td>按子集/语言/难度拆分指标，并纳入行为指标；同时看平均分与方差。</td>
+        </tr>
+        <tr>
+          <td><b>小样本上比大小</b></td>
+          <td>涨了 1~2 个点就宣称有效，换一批题立刻打回原形</td>
+          <td>100 题测试集的 95% 置信区间约 <b>±10 个点</b>，小幅波动大概率只是随机噪声</td>
+          <td>差异小时先扩充评测集，或多次采样算 <code>avg@k</code> 降低方差，不凭单次小幅波动下结论。</td>
+        </tr>
+      </table>
+    </div>
+  </details>
+
+  <!-- ==================== 4. 开训前自查清单 ==================== -->
+  <h2 id="checklist">开训前自查清单</h2>
+  <p class="sec-intro"><b>为什么必须懂这一节：</b>事后排障往往已经烧掉几十万甚至几百万算力。下面 10 条就是把全文血泪教训浓缩成的<strong>“开训前防呆门禁”</strong>——每次提交大任务前花 5 分钟逐项打勾，勾选记录会自动保存在当前浏览器本地。</p>
+
+  <div class="card check">
+    <div class="check-head">
+      <div>
+        <div class="sub" id="stat" style="margin:0;font-weight:600;color:var(--fg)">0 / 0 已勾选</div>
+      </div>
+      <button type="button" class="sbtn" id="resetCheck">清空勾选（开始新实验）</button>
+    </div>
+    <div class="progress"><i id="bar"></i></div>
+    <label>
+      <input type="checkbox" data-k="c1">
+      <span><span class="c-main">训练文本已渲染并逐字符抽看，特殊标记齐全</span><span class="c-why">防模板漏标、文本粘连、句中 system 触发异常（如案例一）。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c2">
+      <span><span class="c-main">不同基座用同一份数据的对照实验已跑过</span><span class="c-why">提前确认数据与当前基座 Tokenizer / 模板兼容，避免单基座暗坑。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c3">
+      <span><span class="c-main">label 掩码正确，prompt 部分不计 loss，特殊标记在 label 中出现</span><span class="c-why">防止把用户提问算进 loss，或误把思考标记 / EOS 掩掉导致模型停不下来。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c4">
+      <span><span class="c-main">实际 GBS、MBS、累积步数与学习率三者匹配</span><span class="c-why">防改卡数/并行度后真实 GBS 悄悄漂移，导致学习率失配。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c5">
+      <span><span class="c-main">packing 已按文档隔断，无跨样本污染</span><span class="c-why">确认 <code>cu_seqlens</code> / attention mask 按样本边界截断，避免串台。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c6">
+      <span><span class="c-main">显存峰值留有余量，反向不 OOM，已评估 checkpointing</span><span class="c-why">用最长序列跑过前向 + 反向，防止训到半夜遇到长样本炸显存。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c7">
+      <span><span class="c-main">数值稳定措施就位：梯度裁剪、FP32 主权重、异常监控</span><span class="c-why">确保 BF16 不吃更新、<code>grad_norm</code> 尖峰和 NaN 能第一时间告警止损。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c8">
+      <span><span class="c-main">评测模板、采样参数、解析脚本与上次一致并可复现</span><span class="c-why">保证“尺子”与基线完全一致，并把热启基座 <code>iter0000</code> 一并纳入对照。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c9">
+      <span><span class="c-main">20 条小样本过拟合已通过</span><span class="c-why">最低成本验证整条训练链路（shift / 反向传播 / 优化器）无硬 Bug。</span></span>
+    </label>
+    <label>
+      <input type="checkbox" data-k="c10">
+      <span><span class="c-main">ckpt 可正确续训（含优化器状态与 step）</span><span class="c-why">确认故障重启或中途读档后 loss 平滑衔接，不会因动量清零而跳变。</span></span>
+    </label>
+  </div>
+
+  <footer>
+    本页案例数据来自 DSV4-Flash 训练异常的复盘材料（图内标注 2026-12-02，评测基准 DeepSWE 1.1，113 题）。常见坑清单为通用经验整理，具体数值请以各自实验配置为准。
+  </footer>
+</main>
+
+<a class="backtop" href="#top">↑ 回顶部</a>
+
+<script>
+(function(){
+  /* 1. 开训前自查清单：保留原有 localStorage 键名与进度条逻辑 */
+  var boxes=[].slice.call(document.querySelectorAll('.check input'));
+  var key='training-pitfalls-check';
+  var saved={};
+  try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch(e){}
+  function render(){
+    var n=boxes.filter(function(b){return b.checked}).length;
+    document.getElementById('stat').textContent=n+' / '+boxes.length+' 已勾选';
+    document.getElementById('bar').style.width=(boxes.length? n/boxes.length*100:0)+'%';
+  }
+  boxes.forEach(function(b){
+    if(saved[b.dataset.k]) b.checked=true;
+    b.addEventListener('change',function(){
+      saved[b.dataset.k]=b.checked;
+      try{localStorage.setItem(key,JSON.stringify(saved))}catch(e){}
+      render();
+    });
+  });
+  var resetBtn=document.getElementById('resetCheck');
+  if(resetBtn){
+    resetBtn.addEventListener('click',function(){
+      saved={};
+      boxes.forEach(function(b){b.checked=false;});
+      try{localStorage.setItem(key,JSON.stringify(saved))}catch(e){}
+      render();
+    });
+  }
+  render();
+
+  /* 2. 常见踩坑清单：一键全部展开 / 全部收起 */
+  var pits=[].slice.call(document.querySelectorAll('details.pit'));
+  var expBtn=document.getElementById('expandAll');
+  var colBtn=document.getElementById('collapseAll');
+  if(expBtn){expBtn.addEventListener('click',function(){pits.forEach(function(d){d.open=true;});});}
+  if(colBtn){colBtn.addEventListener('click',function(){pits.forEach(function(d){d.open=false;});});}
+})();
+</script>
+</body>
+</html>

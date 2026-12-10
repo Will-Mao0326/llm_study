@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | LongBench：读懂大模型的长文本能力——首个双语多任务长上下文理解基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | LongBench：读懂大模型的长文本能力——首个双语多任务长上下文理解基准">
+<meta property="og:description" content="作者构建了 LongBench——首个覆盖中英双语、6 大类 21 个任务的长文本理解评测基准，用统一的自动化指标全面评估大模型处理长上下文的真实能力，并发现商业模型领先但在超长文本上依然吃力、位置编码扩展和长序列微调能显著提升表现、而检索等压缩技术只对本就弱的模型有帮助。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者构建了 LongBench——首个覆盖中英双语、6 大类 21 个任务的长文本理解评测基准，用统一的自动化指标全面评估大模型处理长上下文的真实能力，并发现商业模型领先但在超长文本上依然吃力、位置编码扩展和长序列微调能显著提升表现、而检索等压缩技术只对本就弱的模型有帮助。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">LongBench：读懂大模型的长文本能力——首个双语多任务长上下文理解基准</div>
+  <div class="hero-meta">Yushi Bai, Xin Lv, Jiajie Zhang 等（清华大学、智谱AI、中国科学院自动化所） | arXiv:2308.14508v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP领域基准测试/Benchmark）</span>
+    <span class="tag">长文本理解</span> <span class="tag">评测基准</span> <span class="tag">大语言模型</span> <span class="tag">双语</span> <span class="tag">上下文压缩</span>
+  </div>
+  <div class="hero-sentence">作者构建了 LongBench——首个覆盖中英双语、6 大类 21 个任务的长文本理解评测基准，用统一的自动化指标全面评估大模型处理长上下文的真实能力，并发现商业模型领先但在超长文本上依然吃力、位置编码扩展和长序列微调能显著提升表现、而检索等压缩技术只对本就弱的模型有帮助。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2308.14508" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 14 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么需要一把专门量长文本的尺子
+            </h3>
+            <div class="section-content"><p>想象一下，你让一个助手读完一整本几百页的报告，然后回答问题。这对人来说很自然，但对大多数大语言模型来说却很难。<strong>原因在于，今天很多大模型一次只能&quot;看懂&quot;几千个词的文本，一旦超过这个长度，它们就力不从心了。</strong></p>
+<p>这就限制了模型在很多真实场景下的应用——比如读懂一本书、分析一份长报告、或者在整个代码仓库层面帮你写代码。这些任务动辄涉及成千上万甚至数万个 token。</p>
+<p>为了突破这个瓶颈，研究者们想了不少办法。有的去<strong>扩大上下文窗口</strong>（相当于给模型换一副视野更宽的眼镜），有的引入<strong>循环记忆机制</strong>（让模型像人一样能&quot;记住&quot;之前读过的内容），还有的用<strong>稀疏注意力</strong>或<strong>外部记忆库</strong>来减轻计算负担。</p>
+<p>可问题来了：这些方法到底谁更管用？我们缺少一把公平、全面的尺子来衡量。</p>
+<p><strong>换句话说，在短文本领域，早就有 MMLU、BIG-Bench 这样的多任务基准来做多角度评测；但在长文本领域，一直没有类似的工具。</strong></p>
+<p>作者也梳理了当时已有的几个尝试，并指出它们的不足：</p>
+<ul class="md-list">
+<li><strong>ZeroSCROLLS 和 L-Eval</strong>：它们确实是为长文本设计的基准，但覆盖的任务类型比较有限，难以反映长文本建模所需的多样化模式。</li>
+<li><strong>AgentBench</strong>：需要说明的是，它本身是一个评估&quot;大模型作为智能体&quot;能力的基准，只是顺带提到了智能体处理长交互轨迹的挑战，并没有把长文本作为专门的评测维度。</li>
+</ul>
+<p>此外，很多早期工作依赖&quot;困惑度（perplexity）&quot;这个指标来评估长文本建模，但已有研究指出，困惑度低不代表模型在真实的序列级任务上表现好。还有些工作用人工设计的检索任务来测，同样难以还原真实世界的复杂场景。</p>
+<p><strong>正是这个空白，催生了 LongBench。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多数大模型一次只能处理几千 token，难以应对书籍、长报告、代码仓库等长文本任务</span> | <span class="highlight-tag">已有改进方法众多（扩窗口、循环记忆、稀疏注意力、外部记忆），但缺乏公平全面的评测尺子</span> | <span class="highlight-tag">困惑度指标和人工检索任务都难以反映真实长文本场景</span> | <span class="highlight-tag">现有长文本基准 ZeroSCROLLS、L-Eval 任务类型有限；AgentBench 本质是智能体基准，未把长文本作为专门维度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多数大模型的处理能力仅为几千 token 级别</span> | <span class="data-tag">真实长文本任务常涉及数千至数万 token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                LongBench 核心设计与创新：一把双语多任务的全能尺子
+            </h3>
+            <div class="section-content"><p>LongBench 的核心定位是：<strong>首个面向长文本理解的双语、多任务评测基准。</strong></p>
+<p>它的整体构成可以用几个数字快速抓住：</p>
+<ul class="md-list">
+<li><strong>6 大任务类别、21 个不同任务</strong></li>
+<li><strong>4750 条测试样本</strong></li>
+<li><strong>英文平均长度 6711 词，中文平均长度 13386 字符</strong></li>
+</ul>
+<p>6 大任务类别覆盖了长文本的关键应用场景：单文档问答、多文档问答、摘要、少样本学习、合成任务、代码补全。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>如上图（Figure 1）所示，左边展示了每类任务的数据量分布，右边则展示了中英文数据的长度分布。可以看到，各类任务的样本数量安排得比较均衡（比如代码补全有 1000 条，合成任务和摘要各 600 条），而长度分布覆盖了从几千到数万词的宽广区间。</p>
+<p><strong>那么，LongBench 的创新点体现在哪里？</strong></p>
+<p><strong>第一，双语覆盖。</strong> 它同时包含中文和英文数据，能更全面地考察大模型在两种语言上的长文本能力，这是此前基准少有的。</p>
+<p><strong>第二，任务多样且贴近真实。</strong> 相比只覆盖少数任务类型的前辈，LongBench 的 6 大类别涵盖了不同长度、不同语言、不同领域的序列，能更立体地反映模型的长依赖建模能力。</p>
+<p><strong>第三，数据来源分三类，兼顾可信与适配。</strong> 21 个数据集里，<strong>6 个直接取自已有研究的原始数据集，10 个是在原始数据集基础上改造以适配长文本评测，还有 5 个是作者团队自建并标注的</strong>。这种搭配既保证了数据的权威性，又保证了对长文本场景的针对性。（这三类来源的具体清单会在下一节展开。）</p>
+<p><strong>第四，全自动评测。</strong> 考虑到长文本场景下人工标注和 API 调用成本都很高，作者采用了全自动的评测方式，用 ROUGE-L、F1 等自动指标来衡量模型输出与标准答案的相似度。所有 21 个数据集都被统一成同一种格式，方便一键式自动评估。</p>
+<p>此外，作者还额外构建了一个叫 <strong>LongBench-E</strong> 的变体，它的特点是长度分布更均匀，专门用来观察模型在不同上下文长度下表现如何变化。这个设计的巧妙之处在于——<strong>它能把&quot;模型的长文本能力&quot;和&quot;模型本身的任务能力&quot;分离开来</strong>，让我们看清模型是不是真的会随着文本变长而掉链子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LongBench 是首个双语、多任务的长文本理解基准</span> | <span class="highlight-tag">6 大任务类别、21 个任务、4750 条样本，英文均长 6711 词、中文均长 13386 字符</span> | <span class="highlight-tag">数据来源分三类：6 个直接取用、10 个改造、5 个自建标注</span> | <span class="highlight-tag">全自动评测（ROUGE-L、F1 等）+ 统一格式，降低评估成本</span> | <span class="highlight-tag">额外构建 LongBench-E，长度分布均匀，用于分离长文本能力与任务能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">6 大任务类别、21 个任务</span> | <span class="data-tag">4750 条测试样本</span> | <span class="data-tag">英文平均 6711 词、中文平均 13386 字符</span> | <span class="data-tag">数据构成：6 直接取用 / 10 改造 / 5 自建</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据集构建与任务定义：21 个数据集从哪来、怎么造
+            </h3>
+            <div class="section-content"><p>一个基准可信不可信，关键看数据怎么来的。这一节我们拆开看 LongBench 的每类任务。</p>
+<p><strong>先说问题的形式化定义。</strong> 作者把长文本理解统一表述为：给定输入 I 和上下文 C，模型需要输出答案 A。举个例子，在问答任务里，I 是问题，C 是文档，A 是答案。通常 I 和 A 都比较短，而 <strong>C 是那段长达数千 token 的长序列</strong>。</p>
+<p><strong>关于&quot;5 个自建数据集&quot;到底是哪些</strong>——作者原文表述为&quot;5 are created and annotated by us&quot;（5 个由我们创建并标注）。结合任务描述，这 5 个自建数据集主要包括：作者手工标注的 <strong>MultiFieldQA-en 和 MultiFieldQA-zh</strong>（中英各一），以及三个合成任务 <strong>PassageCount、PassageRetrieval-en、PassageRetrieval-zh</strong>。下面逐类看构建细节。</p>
+<p><strong>单文档问答（Single-Doc QA）</strong>：作者从 NarrativeQA（长篇故事的阅读理解）和 Qasper（针对 NLP 论文的问答）中抽取样本。为了测试模型在不同领域的能力，作者还<strong>亲手打造了 MultiFieldQA（中英双语）</strong>——先从法律文书、政府报告、百科、学术论文等多种来源收集文档，再请三位博士生标注问答对。标注时特别注意两点：答案必须能从文档中推理得出，且证据在文中的位置尽量随机，避免答案总出现在开头或结尾造成偏差（这正是所谓&quot;迷失在中间&quot;问题）。</p>
+<p><strong>多文档问答（Multi-Doc QA）</strong>：这比单文档更难，需要模型从多篇文档中抽取并组合信息。英文样本来自三个基于维基百科的多跳问答数据集：HotpotQA（2 跳）、2WikiMultihopQA（最多 5 跳）、MuSiQue（最多 4 跳）。中文则基于 DuReader 构建，每个问题关联 20 篇文档（含相关文档和随机选来的干扰文档）。</p>
+<p><strong>摘要（Summarization）</strong>：摘要不像问答那样靠局部信息就能解决，它要求对全文有全局理解。数据集包括政府报告 GovReport、会议记录 QMSum、多文档新闻 MultiNews，以及中文会议摘要 VCSUM。</p>
+<p><strong>少样本学习（Few-shot Learning）</strong>：当示例数量增多时，这本身就是一个需要长文本理解的实际场景。作者纳入了分类任务（英文 TREC 50 类、中文 LSHT 24 类）、摘要任务（SAMSum 对话摘要）和阅读理解任务（TriviaQA）。</p>
+<p><strong>合成任务（Synthetic Task）</strong>：这类任务可以精心设计来考察特定能力。三个任务分别是——<strong>PassageRetrieval-en/zh</strong>（给模型 30 段文字和一段摘要，让它找出摘要对应的原段落）和 <strong>PassageCount</strong>（把若干段落随机重复、打乱后，让模型数出有几个不重复的段落，这需要用到全部上下文）。</p>
+<p><strong>代码补全（Code Completion）</strong>：这是自动补全系统的核心任务。LCC 数据集来自 GitHub 单文件的长代码，RepoBench-P 则是仓库级别，需要跨文件聚合信息，作者选了最难的&quot;跨文件优先（XF-F）&quot;设置。</p>
+<p><strong>特别值得称赞的一点是防数据泄露的做法。</strong> 由于大模型可能已经在这些公开数据集的训练集上训练过，作者刻意<strong>只从测试集抽取数据</strong>（VCSUM 因测试集数据不足是个例外）。抽取时用了两种策略：随机采样（保持自然长度分布，得到 LongBench）和均匀采样（按长度均衡采样，得到 LongBench-E）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">问题统一形式化为 (I, C, A)：输入 I 和答案 A 短，上下文 C 是长序列</span> | <span class="highlight-tag">5 个自建数据集为 MultiFieldQA-en/zh 及三个合成任务 PassageCount、PassageRetrieval-en/zh</span> | <span class="highlight-tag">MultiFieldQA 由三位博士生标注，刻意随机分布证据位置以避免偏差</span> | <span class="highlight-tag">刻意只从测试集抽取数据以防训练泄露（VCSUM 因数据不足例外）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多文档问答中文 DuReader 每题关联 20 篇文档</span> | <span class="data-tag">TREC 50 类、LSHT 24 类分类任务</span> | <span class="data-tag">合成任务从 30 段文字中检索/计数</span> | <span class="data-tag">多跳问答：HotpotQA 2 跳、2WikiMQA 最多 5 跳、MuSiQue 最多 4 跳</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置与评测方法：如何做到公平可复现
+            </h3>
+            <div class="section-content"><p>评测能不能让人信服，取决于设置是否公平、能否复现。这一节讲清楚作者的做法。</p>
+<p><strong>评测对象</strong>：作者选了 8 个具有长文本能力的流行大模型，包括商业模型 GPT-3.5-Turbo-16k，以及一系列开源模型：Llama2-7B-chat-4k、LongChat-v1.5-7B-32k、XGen-7B-8k、InternLM-7B-8k、ChatGLM2-6B、ChatGLM2-6B-32k、Vicuna-v1.5-7B-16k。</p>
+<p>这里有几个模型值得留意它们的&quot;改造血统&quot;：</p>
+<ul class="md-list">
+<li><strong>ChatGLM2-6B-32k</strong> 是在 ChatGLM2-6B 基础上，用 32k 上下文长度做对齐训练并加了位置插值。</li>
+<li><strong>LongChat 和 Vicuna</strong> 都是从 Llama2-7B 微调而来，用了监督微调和线性 RoPE 缩放。</li>
+</ul>
+<p><strong>评测方式</strong>：绝大多数任务用零样本（zero-shot）设置，只有少样本学习任务会把示例作为长上下文的一部分提供。生成时统一用<strong>贪心解码（greedy decoding）</strong>，确保结果可复现。</p>
+<p><strong>一个关键的技术细节——超长输入怎么截断？</strong> 当输入长度 L 超过模型的最大上下文长度 M 时，作者选择<strong>从中间截断</strong>：</p>
+<p>$$S_{1:L} \rightarrow [S_{1:\lfloor M/2 \rfloor}; S_{L-\lfloor M/2 \rfloor -1:L}]$$</p>
+<p>直觉上很好理解：<strong>保留头部和尾部、删除中间。</strong> 因为一句话的开头（往往是指令）和结尾（往往是问题）通常包含最关键的信息，而中间部分相对更容易被牺牲掉。</p>
+<p><strong>评测指标</strong>：对于基于已有数据集构建的任务，作者沿用原论文的指标以保持一致。整体上——</p>
+<ul class="md-list">
+<li><strong>F1 和 ROUGE-L</strong>：广泛用于问答和摘要任务的 N-gram 指标。</li>
+<li><strong>Edit Sim（编辑距离）</strong>：常用于代码生成评测。</li>
+<li><strong>准确率</strong>：分类任务用分类准确率，合成任务用精确匹配准确率。</li>
+</ul>
+<p>还有个细心的处理：对于聊天模型，它们通常带有诱导对话式回复的特定提示。但在少样本学习和代码补全任务中，答案应该是&quot;补全式&quot;而非&quot;对话式&quot;，所以作者<strong>刻意不加这些对话提示</strong>。代码和数据集都已在 GitHub 开源。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">评测 8 个大模型：1 个商业模型 GPT-3.5-Turbo-16k + 7 个开源模型</span> | <span class="highlight-tag">超长输入采用"从中间截断"：保留头尾、删除中间，因关键信息多在首尾</span> | <span class="highlight-tag">统一贪心解码保证可复现；主要用零样本设置</span> | <span class="highlight-tag">指标因任务而异：F1/ROUGE-L（问答摘要）、Edit Sim（代码）、准确率（分类/合成）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测 8 个 LLM，模型规模多为 7B 级别</span> | <span class="data-tag">ChatGLM2-6B-32k 用 32k 上下文对齐 + 位置插值</span> | <span class="data-tag">LongChat 和 Vicuna 用线性 RoPE 缩放从 Llama2-7B 微调</span></div>
+            <div class="sec-formulas"><div class="formula-item">从中间截断：S(1:L) → [S(1:⌊M/2⌋); S(L−⌊M/2⌋−1:L)]，即保留头尾、删除中间</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果与发现：谁强谁弱，长文本还差在哪
+            </h3>
+            <div class="section-content"><p>现在到了最激动人心的部分——模型们到底表现如何？作者从两套结果（LongBench 和 LongBench-E）总结出几个核心发现。</p>
+<p><strong>发现一：商业模型领先，但仍在长文本上吃力。</strong></p>
+<p>在整体成绩上，GPT-3.5-Turbo-16k 综合得分最高（全部任务 44.7%），明显优于其他较小规模的开源模型。这说明规模更小的开源模型与商业模型之间，在长文本任务上仍存在实打实的差距。</p>
+<p><strong>发现二：扩展位置编码 + 长序列继续训练，效果显著。</strong></p>
+<p>这是一个很有价值的结论。经过位置编码缩放和更长上下文继续训练的模型表现明显提升：</p>
+<ul class="md-list">
+<li><strong>ChatGLM2-6B-32k 相对提升 62%</strong>——这里的比较基线是它的原始版本 ChatGLM2-6B（整体从 25.7% 提升到 41.4% 左右）。</li>
+<li><strong>LongChat-v1.5-7B-32k 相对提升 19%</strong>——相比它的基础模型 Llama2（同为 7B 血统）。</li>
+</ul>
+<p><strong>换句话说，只要在训练环节针对长文本下功夫，模型的长文本能力就能大幅改善。</strong></p>
+<p><strong>发现三：更大的截断窗口 = 更好的成绩，证明基准确实&quot;需要&quot;长文本。</strong></p>
+<p>作者做了个巧妙的对照实验：把 GPT-3.5-Turbo-16k、ChatGLM2-6B-32k、Vicuna-v1.5-7B-16k 分别用 4k、8k 和最大长度三种截断尺寸来测。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_fig2.png" alt="Figure 2 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>如 Figure 2 所示，GPT-3.5-Turbo-16k 和 ChatGLM2-6B-32k 在更大截断尺寸下拿到更高分数（GPT-3.5 从 4k 到 8k 再到最大长度，得分约为 39.1 → 44.2 → 44.7，为图中目测的近似值）。这说明两件事：<strong>一是这些模型确实能利用更长的上下文；二是 LongBench 里的任务真的需要长文本建模——光靠截断后的片段信息是完不成任务的。</strong></p>
+<p><strong>发现四：即使训练过更长上下文，模型在超长文本上仍会明显掉分。</strong></p>
+<p>这是 LongBench-E 揭示的关键洞察。由于 LongBench-E 长度分布均匀，我们可以看曲线的斜率——<strong>掉得越陡，说明模型越扛不住长文本。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>如 Figure 3 所示，在 0-4k 到 8k+ 的区间里：</p>
+<ul class="md-list">
+<li>ChatGLM2-6B-32k 和 LongChat-v1.5-7B-32k 相对更稳健，分别只下降约 4% 和 7%。</li>
+<li>而 GPT-3.5-Turbo-16k 虽然整体表现亮眼，但从 0-4k 到 8k+ <strong>仍下降了约 17%</strong>，说明它在超长上下文上依然有很大改进空间。</li>
+</ul>
+<p>此外，作者还发现：<strong>同一类别或同一语言的任务之间，模型表现的相关性更高</strong>（这部分分析放在附录 D）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-3.5-Turbo-16k 综合得分最高（44.7%），但在超长文本上仍吃力</span> | <span class="highlight-tag">ChatGLM2-6B-32k 相对基础版提升 62%，LongChat 相对 Llama2 提升 19%</span> | <span class="highlight-tag">更大截断窗口带来更高分数，证明任务确实需要长文本建模</span> | <span class="highlight-tag">即便训练过长上下文，GPT-3.5 从 0-4k 到 8k+ 仍下降约 17%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3.5-Turbo-16k 全部任务综合 44.7%</span> | <span class="data-tag">Figure 2 中 GPT-3.5 三种截断得分约 39.1/44.2/44.7（目测近似值）</span> | <span class="data-tag">LongBench-E 上 ChatGLM2-6B-32k、LongChat 从 0-4k 到 8k+ 相对下降约 4%、7%</span> | <span class="data-tag">GPT-3.5-Turbo-16k 从 0-4k 到 8k+ 相对下降约 17%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                上下文压缩技术分析：检索和摘要真能救场吗
+            </h3>
+            <div class="section-content"><p>既然模型直接处理长文本这么难，那能不能&quot;先压缩再喂&quot;？作者专门研究了两种压缩思路：基于检索的压缩和基于摘要的压缩。</p>
+<p><strong>思路一：检索式压缩（Retrieval-based）</strong></p>
+<p>直觉很简单：把长文本当作一个&quot;外部记忆库&quot;，只把和问题最相关的片段挑出来喂给模型。具体流程是——先把长上下文切成若干块（默认每块 M 个词/字符），用检索器计算每块和问题的向量相似度，然后只保留最相关的前 N 块拼在一起，再和问题一起送进模型。</p>
+<p>作者测试了三种检索器：<strong>OpenAI 的 text-embedding-ada-002、开源的 Contriever、以及经典的 BM25</strong>，并搭配两种块大小（200 和 500，对应取 top-7 和 top-3 块以保证上下文长度可比）。</p>
+<p>结果很有意思：</p>
+<ul class="md-list">
+<li><strong>text-embedding-ada-002 表现最好</strong>，Contriever 紧随其后且明显优于 BM25。</li>
+<li><strong>一般来说，把上下文切得更碎、检索更多块，效果更好。</strong></li>
+<li>在最佳检索方法下，三个模型的提升分别是 <strong>-2%、21%、-5%</strong>。</li>
+</ul>
+<p><strong>注意这个耐人寻味的对比：</strong> 对于本身长文本能力强的 GPT-3.5 和 ChatGLM2-6B-32k，检索反而带来了轻微的负面效果（-2% 和 -5%）；而对于长文本能力弱的 Llama2-7B-chat-4k，检索带来了 21% 的可观提升。<strong>但即便加了检索，Llama2 的表现仍然落后于另外两个模型。</strong></p>
+<p>作者由此得出一个重要结论：<strong>检索技术只能作为&quot;长文本建模能力不足&quot;的一种性能补偿，而不是解决长文本理解任务的捷径。</strong></p>
+<p><strong>思路二：摘要式压缩（Summarization-based）</strong></p>
+<p>另一种思路是让模型先给每个文本块生成简短摘要，再把摘要拼起来当作压缩后的上下文。作者在摘要任务上做了实验。</p>
+<p>结果显示，这种方法几乎让所有模型都掉分了——<strong>唯一的例外是 VCSUM 任务（3-4）上有所改善。</strong> 作者对此给出的解释是：<strong>VCSUM 的数据比其他三个数据集更长</strong>，所以压缩才显得划算（这里&quot;VCSUM 数据更长&quot;是原文给出的解释）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">检索式压缩：text-embedding-ada-002 最优，Contriever 次之且优于 BM25</span> | <span class="highlight-tag">切块更碎、检索更多块通常效果更好</span> | <span class="highlight-tag">检索对弱模型（Llama2）提升 21%，对强模型（GPT-3.5、ChatGLM2）反而 -2%、-5%</span> | <span class="highlight-tag">检索只是弱模型的性能补偿，不是解决长文本的捷径</span> | <span class="highlight-tag">摘要式压缩普遍掉分，仅在数据更长的 VCSUM 上改善</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">三种检索器：text-embedding-ada-002、Contriever、BM25</span> | <span class="data-tag">块大小 200/500 分别取 top-7/top-3</span> | <span class="data-tag">最佳检索下三模型提升为 -2%、21%、-5%</span> | <span class="data-tag">摘要压缩仅在 VCSUM（原文指出其数据更长）上改善</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论、局限与启示（原文视角）
+            </h3>
+            <div class="section-content"><p>本节聚焦作者在论文中给出的原始结论与局限说明。</p>
+<p><strong>作者的结论转述：</strong></p>
+<p>LongBench 是一个面向大模型长文本理解能力的多任务双语基准，覆盖 6 大类别、共 21 个任务，数据长度从数千 token 延伸到数万 token。作者还开发了长度分布更均匀的 LongBench-E。通过在两者上的大量实验，作者得出了关于当前大模型长文本理解能力的一系列有价值结论，并认为 LongBench 和 LongBench-E 可作为未来长文本建模研究的理想试验场。</p>
+<p><strong>作者坦诚指出的两点局限：</strong></p>
+<p><strong>局限一：自动指标可能不够可靠。</strong> 正如已有研究指出的，ROUGE-L、F1 这类自动指标未必能准确反映回复的质量。特别是对那些习惯生成较长回复的模型，这些指标可能会低估它们的真实表现。虽然用大模型来当&quot;考官&quot;可以缓解这个问题，但评测的运行开销会很高，而且大模型作为评估者本身也存在偏差。</p>
+<p><strong>局限二：与指令遵循能力耦合。</strong> 作者的初衷是纯粹评估模型的长文本建模能力，不掺杂指令遵循能力。但由于 LongBench 的任务更贴近真实应用，要完成它们必然需要一定的指令遵循能力。因此，<strong>LongBench 上的表现实际上与模型的指令遵循能力是耦合在一起的</strong>，无法完全剥离。</p>
+<p><strong>一个额外的深入实验——模型是在&quot;理解&quot;还是在&quot;背诵&quot;？</strong></p>
+<p>作者还担心一个问题：模型可能在预训练时见过这些长文本，于是靠&quot;记忆&quot;而非&quot;理解&quot;来答题。为验证这一点，作者做了个实验：<strong>把长上下文抽走，只问问题，看模型还能答对多少。</strong></p>
+<p>结果发现，在 HotpotQA、2WikiMultihopQA、MuSiQue 上，模型&quot;无上下文&quot;时的表现相对较高。这很可能是因为<strong>这些数据集来自维基百科——正是训练主流大模型的常见语料来源</strong>。作者提出用 Δ 分数（有上下文得分减去无上下文得分）来刻画记忆现象，这个差值也可以作为衡量模型真实长文本理解能力的重要指标。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者结论：LongBench 覆盖 6 类 21 个任务、数千至数万 token，是长文本建模研究的理想试验场</span> | <span class="highlight-tag">局限一：ROUGE-L/F1 等自动指标可能低估长回复模型的表现</span> | <span class="highlight-tag">局限二：LongBench 表现与模型指令遵循能力耦合，难以完全剥离</span> | <span class="highlight-tag">额外实验：抽走上下文只问问题，用 Δ 分数区分"理解"与"记忆"，维基类数据记忆效应更明显</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">记忆实验涉及 GPT-3.5-Turbo-16k、Llama2-7B-chat-4k、ChatGLM2-6B-32k</span> | <span class="data-tag">HotpotQA、2WikiMultihopQA、MuSiQue 无上下文得分较高（源自维基百科）</span> | <span class="data-tag">Δ 分数 = 原始得分 − 无上下文得分，作为长文本理解能力指标</span></div>
+            <div class="sec-formulas"><div class="formula-item">Δ分数 = 有上下文得分 − 无上下文得分（越大表示越依赖真实理解而非记忆）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                数据集的统一骨架：输入、上下文与答案的三元组设计
+            </h3>
+            <div class="section-content"><p>读一个基准，最该先搞清楚的是：每道题到底长什么样？LongBench 用一个非常聪明的办法把二十多个来源各异的任务统一了起来——<strong>每个任务都被拆成 (I, C, A) 三个部分</strong>，也就是「输入指令 I、上下文 C、答案 A」。</p>
+<p>换句话说，无论是问答、摘要、代码补全还是合成任务，模型看到的东西都可以套进同一个模板：先给一段（或几段）上下文，再给一个具体的指令或问题，最后要求输出一个答案。这种统一让不同任务能被公平地放在一起比较。</p>
+<p>我们来看几个具体例子，感受这三元组的差异：</p>
+<ul class="md-list">
+<li><strong>单文档问答</strong>（如 NarrativeQA、Qasper、MultiFieldQA-en/zh）：I 是「问题」，C 是「一篇文档」，A 是「答案」。</li>
+<li><strong>多文档问答</strong>（如 HotpotQA、DuReader）：I 还是「问题」，但 C 变成了「多篇文档」，需要跨文档找线索。</li>
+<li><strong>摘要类</strong>（如 GovReport、VCSUM）：有的连 I 都没有（用「-」表示），因为任务本身就是「读完这段，给我一个摘要」，C 是文档，A 是摘要。</li>
+<li><strong>少样本学习</strong>（如 TREC、TriviaQA）：这里的 C 很特别，是「若干示例（few-shot examples）」，模型要靠这些例子现学现用。</li>
+<li><strong>合成任务</strong>（如 PassageCount、PassageRetrieval）：C 是「多个段落」，A 可能是一个「数字」（数有几个不重复段落）或一个「段落编号」。</li>
+<li><strong>代码补全</strong>（LCC、RepoBench-P）：C 是「前面几行代码」乃至「跨文件的代码片段」，A 是「下一行代码」。</li>
+</ul>
+<p><strong>这套三元组框架本质上是一种抽象</strong>：它把「长文本理解」这个模糊的大概念，落地成了可以逐条构造、逐条评测的具体形式。原文的 Table 7 完整列出了 21 个数据集各自的 (I, C, A) 实例化方式，是理解整个基准结构的一张地图。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LongBench 用统一的 (I, C, A) 三元组框架描述所有任务，实现跨任务的公平比较</span> | <span class="highlight-tag">不同任务类型的差异主要体现在上下文 C 的形态：单文档、多文档、示例集、多段落或代码片段</span> | <span class="highlight-tag">部分摘要任务没有独立的输入指令 I，任务本身即隐含指令</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 7 列出全部 21 个数据集的 (I, C, A) 实例化方式</span> | <span class="data-tag">任务共分 6 大类：单文档QA、多文档QA、摘要、少样本学习、合成任务、代码补全</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                自建数据集怎么来的：MultiFieldQA 的来源与标注规范
+            </h3>
+            <div class="section-content"><p>一个基准可不可信，很大程度上取决于它自建数据部分的质量。LongBench 中共有 <strong>5 个数据集是作者自己构建和标注的</strong>，其中最具代表性的就是 MultiFieldQA（含英文版 MultiFieldQA-en 和中文版 MultiFieldQA-zh），另外三个是合成任务 PassageCount、PassageRetrieval-en 和 PassageRetrieval-zh。这里我们重点看 MultiFieldQA 是怎么诞生的。</p>
+<p><strong>先说文档从哪来。</strong> 作者刻意选取了覆盖多个领域的公开语料，确保来源合法且多样：</p>
+<ul class="md-list">
+<li><strong>Arxiv</strong>：学术论文，任何人都能免费下载。</li>
+<li><strong>C4 数据集</strong>：公开可用，ODC-BY 许可。</li>
+<li><strong>WuDaoCorpora（悟道语料）</strong>：开放获取。</li>
+<li><strong>中国裁判文书网</strong>：中文法律文书的公开下载渠道。</li>
+<li><strong>维基百科</strong>：免费访问，CC BY-SA 许可。</li>
+<li><strong>中国政府网站</strong>：中文政府报告的公开来源。</li>
+</ul>
+<p>这样一来，MultiFieldQA 的内容横跨学术、法律、百科、政府报告等多个领域，避免了单一领域带来的偏差。</p>
+<p><strong>再说标注怎么做。</strong> 作者给标注者的指引非常明确，核心要求有三条：</p>
+<ol class="md-list" start="1">
+<li><strong>问题要清晰</strong>，答案要确定且相对简短；</li>
+<li><strong>证据段落的分布要尽量随机</strong>，散落在文章各处——这一点很关键，是为了防止答案总是藏在开头或结尾，逼模型真正读全文；</li>
+<li><strong>问题类型要多样</strong>，包括信息抽取型（如某事件发生的时间、某人的出生日期）、概括型（如文章主要写了哪些人）以及多跳推理型。</li>
+</ol>
+<p><strong>质量控制是这个自建集最值得称道的地方。</strong> 标注者全部是有丰富 NLP 研究经验的博士生，属于专家级标注。每条数据平均花费约 <strong>5 分钟</strong> 标注。更重要的是，作者做了<strong>标注者之间的交叉验证</strong>（多人比对同一批答案），结果显示标注答案的准确率达到了 <strong>100%</strong>。</p>
+<p>直觉上，这意味着 MultiFieldQA 的「标准答案」几乎没有噪声，模型答错就是真的答错，而不是标注本身有问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LongBench 共有 5 个自建数据集：MultiFieldQA-en/zh 以及三个合成任务 PassageCount、PassageRetrieval-en/zh</span> | <span class="highlight-tag">MultiFieldQA 刻意要求证据段落随机分布，防止模型靠位置捷径蒙对答案</span> | <span class="highlight-tag">由博士生专家标注，交叉验证显示答案准确率达 100%，质量控制严格</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MultiFieldQA 文档来源包括 Arxiv、C4、WuDaoCorpora、中国裁判文书网、维基百科、中国政府网站</span> | <span class="data-tag">每条数据平均标注时间约 5 分钟</span> | <span class="data-tag">标注者交叉验证准确率 100%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                评测怎么跑：提示词模板与最大输出长度
+            </h3>
+            <div class="section-content"><p>很多人以为评测大模型就是「把题目丢进去看它答什么」，但细节里藏着魔鬼。LongBench 在评测设置上做了两件很讲究的事。</p>
+<p><strong>第一件：为每个数据集定制提示词模板，并且把指令放在开头和结尾各说一遍。</strong></p>
+<p>为什么要重复放两次？因为长文本很长，模型读到中间可能就「忘了」自己要干嘛。<strong>把指令同时放在上下文前面和后面，能确保模型在读完长长的正文后，仍然清楚任务目标是什么。</strong> 这是一个针对长文本场景非常务实的设计。</p>
+<p>举几个例子体会一下模板的严格程度：</p>
+<ul class="md-list">
+<li><strong>NarrativeQA</strong>：明确要求「用尽可能简短的短语回答，不要给任何解释」——这是为了让答案便于自动评分。</li>
+<li><strong>Qasper</strong>：允许模型在无法回答时输出「unanswerable」，遇到是非题就答「yes/no/unanswerable」——把边界情况都规定死了。</li>
+<li><strong>PassageRetrieval-en</strong>：直接规定答案格式必须像「Paragraph 1」「Paragraph 2」这样——格式统一，机器才好判分。</li>
+<li>中文任务（如 MultiFieldQA-zh、DuReader、LSHT）则用中文指令，要求「只告诉我答案，不要输出任何其他字词」。</li>
+</ul>
+<p>这种「把输出格式钉死」的做法，本质上是为了让自动化评分尽可能准确、减少因格式发散带来的误判。</p>
+<p><strong>第二件：给每个数据集设定最大输出长度，防止模型无止境地生成。</strong></p>
+<p>根据附录 B 提供的设置表，不同任务的输出长度上限差异明显：<strong>摘要类任务（如各 3-x 编号任务）给到 512 的较大空间</strong>，因为摘要本来就需要多写几句；而<strong>问答、检索、分类等任务的上限则控制在 32 到 128 之间</strong>（据附录 B 的设置列表），因为这些任务的答案通常很短。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_img_0.png" alt="一张信息图，展示大语言模型评测流程：左侧是长文本上下文，指令同时出现在顶部和底部（用箭头强调重复），中间是模型处理，右侧是受最大输出长度限制的简短答案输出，整体采用蓝白配色的技术示意风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张信息图，展示大语言模型评测流程：左侧是长文本上下文，指令同时出现在顶部和底部（用箭头强调重复），中间是模型处理，右侧是受最大输出长度限制的简短答案输出，整体采用蓝白配色的技术示意风格</figcaption>
+</figure></p>
+<p>换句话说，作者根据任务性质「量体裁衣」地设定了输出预算，既不让摘要被截断，也不让短答案任务的模型胡乱发挥。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">每个数据集配有定制提示词，指令同时放在开头和结尾，防止模型在长文本中'忘记任务'</span> | <span class="highlight-tag">提示词严格规定输出格式（如'Paragraph 1'、'只告诉我答案'），便于自动化评分</span> | <span class="highlight-tag">最大输出长度按任务性质设定：摘要类较长，问答/检索/分类类较短</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">摘要类任务的最大输出长度设为 512（据附录 B 设置列表）</span> | <span class="data-tag">问答、检索、分类等任务的最大输出长度约在 32~128 之间（据附录 B）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                哪些任务真正能区分模型强弱：雷达图分析
+            </h3>
+            <div class="section-content"><p>做基准最怕的一件事是：题目太简单或太笼统，导致强模型和弱模型考出来的分数差不多，那这个题就「白出了」。LongBench 在附录 C 里专门分析了这个问题——<strong>哪些任务真正有「区分度」</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_fig4.png" alt="Figure 4 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p>作者把 6 大类任务在英文和中文数据集上的平均分画成了雷达图（Figure 4），并给出了几个重要观察：</p>
+<p><strong>第一，摘要和代码补全这两类任务区分度不够。</strong> 原文的解释是：这两类任务用的是<strong>基于相似度的指标</strong>（摘要用 ROUGE-L，代码用 Edit Sim 编辑相似度）。这类指标不够敏感，<strong>强模型和弱模型算出来的分数拉不开差距</strong>。直觉上，就像用一把刻度很粗的尺子量东西，量不出细微差别。</p>
+<p><strong>第二，合成任务的区分度反而很高。</strong> 在 PassageCount、PassageRetrieval 这类合成任务上，模型往往「要么拿高分，要么接近零分」，呈现出泾渭分明的两极表现。这说明这类任务能非常清晰地筛出谁真的有长文本处理能力。</p>
+<p><strong>第三，也是最重要的一条结论：不能简单地把所有任务的平均分当作模型长文本能力的标志。</strong> 作者指出，如果像之前某些基准（Shaham et al., 2023）那样直接求所有任务的总平均，那么<strong>区分度高的合成任务会主导最终排名</strong>，掩盖了其他任务的信息。</p>
+<p><strong>因此 LongBench 采用了分类别独立评估的策略</strong>——不把六大类混在一起算一个总分，而是分别报告每一类的表现。这样才能得到更有意义、更全面的评测结果。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">摘要和代码补全任务区分度不足，因为 ROUGE-L / Edit Sim 等相似度指标不够敏感</span> | <span class="highlight-tag">合成任务区分度最高，模型表现呈'高分或接近零分'的两极分化</span> | <span class="highlight-tag">作者主张分类别独立评估，反对简单求总平均，以免高区分度任务主导排名</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 4 展示 6 大类任务在英文/中文数据集上的平均分雷达图</span> | <span class="data-tag">对比对象为 Shaham et al. (2023) 采用的总平均评测策略</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                任务之间有多相似：跨任务相关性分析
+            </h3>
+            <div class="section-content"><p>既然 LongBench 号称是「多任务」基准，那就得回答一个问题：这些任务彼此之间真的测的是不同的能力吗？还是很多任务其实高度重复？附录 D 用<strong>任务间的 Spearman 相关性</strong>（一种衡量两组排名是否一致的统计量）来回答这个问题。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_fig5.png" alt="Figure 5 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p>Figure 5 是一张任务两两相关性的热力图，颜色越接近 1.0 表示两个任务上模型的表现排名越一致。作者从中读出了几个有意思的现象：</p>
+<p><strong>第一，同一类别内的任务通常高度相关。</strong> 这很符合直觉——都是问答的任务，测的能力接近，模型的相对强弱自然也接近。</p>
+<p><strong>第二，有几个「特立独行」的任务。</strong></p>
+<ul class="md-list">
+<li><strong>PassageCount（编号 5-1）</strong> 和几乎所有任务的相关性都很低。原因是这个任务太难了，模型的表现接近随机，分数没规律，自然和别的任务对不上。</li>
+<li><strong>Qasper（1-2）和 RepoBench-P（6-2）</strong> 与其他任务的相关性也偏低。作者推测，这暗示<strong>这些任务可能需要一种与众不同的注意力模式</strong>——换句话说，它们考察的能力比较独特。</li>
+</ul>
+<p><strong>第三，同一语言的任务相关性更高。</strong> 比如几个中文任务（编号 1-4、2-4、3-4、4-4、5-3）彼此之间相关性很高。这说明语言本身就是一个重要的能力维度。</p>
+<p><strong>这些观察合起来支撑了一个核心论点：LongBench 通过整合不同类型、不同语言的任务，确实提供了更全面的评测。</strong> 因为如果所有任务都高度相关，那多任务就没意义了；正是这些低相关、特立独行的任务，让基准能覆盖到更多样的能力维度。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同类别任务通常高度相关，符合'测同一能力'的直觉</span> | <span class="highlight-tag">PassageCount 因过难、模型接近随机，与几乎所有任务相关性都低</span> | <span class="highlight-tag">同一语言的任务相关性更高，说明语言是独立的能力维度，佐证双语设计的价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 5 展示任务两两间的 Spearman 相关性热力图</span> | <span class="data-tag">低相关任务包括 PassageCount(5-1)、Qasper(1-2)、RepoBench-P(6-2)</span> | <span class="data-tag">中文任务群(1-4, 2-4, 3-4, 4-4, 5-3)内部相关性较高</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                长度越长越吃力吗：LongBench-E 分段完整结果
+            </h3>
+            <div class="section-content"><p>LongBench-E 是专门用来观察「上下文越长，模型表现如何变化」的子集，它把数据按长度分成 0-4k、4-8k、8k+ 三档。附录 E 的 Table 9 给出了各模型在这三档上的完整分数。下面的数值均<strong>据附录 E 的 Table 9</strong>。</p>
+<p><strong>先看总体趋势，这是最重要的结论：几乎所有模型的平均分都随上下文变长而下降。</strong> 这直接印证了「长文本对大模型仍是真挑战」。</p>
+<p>以几个代表性模型为例（Avg 列）：</p>
+<ul class="md-list">
+<li><strong>GPT-3.5-Turbo-16k</strong>：0-4k 档 51.5 分，4-8k 档降到 47.4，8k+ 档进一步降到 42.4。即便是当时最强的商用模型，长度增加也带来明显下滑。</li>
+<li><strong>Llama2-7B-chat-4k</strong>：三档分别为 35.9、30.5、29.6，同样单调下降。</li>
+<li><strong>ChatGLM2-6B（原版）</strong>：三档为 33.1、28.5、25.5。</li>
+<li><strong>ChatGLM2-6B-32k（扩展上下文版）</strong>：三档为 44.2、43.4、43.1——<strong>这是全表最值得注意的一行</strong>。它不仅整体分数比原版高出一大截，而且三档之间几乎没有掉分，非常平稳。</li>
+</ul>
+<p><strong>这个对比生动说明了扩展上下文长度的价值：</strong> 把 ChatGLM2-6B 从原版升级到 32k 版本后，在 8k+ 长文本档上从 25.5 提升到 43.1，正是这类「针对长上下文优化」带来的收益。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_img_1.png" alt="一张折线图，横轴为上下文长度档位(0-4k, 4-8k, 8k+)，纵轴为平均分，展示多个模型的下降趋势，其中ChatGLM2-6B-32k呈现一条几乎水平的平稳曲线与其他下降曲线形成对比，采用清晰的多色折线技术图表风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图，横轴为上下文长度档位(0-4k, 4-8k, 8k+)，纵轴为平均分，展示多个模型的下降趋势，其中ChatGLM2-6B-32k呈现一条几乎水平的平稳曲线与其他下降曲线形成对比，采用清晰的多色折线技术图表风格</figcaption>
+</figure></p>
+<p><strong>再看细分任务，模型的短板暴露得很明显。</strong> 以合成任务中的 PassageCount（编号 5-1）为例，几乎所有模型分数都极低（如 Llama2 在各档只有个位数），印证了前面「这个任务接近随机」的判断。而在检索类任务 PassageRetrieval（5-2）上，GPT-3.5 和 ChatGLM2-32k 能拿到很高分（如 GPT-3.5 在 0-4k 档 99.0），弱模型则表现挣扎——这再次说明合成任务的强区分度。</p>
+<p><strong>总的来说，Table 9 用一张详尽的分数表把两件事讲清楚了：</strong> 一是长度确实是拦路虎，二是专门为长上下文优化的模型（如 32k 版本）能有效缓解这个问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">几乎所有模型的平均分随上下文变长而单调下降，印证长文本仍是真实挑战</span> | <span class="highlight-tag">ChatGLM2-6B-32k 在三个长度档上表现平稳（44.2/43.4/43.1），凸显扩展上下文的价值</span> | <span class="highlight-tag">PassageCount 等合成任务上多数模型接近随机，检索任务上强弱模型差距巨大</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3.5-Turbo-16k 三档平均分 51.5 / 47.4 / 42.4（据 Table 9）</span> | <span class="data-tag">Llama2-7B-chat-4k 三档平均分 35.9 / 30.5 / 29.6（据 Table 9）</span> | <span class="data-tag">ChatGLM2-6B 三档 33.1/28.5/25.5，其 32k 版为 44.2/43.4/43.1（据 Table 9）</span> | <span class="data-tag">GPT-3.5 在 PassageRetrieval(5-2) 的 0-4k 档得分高达 99.0</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                综合评价：LongBench 的价值、可靠性与可改进之处
+            </h3>
+            <div class="section-content"><p>读完全部正文与附录，我们（报告作者）在这里给出一个综合性的评价——注意，本节侧重的是<strong>站在旁观者角度的判断</strong>，而非重复原文的结论。</p>
+<p><strong>这个基准做得扎实在哪里？</strong></p>
+<p>第一，<strong>方法论透明度高</strong>。从 Table 7 的三元组结构、到附录 B 逐字给出的提示词模板、再到每个任务的最大输出长度设置，作者几乎把复现所需的所有细节都摊在了明面上。这在评测类工作里是难能可贵的，别人可以照着一步步重跑。</p>
+<p>第二，<strong>质量控制经得起推敲</strong>。自建的 MultiFieldQA 由博士生标注、交叉验证准确率 100%，且刻意让证据随机分布，避免了「位置捷径」这个长文本评测常见的坑。</p>
+<p>第三，<strong>评测哲学有反思</strong>。作者没有偷懒地把所有任务平均成一个数，而是通过 Figure 4、Figure 5 的区分度和相关性分析，论证了「分类别评估」的必要性。这体现出对「什么才是好基准」的深入思考。</p>
+<p><strong>哪些地方值得留意或改进？</strong></p>
+<p>第一，<strong>指标敏感度问题</strong>。作者自己也承认，摘要和代码补全用的 ROUGE-L、Edit Sim 区分度不足。这意味着在这两类任务上，LongBench 的排名可信度相对较低，未来可能需要更好的评测指标（比如引入模型作为裁判）。</p>
+<p>第二，<strong>合成任务的两极化</strong>。像 PassageCount 这种任务，模型要么全对要么接近随机，虽然区分度高，但也可能过于「非黑即白」，未必能反映能力的连续梯度。</p>
+<p>第三，<strong>结果的时效性</strong>。Table 9 里的模型（GPT-3.5-16k、Llama2、ChatGLM2 等）都是特定时间点的产物。随着模型迭代，这些具体分数会很快过时，但<strong>基准框架本身的价值不会过时</strong>——它提供的是一套可持续复用的评测方法。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a9613669_img_2.png" alt="一张平衡天平的概念插图，左盘放着&amp;#x27;透明的方法论、严格的标注、双语多任务覆盖&amp;#x27;等优点标签，右盘放着&amp;#x27;指标敏感度不足、合成任务两极化、结果时效性&amp;#x27;等局限标签，中间是LongBench的标志，采用简洁的概念图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张平衡天平的概念插图，左盘放着&amp;#x27;透明的方法论、严格的标注、双语多任务覆盖&amp;#x27;等优点标签，右盘放着&amp;#x27;指标敏感度不足、合成任务两极化、结果时效性&amp;#x27;等局限标签，中间是LongBench的标志，采用简洁的概念图风格</figcaption>
+</figure></p>
+<p><strong>最后的启示。</strong> LongBench 最大的意义不在于某个模型考了多少分，而在于它<strong>为长文本理解评测树立了一套可信、透明、多维度的范式</strong>。对研究者而言，它提供了一个诊断模型长文本短板的工具箱；对模型开发者而言，它清晰地指出了「扩展上下文长度确实有用」这个可行方向。这，才是一个好基准的长久价值所在。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LongBench 的核心价值在于方法论透明、质量控制严格、评测哲学有反思</span> | <span class="highlight-tag">主要局限是摘要/代码任务的指标敏感度不足，以及合成任务的两极化表现</span> | <span class="highlight-tag">具体分数会随模型迭代过时，但基准框架作为可复用的评测范式具有长久价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自建数据交叉验证准确率 100%，提示词与输出长度设置在附录 B 完整公开</span> | <span class="data-tag">作者承认 ROUGE-L / Edit Sim 在摘要与代码任务上区分度不足</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>LongBench 是首个面向长文本理解的双语（中英文）、多任务评测基准，涵盖 6 大任务类别、21 个任务、4750 条测试样本，英文平均长度 6711 词、中文平均长度 13386 字符。</li>
+<li>6 大任务类别覆盖单文档问答、多文档问答、摘要、少样本学习、合成任务和代码补全，全面覆盖长文本的关键真实应用场景。</li>
+<li>所有任务被统一抽象为 (I, C, A) 三元组——输入指令 I、上下文 C、答案 A，其中 C 是数千至数万 token 的长序列，这种统一骨架让二十多个异构任务能够公平比较。</li>
+<li>作者自建并标注了 5 个数据集（含 MultiFieldQA-en/zh 及三个合成任务 PassageCount、PassageRetrieval-en/zh），以保证数据质量与可信度。</li>
+<li>评测采用为每个数据集定制的提示词模板，并将指令同时放在上下文的开头和结尾各一遍，以防模型读完长文本后遗忘任务目标。</li>
+<li>在 8 个流行长文本模型上测试，商业模型 GPT-3.5-Turbo-16k 综合得分最高（44.7%），显著领先于较小规模的开源模型，表明长文本能力仍存在明显差距。</li>
+<li>作者还构建了长度分布更均匀的 LongBench-E，用以研究模型性能随上下文长度变化的趋势。</li>
+<li>研究考察了检索式压缩和摘要式压缩两种'先压缩再喂'的思路，探讨其能否缓解模型直接处理超长文本的困难。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">填补空白：作为首个双语多任务长文本理解基准，覆盖广度与语言多样性在当时具有开创性。</li>
+<li class="strength-item">统一的 (I, C, A) 三元组设计使异构任务可比较、可扩展，方法论优雅且实用。</li>
+<li class="strength-item">自建数据集加人工标注规范提升了基准的可信度，避免完全依赖已有数据造成的污染或偏差。</li>
+<li class="strength-item">评测设置注重公平与可复现性（定制模板、指令首尾重复、明确最大输出长度），细节考量周到。</li>
+<li class="strength-item">同时探索直接评测与压缩技术（检索/摘要）两条路径，兼具评测与方法启示价值。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">英文 6711 词与中文 13386 字符的平均长度，相较后续动辄十万级 token 的超长场景已显不足，难以评估极端长文本能力。</li>
+<li class="weakness-item">评测模型多为 7B 级别开源模型加单一商业模型，覆盖范围有限，缺乏更大规模或更新一代模型的横向对比。</li>
+<li class="weakness-item">自动化评测指标（如问答、摘要）可能难以准确捕捉长文本理解的深层质量，存在指标与真实能力脱节的风险。</li>
+<li class="weakness-item">合成任务（PassageCount、PassageRetrieval）虽可控，但与真实世界任务的分布差异可能高估或低估模型能力。</li>
+<li class="weakness-item">压缩技术分析多为思路验证，缺乏对不同检索器、分块策略等超参数的系统性消融，结论普适性有待检验。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长文本大模型的能力评估提供了标准化、可复现的工具，推动社区对长上下文研究的关注与比较。</li>
+<li class="question-item">揭示了开源模型与商业模型在长文本任务上的实质差距，为后续开源长文本模型的优化指明方向。</li>
+<li class="question-item">指令首尾重复等评测技巧对长文本 prompt 工程具有直接的实践参考价值。</li>
+<li class="question-item">对检索式与摘要式压缩的分析，为在受限上下文窗口下处理超长输入提供了工程化思路。</li>
+<li class="question-item">双语设计为非英语长文本能力评估树立了范例，促进多语言长上下文研究发展。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.1 分</span>
+            <span class="iter-summary">报告完整性和可读性优秀，类比生动、结构清晰，但多处绝对数值（尤其 LongBench-E 表格数据）和部分分析结论的原文来源存疑，准确性存在风险，需优先核实数据出处并标注来源后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份结构清晰、通俗生动、方法论洞见突出的高质量阅读报告，主要风险在于大量附录精确数值超出可核实原文范围，需加强来源标注并消除总结部分的冗余。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告完整详尽、表述清晰且深入挖掘了附录内容，展现出优秀的可读性与结构，但部分无法从原文核实的精确数值和自行推断的换算存在准确性风险，需重点核查以确保严谨性。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:56
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

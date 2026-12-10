@@ -1,0 +1,1556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 映照解读报告</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 映照解读报告">
+<meta property="og:description" content="系统性综述语言模型训练中的数据选择方法，提出统一概念框架与分类体系，并指出未来研究方向">
+<meta property="og:type" content="article">
+<meta name="description" content="系统性综述语言模型训练中的数据选择方法，提出统一概念框架与分类体系，并指出未来研究方向">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">映照解读报告</div>
+  <div class="hero-meta"> | </div>
+  <div>
+    <span class="hero-type">学术论文（综述/Survey）</span>
+    
+  </div>
+  <div class="hero-sentence"></div>
+  <a class="source-link" href="https://arxiv.org/pdf/2402.16827" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.2</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 34 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                质量过滤：什么样的数据算『好』？
+            </h3>
+            <div class="section-content"><p>在处理海量网络数据时，我们总希望留下&quot;高质量&quot;的文本，扔掉垃圾。但问题来了——<strong>怎么让机器判断一段文字是不是高质量？</strong></p>
+<p>回顾全文的理论锚点：从概率视角看，<strong>最优的数据集，就是分布上最接近模型将被评估的那个分布的数据集</strong>。质量过滤本质上就是在用一批&quot;已知的好数据&quot;（比如维基百科、书籍、新闻）当作&quot;理想分布&quot;的代表，然后去衡量其他数据离它有多近。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig4.png" alt="Figure 4 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>作者总结了两大主流做法：</p>
+<p><strong>第一种：基于分类器的过滤</strong>。训练一个轻量级分类器，让它区分&quot;随机网页数据&quot;和&quot;已知高质量数据&quot;。为什么必须轻量？因为预训练数据规模太大了，用大模型逐条打分成本高到离谱。所以实践中大家用的都是很&quot;便宜&quot;的模型——比如 Du 等人用基于特征哈希的线性分类器，Brown 等人（GPT-3）和 Gao 等人用的是 n-gram 长度为 2 的 fastText 模型。</p>
+<p><strong>第二种：基于困惑度（perplexity）的过滤</strong>。思路是：先在参考语料（比如维基百科）上训练一个语言模型，然后用它去&quot;读&quot;待筛选的文本。<strong>读起来越顺（困惑度低），说明越接近参考领域，质量越高；读起来越别扭（困惑度高），就当作低质量数据扔掉。</strong> 比如 Wenzek 等人在维基百科上训了一个 5-gram 的 Kneser-Ney 模型，用它给 Common Crawl 的每个段落打困惑度分。</p>
+<p>还有一个新方向：Wettig 等人（2024）干脆让 GPT-4 直接从多个维度给文档打质量分。效果确实不错，但<strong>问题也很明显——调用 API 成本高，而且 GPT-4 本身的偏见会被带进质量信号里</strong>。</p>
+<p>两种方法中，分类器过滤是目前更流行的选择。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">全文理论锚点：最优数据集就是分布上最接近模型评估分布的数据集</span> | <span class="highlight-tag">质量过滤的两大方法是基于分类器和基于困惑度</span> | <span class="highlight-tag">分类器必须轻量（如线性模型、fastText），因为预训练数据规模巨大</span> | <span class="highlight-tag">困惑度过滤的逻辑：模型读起来越顺的文本越接近参考领域</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Brown 等人（GPT-3）和 Gao 等人使用 n-gram 大小为 2 的 fastText 模型</span> | <span class="data-tag">Wenzek 等人使用在维基百科上训练的 5-gram Kneser-Ney 模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                选择机制与偏见问题：为什么要引入随机性？
+            </h3>
+            <div class="section-content"><p>有了质量分，接下来要决定&quot;选还是不选&quot;——这就是<strong>选择机制</strong>。这里有个很聪明的设计思路：<strong>不要一刀切</strong>。</p>
+<p>为什么？因为参考语料（那批&quot;高质量&quot;数据）不可能涵盖所有真正高质量的内容。如果只死板地保留高分文档，就会漏掉很多&quot;长得不像参考语料、但其实很好&quot;的数据。所以引入一点<strong>随机性（stochasticity）</strong>是有价值的。</p>
+<p>GPT-3 的做法是个经典例子。他们给每个 Common Crawl 文档打分，然后只有满足下面这个条件才保留：</p>
+<p><code class="inline-code">np.random.pareto(α) &gt; 1 − document_score</code></p>
+<p>其中 <strong>α = 0.9</strong>，这个值是通过匹配 WebText 语料的分数分布确定的。<strong>换句话说，这套机制保证最终留下的大多是高分文档，但也会&quot;漏进&quot;一些偏离参考分布的文档，从而增加多样性。</strong></p>
+<p>当效用指标是重要性权重时（Xie 等人），选择机制就是按权重采样。这里用到一个技巧叫 <strong>Gumbel top-k</strong>——给未归一化的对数权重加上 Gumbel 噪声，再选出前 k 个，就能高效地按权重做不放回采样。</p>
+<p><strong>这里必须重点提醒一个贯穿全文的隐忧——偏见。</strong> 质量过滤看似中立，其实暗藏价值判断。Gururangan 等人（2022）复现了 GPT-3 的质量过滤器（训练数据来自维基百科、书籍、新闻），然后拿它去评价高中报纸文章，结果发现：<strong>过滤器明显偏爱来自更富裕、教育程度更高、城市地区高中的文章。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_0.png" alt="一个概念示意图，展示质量过滤器如何在筛选文本时无意中偏向富裕城市地区的内容而排斥低收入农村地区的内容，用天平和不同社区图标表示这种隐含的价值判断偏差" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个概念示意图，展示质量过滤器如何在筛选文本时无意中偏向富裕城市地区的内容而排斥低收入农村地区的内容，用天平和不同社区图标表示这种隐含的价值判断偏差</figcaption>
+</figure></p>
+<p><strong>直觉上，这告诉我们：质量过滤从来不是价值无涉的操作，它携带着一种&quot;什么才算好&quot;的隐含判断。</strong> 因此过滤时必须小心，确保数据分布充分覆盖各种方言和人群。如何在过滤质量的同时避免引入偏见，是一个重要的未来研究方向。</p>
+<p><strong>评审视角补充</strong>：这里其实暴露了整个综述反复出现的一个模式——作者善于罗列&quot;某某发现了偏见&quot;，但对于&quot;如何系统性地量化和消除这些偏见&quot;却缺乏可操作的方案。这不是本文的缺陷，而是整个领域的空白。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">选择机制的关键洞察：引入随机性可以纳入那些"不像参考语料但其实高质量"的数据</span> | <span class="highlight-tag">GPT-3 使用 Pareto 分布加随机阈值来实现"大多高分、少量出分布"的效果</span> | <span class="highlight-tag">α=0.9 是通过匹配 WebText 语料分数分布确定的</span> | <span class="highlight-tag">质量过滤并非价值中立，会偏向富裕、高教育、城市地区的内容</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 选择条件：np.random.pareto(α) > 1 − document_score，其中 α = 0.9</span> | <span class="data-tag">Gururangan 等人发现质量过滤器偏爱富裕、高教育、城市地区高中的文章</span> | <span class="data-tag">Gumbel top-k 技巧用于按重要性权重高效采样</span></div>
+            <div class="sec-formulas"><div class="formula-item">np.random.pareto(α) &gt; 1 − document_score, α = 0.9</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                质量过滤到底该不该做？一个悬而未决的问题
+            </h3>
+            <div class="section-content"><p>这一小节值得单独拎出来讲，因为它触及了一个很反直觉的开放问题：<strong>质量过滤真的有用吗？</strong></p>
+<p>你可能觉得这还用问？垃圾数据当然要过滤啊。但作者列举了一批&quot;完全放弃质量过滤&quot;却照样训出强模型的工作：MassiveText（Rae 等）、RefinedWeb（Penedo 等）、Dolma（Soldaini 等）。</p>
+<p>其中 <strong>Penedo 等人（RefinedWeb）的做法特别有代表性——他们干脆不做任何质量过滤，而是把省下来的算力全砸在更严格的去重上。</strong> 结果模型表现依然出色。</p>
+<p><strong>本质上，这留下一个尚未厘清的问题：质量过滤在什么情况下有益、什么情况下可有可无？</strong> 目前没有定论，需要进一步研究。</p>
+<p>这也引出了作者对质量过滤章节的三点核心总结：</p>
+<ol class="md-list" start="1">
+<li>数据质量方法的目标是<strong>选出与已知&quot;高质量&quot;数据相似的数据点</strong>；</li>
+<li>分类器过滤和困惑度过滤是现有的两种方法，其中分类器过滤更流行；</li>
+<li>训练分类器时务必小心，否则会引入偏见（比如歧视低收入、低教育人群）。而质量过滤究竟何时有益，仍是未决问题——因为近期已有工作在完全不用质量过滤的情况下训出了高性能模型。</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">存在一批完全放弃质量过滤却训出强模型的工作（MassiveText、RefinedWeb、Dolma）</span> | <span class="highlight-tag">RefinedWeb 用严格去重替代质量过滤的算力投入</span> | <span class="highlight-tag">质量过滤何时有益仍是悬而未决的开放问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MassiveText、RefinedWeb、Dolma 均未使用质量过滤</span> | <span class="data-tag">RefinedWeb 将算力从质量过滤转向严格去重</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                领域专用选择：如何找到"像医学/法律"的数据？
+            </h3>
+            <div class="section-content"><p>有些模型不是通用型的，而是要专攻某个领域，比如医学或法律。这时候数据选择的目标就变成：<strong>在一大堆杂乱的辅助数据里，找出分布上最像目标领域的那部分。</strong></p>
+<p>这类方法通常假设你手头有一些&quot;领域内数据&quot;，再加上一批来自其他来源的辅助数据，目标就是从辅助数据里捞出最像领域内数据的部分。</p>
+<p><strong>核心方法叫 Moore-Lewis 选择</strong>（Moore &amp; Lewis, 2010），它源自一个贝叶斯推导。设 I 是领域内数据集，N 是通用数据集，我们想从 N 里找出属于领域内的子集。对于随机抽取的数据点 x，它属于领域内子集的概率是：</p>
+<p>P(N_I | x, N) = P(x|I) · P(N_I|N) / P(x|N)</p>
+<p><strong>直觉上，这个比值 P(x|I)/P(x|N) 就是在问：这段文本在&quot;领域内模型&quot;眼里出现的概率，比在&quot;通用模型&quot;眼里高多少？</strong> 高得越多，说明它越像领域内数据。实际操作时会转到对数域，用两个模型的交叉熵损失来估计。</p>
+<p>后续有不少改进：Axelrod（2017）提出&quot;愤世嫉俗数据选择&quot;（cynical data selection），追求每个数据点带来的信息增益最大化；Xie 等人（2023b）把概率比值重新表述为重要性权重。</p>
+<p><strong>一个现实问题是成本</strong>。原始 Moore-Lewis 建议用语言模型估计效用，但现代语言模型太大了，直接用成本高得吓人。所以实践中改用高效的 n-gram 模型。比如 Xie 等人用哈希 n-gram 词袋模型，计算极快，且发现选出的数据与目标领域性能强相关。</p>
+<p>Engstrom 等人（2024）提出了另一条路——<strong>datamodels</strong>，它只依赖数据本身，能近似地把训练子集映射到训练后的模型性能。在极高过滤率下（保留不到 25% 数据）它超过了 DSIR，但代价是需要多得多的算力。</p>
+<p><strong>选择机制上</strong>，Moore-Lewis 类方法大多用确定性阈值（held-out 领域内数据可用来定阈值），但也可以用随机机制。DSIR 就按重要性权重重采样，这样能纳入更多样的数据，尤其是那些容易被确定性选择忽略的少数子群体。</p>
+<p><strong>领域选择和质量过滤有什么区别？</strong> 作者的洞察很到位：领域选择可以看作质量过滤的<strong>推广</strong>。区别在于——质量过滤里，参考语料只是理想分布的&quot;代理&quot;，不保证真的匹配，所以随机性至关重要；而领域选择里，只要有足够的领域内数据，就能直接衡量辅助数据是否匹配目标分布。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">领域选择的目标是从辅助数据中找出最像目标领域的部分</span> | <span class="highlight-tag">Moore-Lewis 方法通过比较领域内模型和通用模型的概率比值来判断</span> | <span class="highlight-tag">现代大模型成本太高，实践中改用高效 n-gram 模型</span> | <span class="highlight-tag">领域选择可视为质量过滤的推广——区别在于是否有足够真实领域数据</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Engstrom 等人的 datamodels 在保留不到 25% 数据时超过 DSIR，但需更多算力</span> | <span class="data-tag">Moore-Lewis 公式：P(N_I|x,N) = P(x|I)·P(N_I|N)/P(x|N)</span></div>
+            <div class="sec-formulas"><div class="formula-item">P(N_I | x, N) = P(x|I) · P(N_I|N) / P(x|N)</div><div class="formula-item">log(P(x|I)) − log(P(x|N))</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                数据去重：为什么重复数据是大问题？
+            </h3>
+            <div class="section-content"><p>来自互联网抓取的数据集里充斥着大量重复和近似重复的文档。<strong>为什么去重这么重要？</strong></p>
+<p><strong>第一，重复会导致记忆。</strong> Carlini 等人和 Kandpal 等人证明：一个数据点被重复的次数，与模型记住它的程度直接正相关——而且模型越大，这种关系越强。你肯定不希望模型逐字背诵训练数据。</p>
+<p><strong>第二，去重能加速训练</strong>，还有时能提升下游任务准确率。</p>
+<p>作者把去重方法归为四大类：<strong>URL、哈希、字符串度量、模型表示</strong>。有的找完全匹配，有的用相似度找近似匹配。</p>
+<p><strong>精确匹配</strong>：最便宜的是 URL 去重——同一个网页可能在快照里出现多次，删掉相同 URL 的数据是最快的第一步。哈希方法也常用，比如 CCNet 先归一化文本、算哈希、再比对 SHA-1 前 64 位。<strong>Bloom filter</strong> 是一种用空间高效的位数组来比对哈希文档的方法，是目前精确去重的最先进选择。</p>
+<p>处理&quot;精确匹配的文本片段&quot;（而非整篇文档）更贵但同样重要。Lee 等人提出 ExactSubstr 算法，用后缀数组在线性时间内找出共享 50-token 子串的例子。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_1.png" alt="一个技术流程图，展示数据去重的四大类方法——URL去重、哈希去重（MinHash/Bloom filter）、字符串编辑距离、模型语义表示去重，从简单廉价到复杂昂贵依次排列" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个技术流程图，展示数据去重的四大类方法——URL去重、哈希去重（MinHash/Bloom filter）、字符串编辑距离、模型语义表示去重，从简单廉价到复杂昂贵依次排列</figcaption>
+</figure></p>
+<p><strong>近似匹配</strong>：通常在精确去重之后作为第二步。<strong>MinHash</strong> 特别擅长找模板化文档（比如只改了实体名的许可证、重复的 SEO 占位文本）。现代方法用 MinHashLSH、SimHash 等局部敏感哈希变体。整个流程是：先把文档切成小片段（shingling），用多个哈希函数编码，再聚合特征，最后用相似度（如 Jaccard）比对去重。MassiveText 用了 MinHash、13-grams、450 个哈希函数，Jaccard 阈值设 0.8。</p>
+<p><strong>模型表示去重</strong>最灵活也最贵，因为它考虑语义。SemDeDup 用预训练的 125M OPT 模型算每个数据点的表示，聚类后算余弦相似度。<strong>D4 流水线</strong>更进一步：先 MinHash 去重 → 再 SemDeDup → K-means 聚类 → 最后用 SSL prototypes 方法删掉每个簇里&quot;最典型&quot;的例子。作者证明多方法组合去重效果更好，因为每种方法只擅长去除某一方面的相似性。</p>
+<p><strong>一个细节难题</strong>：找到重复片段后，该怎么处理？删掉整个文档？只删重复片段（可能让文档变得不连贯）？还是对重复 token 做损失掩码（loss-mask，代码复杂度更高）？Penedo 等人实验发现，只删重复片段虽然可能让文档不连贯，但下游效果反而更好。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">重复次数与模型记忆程度直接正相关，且随模型规模增强</span> | <span class="highlight-tag">去重四大类方法：URL、哈希、字符串度量、模型表示</span> | <span class="highlight-tag">Bloom filter 是最先进的精确去重方法（空间高效）</span> | <span class="highlight-tag">MinHashLSH 是目前最常用的近似匹配方法</span> | <span class="highlight-tag">D4 流水线组合多种方法，因每种只能去除某方面相似性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">ExactSubstr 用 50-token 子串判定重复，借助后缀数组线性时间完成</span> | <span class="data-tag">MassiveText：MinHash + 13-grams + 450 哈希函数 + Jaccard 阈值 0.8</span> | <span class="data-tag">SemDeDup 使用 125M OPT 模型的最后一层嵌入</span> | <span class="data-tag">Laurençon 等人对超过 6000 字符的长文档改用后缀数组子串去重（避免误判）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                过滤有害内容与 PII：让模型学会守规矩
+            </h3>
+            <div class="section-content"><p>实践者往往希望数据集&quot;无偏且公平&quot;，训出的模型也守规矩。此外，某些流行数据集被发现含有违法或极不当内容，这也促使人们加强过滤。</p>
+<p>但作者很坦诚地指出：<strong>偏见和公平是所有过滤要求中定义最模糊的，不同意识形态可能相互冲突。</strong> 更麻烦的是缺乏透明度——很多工作只给出过滤&quot;偏见&quot;数据的启发式规则，却不报告对下游任务的消融影响。</p>
+<p>一个值得注意的例外是 Longpre 等人（2023c），他们做了细致的消融研究，发现：<strong>用毒性过滤器（如 Jigsaw 的 Perspective API）确实能让模型产生更少的毒性文本，但模型检测毒性内容的能力也随之下降。</strong> 这是个典型的权衡——所以用不用这类过滤器，取决于你的最终应用。</p>
+<p>作者按类型总结了有害内容过滤方法：</p>
+<ul class="md-list">
+<li><strong>基于 URL</strong>：根据来源 URL 过滤 NSFW 内容，匹配黑名单词表或黑名单域名。</li>
+<li><strong>基于词表（Lexicon）</strong>：过滤含有黑名单词汇的文档。但阈值往往不清晰——一次匹配还是多次匹配才该删整篇文档？</li>
+<li><strong>基于分类器</strong>：训练分类器检测&quot;毒性&quot;文档，通常用简单模型（如词袋上的线性模型）以便大规模应用，或用 Jigsaw、Google SafeSearch 等外部黑盒工具。</li>
+<li><strong>基于困惑度</strong>：一种少见方法，直接在有害内容上训模型，然后用困惑度判断——困惑度高说明不含有害内容。</li>
+<li><strong>PII 混淆</strong>：个人身份信息（电话、邮箱、IP、密钥等）用正则或分类器检测，然后用特殊 token 替换混淆。</li>
+</ul>
+<p><strong>作者的独立判断很值得注意</strong>：这些过滤器的效果研究非常有限。一个有价值的方向是——如何缓解过滤的负面影响？或者反过来，能否在模型开发的其他阶段（如对齐 alignment），甚至评估时通过解码方法来减少有害行为？换句话说，<strong>过滤未必是唯一或最好的去毒手段。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">偏见与公平是定义最模糊的过滤要求，且缺乏透明度</span> | <span class="highlight-tag">毒性过滤存在权衡：模型毒性输出减少，但检测毒性的能力也下降</span> | <span class="highlight-tag">有害内容过滤方法：URL、词表、分类器、困惑度、PII 混淆</span> | <span class="highlight-tag">作者独立判断：过滤未必是唯一去毒手段，可考虑对齐或解码阶段</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Longpre 等人对 Jigsaw Perspective API 做了消融研究，发现毒性输出与检测能力的权衡</span> | <span class="data-tag">PII 检测常用正则表达式或分类器，检测后用特殊 token 混淆</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                多语言模型的特殊处理：低资源语言需要人工介入
+            </h3>
+            <div class="section-content"><p>除了前面讲的按语言过滤，处理多语言预训练数据还有额外的考量。</p>
+<p><strong>关键洞察是：很多方法可以跨语言复用，但超参数必须为每种语言单独调整。</strong></p>
+<p>举个直观例子：<strong>中文的信息密度比英文高得多</strong>——同样的内容，中文用的字符更少。所以在长度过滤时，中文的最小文本长度阈值应该比英文更小。同样，用 fastText 做语言识别时，删除阈值应该由母语者根据每种语言单独确定。</p>
+<p><strong>脚本（书写系统）过滤</strong>：非拉丁文字（如中文、阿拉伯文、印地文）常有编码错误，需要额外过滤或纠正。有些文字如东巴符号连 Unicode 都还不支持，让数据选择尤其困难。而对于与文字一一对应的语言（如日语平假名），脚本过滤本身就能当语言识别用。</p>
+<p><strong>人工选择——这一点作者强调得特别重</strong>：由于语言识别困难和数据稀缺，噪声往往与语言稀有度相关。所以有必要人工检查多语言数据集。Kreutzer 等人（2022）的发现触目惊心：<strong>仅仅忽视这个问题，就导致至少 15 个语料库没有一句可用文本，而相当一部分可用的多语言数据集里，合格质量的内容不到 50%。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_2.png" alt="一幅示意图，展示多语言数据处理中低资源语言的困境——不同语言的数据质量参差不齐，母语者在审核低资源语言数据，体现人工介入的必要性" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一幅示意图，展示多语言数据处理中低资源语言的困境——不同语言的数据质量参差不齐，母语者在审核低资源语言数据，体现人工介入的必要性</figcaption>
+</figure></p>
+<p>有意思的是，作者指出：即使是不懂该语言的人，也能通过翻译服务大致判断质量、寻找异常。ROOTS 这样的大规模协作项目就把审核外包给各语言的母语者。Aya（Singh 等，2024）是这种包容协作的成功范例。</p>
+<p><strong>核心建议</strong>：对于低资源语言，母语者必须被纳入过滤流程，以确保数据维持可接受的质量。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多语言方法可跨语言复用，但超参数需为每种语言单独调整</span> | <span class="highlight-tag">中文信息密度高，长度阈值应比英文小</span> | <span class="highlight-tag">低资源语言必须纳入母语者参与审核</span> | <span class="highlight-tag">忽视多语言质量问题导致至少 15 个语料库无可用文本</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">fastText 分类器可识别 157 种语言，运行高效</span> | <span class="data-tag">Kreutzer 等人发现至少 15 个语料库无可用文本，大量数据集合格内容不足 50%</span> | <span class="data-tag">Laurençon 等人对超 6000 字符长文档采用不同去重策略</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                数据混合：如何调配不同领域的配比？
+            </h3>
+            <div class="section-content"><p>大型预训练语料通常由 k 个领域的数据混合而成（领域通常按来源定义）。各领域的权重用一个 k 维概率向量 α 表示。比如 Pile 数据集里 24% 是网络数据、9% 维基百科、4% GitHub……</p>
+<p><strong>为什么配比这么重要？</strong> 因为领域权重的选择会显著影响下游准确率。在固定训练预算下，数据混合方法就是要优化这些权重，提升训练效率和模型性能。</p>
+<p><strong>效用函数和选择机制</strong>：数据混合方法用的是一种受约束的效用函数——同一领域内所有数据点的效用值相等（都等于归一化的领域权重 αᵢ/|Dᵢ|）。所以数据混合方法通常处理互不相交的领域。采样时分两步：先按 Categorical(α) 采一个领域，再在该领域内均匀采样。</p>
+<p>作者把方法分成几类：</p>
+<p><strong>常见基线</strong>：</p>
+<ul class="md-list">
+<li><strong>启发式/手动权重</strong>：按自然领域大小加权（所有数据点等权），或凭直觉给&quot;高质量&quot;领域（书籍、维基百科）加权。但这些手动权重很可能不是最优的。</li>
+<li><strong>经验确定权重</strong>：根据小模型的下游表现来调权重。GLaM 就用小模型（约 1B 参数）的下游性能加领域大小来定权。Gopher 则扫了 7 组权重组合选最佳。这种方法很贵。</li>
+</ul>
+<p><strong>原则性方法</strong>：基于信息论、重要性采样、分布鲁棒优化、多臂老虎机等理论。分两类：</p>
+<ul class="md-list">
+<li><strong>离线方法</strong>（训练前定权重）：<strong>DoReMi</strong> 用 Group DRO，追求所有领域上都低损失，先用小代理模型优化权重再训大模型。<strong>DoGE</strong> 则优化领域间的梯度对齐，给&quot;更能泛化/迁移到其他领域&quot;的领域更高权重。</li>
+<li><strong>在线方法</strong>（训练中调权重）：<strong>Skill-it</strong> 用矩阵捕捉领域间成对交互；<strong>Sheared LLaMA</strong> 用 DoReMi 的在线变体；<strong>ODM</strong> 基于 EXP3 老虎机算法，把每个领域的损失/困惑度当作奖励（正比于信息增益）。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_3.png" alt="一个数据混合优化的示意图，展示多个数据领域（网络、维基百科、代码、书籍等）如何通过权重向量α进行配比，以及离线与在线两类优化方法的区别" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个数据混合优化的示意图，展示多个数据领域（网络、维基百科、代码、书籍等）如何通过权重向量α进行配比，以及离线与在线两类优化方法的区别</figcaption>
+</figure></p>
+<p><strong>数据混合的核心挑战——一个天然的权衡</strong>：当你提高某个领域的比例，它的分布密度上升，但所有其他领域的相对密度必然下降，可能损害欠代表领域的表现。</p>
+<p><strong>作者提出的两个独到批评很有价值</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>权重迁移性差</strong>——Albalak 等人发现，用一种分词器学到的权重换个分词器就不灵了，而如何跨分词器迁移权重目前没解法。</li>
+<li><strong>外推问题</strong>——如果权重是在 50B token 上算的，却用来训 1T token 的模型，那些在 50B 时只跑 1 个 epoch 的小领域，在 1T 时会跑 20 个 epoch，可能导致小领域过拟合。</li>
+</ol>
+<p>这两点批评点破了原则性方法&quot;看起来很美、实则脆弱&quot;的本质——<strong>没有任何一种方法被证明是通用最优的。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">领域权重显著影响下游准确率</span> | <span class="highlight-tag">数据混合方法分为手动、启发式、经验、原则性四类，无通用最优</span> | <span class="highlight-tag">离线方法（DoReMi、DoGE）vs 在线方法（Skill-it、Sheared LLaMA、ODM）</span> | <span class="highlight-tag">核心权衡：上调一个领域必然下调其他领域</span> | <span class="highlight-tag">原则性方法的两大脆弱点：权重跨分词器迁移差、外推到更长训练会过拟合小领域</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Pile 数据集组成：24% 网络、9% 维基百科、4% GitHub 等</span> | <span class="data-tag">GLaM 使用约 1B 参数的小模型确定混合权重</span> | <span class="data-tag">Gopher 扫描 7 组权重组合选最佳</span> | <span class="data-tag">Muennighoff 等人发现 50% 代码占比不损害自然语言性能，反而提升推理任务</span></div>
+            <div class="sec-formulas"><div class="formula-item">υ(x) = αᵢ/|Dᵢ|（同领域内效用相等）</div><div class="formula-item">采样：I ∼ Categorical(α)，再在 D_I 内均匀采样</div></div>
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                当前最佳实践与数据集全景
+            </h3>
+            <div class="section-content"><p>讲完各个组件，作者退后一步，给出了整个预训练数据选择流水线的<strong>推荐执行顺序</strong>。核心原则很清晰：<strong>先用最高效、能大批量删数据的方法，再用更专门但更昂贵的方法。</strong></p>
+<p>完整流水线大致是：</p>
+<ol class="md-list" start="1">
+<li><strong>语言过滤</strong>（第一步）：用 fastText 分类器（可识别 157 种语言，运行高效）确保数据是目标语言。</li>
+<li><strong>启发式过滤</strong>：用极快的规则删数据，比如删掉少于 50 词或超过 10000 词、少于 3 句的文档（C4 和 MassiveText 的启发式规则很常用）。</li>
+<li><strong>数据质量过滤</strong>：处理海量网络数据时有用，但对特定领域数据（科学文章、法律文档）用处不大。常用随机过滤以减少偏见。</li>
+<li><strong>领域专用过滤</strong>：仅在训练特定领域模型时需要，DSIR 是当前最佳方法。</li>
+<li><strong>去重</strong>：在每个预训练流水线里都被证明有益。先 URL 去重，再哈希方法（MinHash 近似匹配、Bloom filter 精确匹配），最后才用昂贵的模型方法（SemDeDup）。</li>
+<li><strong>有害内容过滤</strong>：多步处理不同类型内容，PII 用正则删除（Dolma 是好例子）。</li>
+<li><strong>多语言选择</strong>：大多方法可复用，但超参需调，且要纳入母语者。</li>
+<li><strong>数据混合</strong>：仅当数据来自多个明确领域时使用，目前还没有明确的自动化最佳实践，起点是 DoReMi 和 ODM。</li>
+</ol>
+<p><strong>数据集全景</strong>：作者还盘点了数据选择研究常用的数据集：</p>
+<ul class="md-list">
+<li><strong>C4</strong>（750GB）：最老，纯网络爬取，模型基准分较低，但正因此成了测试数据选择方法的好起点（改进空间大）。</li>
+<li><strong>The Pile</strong>（800GB）：只有约 28% 来自网络爬取，其余 72% 来自书籍、科学文章、GitHub 等多样领域——<strong>这种来源明确的组合让它特别适合数据混合研究。</strong></li>
+<li><strong>RedPajama</strong>（1T tokens）：最新最大，原本是 Llama-2 数据集的开源复现。</li>
+<li><strong>RedPajama-2</strong>（30T tokens）：数据量巨大，还预计算了质量信号，方便在受控条件下做选择机制实验，可从十亿到万亿 token 各种规模灵活过滤。</li>
+</ul>
+<p><strong>评审视角</strong>：这份最佳实践清单是全文最实用的部分，但它也暴露了一个隐性问题——<strong>这些&quot;最佳实践&quot;很大程度上是经验归纳而非因果验证的</strong>。作者自己也承认，数据集全景里每个都&quot;各有利弊&quot;，缺乏一个统一的、跨数据集可比的评测基准。这正是本领域最需要补的短板之一。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">流水线核心原则：先用高效大批量的方法，再用昂贵专门的方法</span> | <span class="highlight-tag">完整流水线：语言→启发式→质量→领域→去重→有害内容→多语言→混合</span> | <span class="highlight-tag">The Pile 因来源多样明确，特别适合数据混合研究</span> | <span class="highlight-tag">RedPajama-2（30T tokens）预计算了质量信号，是受控实验的好资源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">fastText 可识别 157 种语言</span> | <span class="data-tag">启发式示例：删除少于50词或超10000词、少于3句的文档</span> | <span class="data-tag">C4：750GB，纯网络爬取</span> | <span class="data-tag">The Pile：800GB，约28%网络爬取，72%其他领域</span> | <span class="data-tag">RedPajama：1T tokens；RedPajama-2：30T tokens</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                指令微调阶段的数据选择：从『能拿到啥用啥』到有原则的多样化
+            </h3>
+            <div class="section-content"><p>现在从预训练跳到下一个训练阶段——<strong>指令微调（instruction-tuning）</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig5.png" alt="Figure 5 (论文原图, 第28页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第28页)</figcaption>
+</figure></p>
+<p><strong>为什么需要指令微调？</strong> 因为预训练数据分布和实际使用场景之间存在错配。指令微调让模型在 (指令, 输出) 对上训练，目的是让模型的输出更可控、对用户更有帮助。多任务训练则是在大量监督任务上训练，希望模型能泛化到未见任务。</p>
+<p><strong>关键区别</strong>：这两种方法都假设模型已经预训练过、具备了基础语言能力。所以这个阶段数据选择的目标不再是&quot;删数据&quot;，而是<strong>收集更广泛的数据、让已有数据更多样化</strong>。</p>
+<p>作者梳理了多样化的三条路径：</p>
+<p><strong>1. 通过扩展任务和数据集实现多样化</strong>：随着模型规模上升，分布多样化被证明能有效提升泛化。早期工作（MT-DNN、Muppet、T5、ExT5）证明了在多种任务上训练的好处。后来有人把所有语言任务统一成&quot;问答&quot;格式，进一步提升泛化。Natural Instructions、FLAN 2021、P3 则大规模扩展了训练任务的数量和多样性，用模板化指令区分——这就是我们现在说的指令微调。</p>
+<p>值得注意的是，<strong>这个阶段早期的数据选择主要基于&quot;开源仓库里能拿到什么&quot;以及&quot;扩规模的压力&quot;，而不是任何有原则的选择标准。</strong> 为了超越现有开源数据，人们用翻译、输入反转、负例等数据增强技术来丰富数据。</p>
+<p><strong>2. 手动和启发式多样化</strong>：无脑塞进所有数据会导致严重不平衡。所以 Wei 等人对每个子数据集设了样本数上限。<strong>Iyer 等人的实验很有代表性——他们发现每个子数据集最多取 512 个数据点时，在留出测试集上效果最好。</strong> 通过设上限，减少了样本空间中任意区域的分布密度。</p>
+<p>还有一个重要发现：<strong>Wang 等人和 Ivison 等人证明，没有任何一种现成的数据混合配比在所有评估上都是最好的。</strong> 这强烈说明了在指令微调场景下探索数据选择方法的必要性。</p>
+<p><strong>3. 基于模型的多样化</strong>：更近期的做法是用现有模型（常是 OpenAI API）直接生成训练数据，以对话作为统一格式，迭代式地创造和扩充样本。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_4.png" alt="一个对比示意图，展示指令微调数据多样化的三条路径——扩展任务数量、手动设置样本上限平衡、用模型生成对话数据，体现从&amp;quot;能拿到啥用啥&amp;quot;到有原则选择的演进" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个对比示意图，展示指令微调数据多样化的三条路径——扩展任务数量、手动设置样本上限平衡、用模型生成对话数据，体现从&amp;quot;能拿到啥用啥&amp;quot;到有原则选择的演进</figcaption>
+</figure></p>
+<p><strong>评审视角</strong>：这一节清楚地展现了一个领域演进的轨迹——从最初的&quot;数据饥渴、能拿到就用&quot;，逐步走向&quot;有意识地平衡和多样化&quot;。但作者也隐含地指出了一个尚未解决的核心矛盾：<strong>指令微调阶段缺乏像预训练那样成熟的选择理论</strong>，很多决策（比如 512 这个上限）仍是经验试出来的，而非从原理推导的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调解决预训练分布与下游使用场景的错配</span> | <span class="highlight-tag">该阶段数据选择目标是收集更广泛数据、增加多样性，而非删减</span> | <span class="highlight-tag">多样化三路径：扩展任务、手动/启发式平衡、模型生成</span> | <span class="highlight-tag">没有任何现成混合配比在所有评估上都最优</span> | <span class="highlight-tag">该阶段缺乏成熟选择理论，很多决策仍靠经验</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Iyer 等人发现每个子数据集最多取 512 个数据点效果最佳</span> | <span class="data-tag">Wei 等人对每个子数据集设置样本数上限</span> | <span class="data-tag">Wang 等人和 Ivison 等人证明无通用最优混合配比</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                指令微调的三条多样化路径与效率转向
+            </h3>
+            <div class="section-content"><p>上一部分我们看到，早期指令微调基本是&quot;能拿到什么数据就用什么&quot;——从 Hugging Face、TensorFlow Datasets 这类开源仓库里搜罗，主要靠规模驱动，而非什么精心设计的选择标准。这一节我们看作者如何把这些做法梳理成三条清晰的多样化路径，以及一个重要的转折。</p>
+<p><strong>第一条路：手工与启发式多样化。</strong> 一味地把所有能找到的数据都塞进去，会造成严重的数据不平衡——大数据集会&quot;淹没&quot;小数据集。作者用一个很直接的解决办法来说明：给每个子数据集设一个采样上限。Wei 等人给每个子数据集设了最大样本数；Iyer 等人则做了实验，发现<strong>每个子数据集最多取 512 个样本时，在留出测试集上效果最好</strong>。</p>
+<p>直觉上这为什么有用？因为设上限相当于避免某个大数据集在样本空间里&quot;扎堆&quot;，把分布压得太密。此外，Iyer、Longpre、Chung、Wang 等人还通过手工网格搜索来调整各子混合的比例，效果不错但成本很高。更重要的一个发现是：<strong>没有任何一种默认的混合比例能在所有评测上都最优</strong>（Wang 2024、Ivison 2023 都证明了这一点）。这句话很关键——它直接说明了为什么指令微调阶段需要专门的数据选择方法，而不能靠一劳永逸的配方。</p>
+<p><strong>第二条路：基于模型的多样化。</strong> 近年来更流行的做法，是让现有模型直接生成训练数据，通常用统一的对话格式。Wang 等人的做法很典型：先给一小撮种子任务，让模型迭代地生成新任务和新样例，再用过滤器保证质量、去掉重复。Evol-instruct 更进一步，让模型把训练样本反复改写得更复杂、更有挑战性。这些合成数据的特点是——倾向于更长的回答，也更多涉及头脑风暴、规划、解释、创造这类任务，恰好是学术数据集里缺失的部分。</p>
+<p>合成数据还带来一个副产品：开发者需要过滤掉模型特有的输出，比如 OpenAI 模型常见的&quot;I&#x27;m sorry, but...&quot;这类免责声明和拒答。</p>
+<p><strong>第三条路（也是转折）：数据效率。</strong> 随着指令微调数据集越来越大、越来越多样，<strong>规模带来的收益开始递减</strong>。于是研究重心从&quot;堆量&quot;转向了&quot;提效&quot;。这里有一个标志性成果：<strong>LIMA 只用 1000 条高度精选、多样化的训练样本，就取得了很强的效果</strong>。换句话说，质量和多样性可能比数量更重要。</p>
+<p>围绕如何自动衡量质量，作者列举了一系列方法：Cao 等人用自然语言指标（输入输出长度、困惑度、词汇多样性）配合 BlendSearch 挑选最优数据；Lian 等人用 GPT-4 过滤 FLAN 中答案错误的样本，<strong>训练出质量相当的模型却只用了 2/3 的算力</strong>；Li 等人提出&quot;指令跟随难度&quot;指标让模型自己挑重要样本；DEITA 则综合了复杂度、质量、多样性三个维度，提出统一的选择策略。这些方法共同指向一个趋势：<strong>质量选择越来越自动化，并且常常动态地融入训练过程本身。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调数据多样化可归纳为三条路径：手工/启发式、基于模型（合成数据）、以及转向数据效率</span> | <span class="highlight-tag">没有任何默认混合比例能在所有评测上都最优——这是指令微调需要专门数据选择方法的根本理由</span> | <span class="highlight-tag">LIMA 证明 1000 条精选样本即可达到强效果，标志着从'堆量'到'提效'的范式转变</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Iyer 等人发现每个子数据集最多取 512 样本时效果最佳</span> | <span class="data-tag">LIMA 仅用 1000 条精选样本取得强结果</span> | <span class="data-tag">Lian 等人用 GPT-4 过滤后模型质量相当但算力仅需 2/3</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                偏好对齐阶段的数据选择：从人工到奖励模型
+            </h3>
+            <div class="section-content"><p>如果说指令微调是教模型&quot;如何完成任务&quot;，那么对齐（Alignment）阶段就是教模型&quot;如何以人类喜欢的方式完成任务&quot;——更有帮助、更少有害。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig6.png" alt="Figure 6 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第31页)</figcaption>
+</figure></p>
+<p>如图所示，对齐阶段最重要的两个目标是<strong>减少偏见/毒性</strong>和<strong>模型性能</strong>。这一类方法统称为偏好微调（Preference Fine-tuning, PreFT），通常紧跟在指令微调之后。它包括 RLHF（人类反馈强化学习）、RLAIF（AI 反馈强化学习）和 DPO（直接偏好优化）。</p>
+<p><strong>数据长什么样？</strong> 典型格式是三元组：<code class="inline-code">(Prompt, Chosen response, Rejected response)</code>。也就是对同一个提问，给出一个&quot;更受偏好的答案&quot;和一个&quot;次一等的答案&quot;。这种做法的好处是——它摆脱了传统机器学习对严格的下一词预测或准确率的依赖，转而整合更细腻的、定性的信号。近期 Ethayarajh 等人提出的 KTO 甚至只需要 chosen 或 rejected 其中之一，不必成对。</p>
+<p>作者坦言，<strong>PreFT 的数据选择方法还非常初生（nascent）</strong>。原因很有意思：偏好训练本身的目标就还没被清楚定义——到底该怎么收集偏好数据、为了什么目的收集，这些基础问题仍在被研究。方法的简单恰恰反映了目标的模糊。目前主要有三类做法：</p>
+<p><strong>1. 人工与启发式选择。</strong> 最初的做法是人工挑数据加启发式打分。很多工作会外包给数据标注公司，但这些公司内部会先过滤一遍，过程不透明、不可复现。也有用现成信号的巧办法：Ethayarajh 等人构建 SHP 数据集时，直接用 Reddit 评论的点赞数来筛选。UltraFeedback 这个训练出 Zephyr-β、Tulu 2 的热门数据集，则做了多维度过滤，聚焦指令跟随、有用性、真实性和诚实度。</p>
+<p><strong>2. 基于模型的选择。</strong> 随着模型标注能力提升，越来越多工作用语言模型来打分。Phi 系列模型用自定义的 LM 分类器从网络中筛出&quot;教科书质量&quot;的数据；UltraFeedback 和 Nectar 用 GPT-4 来排序回答质量；还有专门的&quot;批评家模型&quot;（如 Shepherd、Prometheus）来挑刺、识别错误。作者判断：<strong>随着这一领域成熟，批评家模型很可能成为数据选择流程的核心。</strong></p>
+<p><strong>3. 奖励模型重加权。</strong> 这里的代表是拒绝采样（Rejection Sampling）/ Best-of-N 采样——从生成模型采样 N 个候选，让奖励模型挑最好的那个。Yuan 等人用它筛选推理路径来提升数学能力。更新的方法如 West-of-N 采样，把合成候选里最好和最差的配成偏好对，反过来改进奖励模型；Self-rewarding LLMs 则直接用这些数据更新策略。不过作者也点出一个警示：<strong>自我奖励的模型容易偏向自己的奖励</strong>，因此保证生成数据的多样性、防止模式坍缩至关重要。</p>
+<p>值得注意的是，作者反复强调：在偏好对齐里，<strong>合成数据生成与数据选择之间的界限往往是模糊的</strong>——两者常常纠缠在一起。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">偏好微调（PreFT）数据的典型格式是(Prompt, Chosen, Rejected)三元组</span> | <span class="highlight-tag">PreFT 数据选择方法仍很初生，因为偏好训练本身的目标尚未被清楚定义</span> | <span class="highlight-tag">三类主流方法：人工/启发式选择、基于模型的选择、奖励模型重加权（拒绝采样）</span> | <span class="highlight-tag">自我奖励模型存在偏向自身奖励的风险，需保证数据多样性防止模式坍缩</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">UltraFeedback 用于训练 Zephyr-β 和 Tulu 2 等前沿聊天模型</span> | <span class="data-tag">KTO 方法只需 chosen 或 rejected 之一，无需成对数据</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                上下文学习的数据选择：不训练也能选好例子
+            </h3>
+            <div class="section-content"><p>上下文学习（In-Context Learning, ICL）是一种很特别的范式：<strong>你根本不去微调模型</strong>，只是在提示里塞几个示范例子，模型就能照葫芦画瓢完成类似任务。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig7.png" alt="Figure 7 (论文原图, 第33页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第33页)</figcaption>
+</figure></p>
+<p>如图所示，ICL 阶段最看重的目标是<strong>数据效率</strong>和<strong>模型性能</strong>。这里的核心痛点是：ICL 对示范例子的<strong>选择</strong>极其敏感，甚至连例子的<strong>排列顺序</strong>都会显著影响效果。所以研究者们围绕三个方向做文章：给固定例子集排最优顺序、从大量标注数据里选、或者从少量未标注数据里巧妙标注。</p>
+<p><strong>排序（Reordering）。</strong> Lu 等人发现顺序影响巨大，于是用预测标签的熵作为效用函数来重排示范。</p>
+<p><strong>选择（Selection）。</strong> 假设你有一堆标注数据但塞不进提示，又不想微调大模型，该怎么挑？这里分两大流派：</p>
+<ul class="md-list">
+<li><strong>检索式方法</strong>：为每个测试样本量身定制示范。最直接的做法是用句向量的余弦相似度检索最相似的例子（Liu 等人）。后续工作层层加码——Rubin 等人用一次性 ICL 表现来给候选打分再训练检索器；Hashimoto 等人则提出用&quot;增量效用&quot;（1-shot 分数减 0-shot 分数）比直接用 1-shot 分数更好。这个改进很有洞察力：它衡量的是这个例子&quot;额外&quot;带来了多少价值，而不是它本身的绝对表现。</li>
+</ul>
+<ul class="md-list">
+<li><strong>采样式方法</strong>：不需要训练检索器。最简单是均匀随机采样。Chang &amp; Jia 训练一个&quot;数据模型&quot;来预测某组示范的验证表现；Li &amp; Qiu 则同时用信息量分数（1-shot 与 0-shot 预测概率之差）和多样性分数来迭代选择。</li>
+</ul>
+<p><strong>选择性标注（Selective Annotation）。</strong> 这是一个更省钱的设定：给你一堆未标注数据和固定预算，目标是挑出最值得标注的例子。SU 等人首次提出这个问题，并给出 vote-k 方法——用 k-NN 在句向量空间建图来选例子，同时用指数分数惩罚彼此太接近的样本，保证多样性。Zhang 等人的 IDEAL 方法用扩散过程量化影响力，<strong>比 vote-k 用时更短、效果更好</strong>。这些方法的共同思路是围绕未标注例子的<strong>难度</strong>和<strong>多样性</strong>来选。</p>
+<p>本质上，ICL 的数据选择是在&quot;最省人力&quot;和&quot;最优表现&quot;之间找平衡——既发挥了 ICL 只需少量例子的优势，又尽量减少标注负担。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">ICL 对示范例子的选择和排列顺序都极其敏感</span> | <span class="highlight-tag">数据选择分三方向：排序、选择（检索式/采样式）、选择性标注</span> | <span class="highlight-tag">'增量效用'（1-shot 减 0-shot）比直接用 1-shot 分数更能衡量例子的真实价值</span> | <span class="highlight-tag">选择性标注在固定预算下挑最值得标注的样本，最大化省人力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">IDEAL 方法比 vote-k 在更低时间消耗下取得更好性能</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                任务特定微调的数据选择：目标窄了，选择更灵活
+            </h3>
+            <div class="section-content"><p>当我们只想让模型擅长<strong>一个特定任务</strong>时，情况和预训练、指令微调都很不一样。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig8.png" alt="Figure 8 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第35页)</figcaption>
+</figure></p>
+<p>如图所示，任务微调最看重的是<strong>模型性能、数据效率和评测完整性</strong>。作者指出一个反直觉但重要的事实：<strong>任务微调在某些方面反而更简单</strong>。为什么？因为只有一个目标任务，目标分布更窄；也因为分布更窄，评测更容易、成功的定义更清晰、评估的歧义更小。而且——由于任务数据集通常很小，<strong>那些计算开销高的复杂方法在这里变得可行了</strong>（在预训练那种网络规模数据上是用不起的）。</p>
+<p>任务微调的数据选择大致分两种目标：<strong>匹配目标分布</strong>，或<strong>多样化现有分布</strong>。</p>
+<p><strong>方向一：从辅助数据中选择以提升泛化。</strong> 场景是这样：目标任务的数据很少，但我们有大量各式各样的辅助数据可用。这时效用函数往往是辅助数据与目标数据之间的某种&quot;相似度&quot;。早期的 STILTs 方法手工挑选与 GLUE 任务相似的辅助任务（文本蕴含、复述检测等）做中间训练。后来方法越来越自动化：</p>
+<ul class="md-list">
+<li>FETA 发现辅助任务与目标任务的&quot;标签空间&quot;相似度可作为好的启发式效用；</li>
+<li>Skill-it 把任务定义为&quot;技能&quot;，学习技能间的依赖图来指导数据混合；</li>
+<li>Albalak 等人把辅助数据选择建模为<strong>多臂老虎机</strong>问题，用辅助与目标数据批次梯度的余弦相似度和幅度相似度作为奖励，实现无需预知辅助数据的在线选择；</li>
+<li>Xia 等人用类似的梯度效用给单个数据点打分，并巧妙地只计算 LoRA 模块的梯度、再用随机投影降维来提效。</li>
+</ul>
+<p><strong>方向二：提升任务内数据效率。</strong> 目标是从目标数据集里挑子集。Maharana 等人把数据集表示成图，用消息传递机制在保证难度的同时鼓励多样性。Bejan 等人提出&quot;自影响分数&quot;——直觉是：<strong>如果不训练某个数据点会导致它自身损失大幅上升，说明它周围缺乏支撑点，很可能是离群点、低质量数据</strong>，应当剔除。Azeemi 等人是少数在语言任务上测试数据剪枝的工作，发现<strong>挑选难学样本能在减少多达 60% 数据量的同时提升性能</strong>。</p>
+<p><strong>方向三：为鲁棒性选择数据。</strong> 目标是别让模型偏向某个数据子群、别依赖虚假相关。Sagawa 等人的 group DRO 训练模型最小化各组中的最坏损失，优先训练泛化差距大的子群。</p>
+<p><strong>一个重要提醒（评测者视角）：</strong> 作者诚实地指出，这些方法虽然在小规模任务数据上可行，但<strong>很多在网络规模数据上代价高得离谱</strong>——比如 Azeemi 的方法要先在全量数据上训一遍，Haghtalab 的方法假设每步都在每个子群上验证。它们要用到预训练上，可能得降低更新频率或用小模型做代理。这段坦白其实揭示了本综述的一个隐含张力：<strong>很多&#x27;优雅&#x27;的数据选择方法与真实大模型的算力现实之间存在鸿沟。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">任务微调因目标分布窄，评测更清晰、且能承受计算开销更高的复杂方法</span> | <span class="highlight-tag">两大目标：匹配目标分布 vs 多样化现有分布</span> | <span class="highlight-tag">自影响分数：不训某点导致其损失大涨，说明它是缺乏支撑的低质离群点</span> | <span class="highlight-tag">评测者视角：许多优雅方法与大模型的算力现实之间存在鸿沟</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Azeemi 等人在减少多达 60% 数据量的同时提升模型性能</span> | <span class="data-tag">DEFT-Few 选择与目标数据集最近邻的 500 个辅助数据点</span> | <span class="data-tag">Albalak 将辅助数据选择建模为多臂老虎机问题</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                其他领域的数据选择：语言之外的镜鉴
+            </h3>
+            <div class="section-content"><p>本综述聚焦语言模型，但数据选择在计算机视觉、视觉-语言乃至整个机器学习领域都是活跃话题。作者花了一节做横向对比，其中有不少值得语言领域借鉴的地方。</p>
+<p><strong>视觉-语言预训练。</strong> 随着大语言模型成功，视觉-语言模型也迅速崛起。以 LAION-5B（Schuhmann 等人）为例，他们收集带 alt-text 的网络图文对，用启发式过滤，还有一个关键步骤：<strong>用 CLIP 计算图文余弦相似度，英文数据低于 0.28、其他语言低于 0.26 的一律剔除</strong>。这一步威力惊人——直接把原始语料从约 500 亿图片砍到 60 亿。这里有一个耐人寻味的&quot;残酷转折&quot;：Fang 等人的 Data Filtering Networks 想用训练好的网络代替启发式过滤，却发现——<strong>要训练一个好的过滤网络，本身又需要高质量数据，形成了循环困境</strong>。</p>
+<p><strong>自适应批次选择。</strong> 这类方法用模型当前状态来决定选哪些数据，代表是 Mindermann 等人的 RHO-Loss，直觉上避免选择冗余、噪声或不相关的数据点。但作者点出：<strong>这类方法在 LLM 尤其是预训练上收效甚微</strong>（Kaddour 等人证明其计算不划算），但在其他领域的成功暗示着值得适配到语言上。</p>
+<p><strong>公平性与鲁棒性。</strong> 减少模型对某类的偏见是机器学习的长期挑战。这里有一个很重要的实证发现（Nguyen 等人）：在六个图文数据集上，<strong>每个单独数据集能带来对某种分布偏移的鲁棒性，但没有哪个数据集全面领先；而简单地把多个数据集合起来，反而会稀释各自的鲁棒性</strong>。这个结论有力地说明：<strong>盲目堆大数据量并非最优。</strong></p>
+<p><strong>加速数据选择研究的基准。</strong> 作者介绍了两个降低研究门槛的努力：</p>
+<ul class="md-list">
+<li><strong>DataComp</strong>：多模态数据集设计基准，其&quot;过滤赛道&quot;给定 128 亿图文对，让参赛者找最优子集。它提供了 300 多个基线实验，得出与语言领域一致的结论——<strong>更小、更精选的数据集能训出泛化更好的模型</strong>。</li>
+<li><strong>DataPerf</strong>：涵盖视觉、语音、调试、语言四种设定。发现<strong>自动化方法普遍优于人工清洗或过滤</strong>。</li>
+</ul>
+<p>作者最后呼吁：语言领域的数据选择基准测试<strong>尚未被充分利用</strong>，未来应当加强，以加速研究步伐。这也是一个中肯的独立判断——数据选择研究长期缺乏统一、可复现的评测标尺，导致方法间难以直接比较。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LAION-5B 用 CLIP 图文相似度过滤，将语料从约500亿图片砍到60亿</span> | <span class="highlight-tag">过滤网络的循环困境：训练好的过滤器本身又需要高质量数据</span> | <span class="highlight-tag">没有单个数据集全面领先鲁棒性，合并多数据集反而稀释鲁棒性——盲目堆量非最优</span> | <span class="highlight-tag">DataComp/DataPerf 等基准表明更小精选数据集泛化更好、自动化方法优于人工</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LAION-5B 相似度阈值：英文 0.28、其他语言 0.26</span> | <span class="data-tag">DataComp 过滤赛道提供 128 亿图文对与 300+ 基线实验</span> | <span class="data-tag">DataComp 评估 21 项提交，DataPerf 评估 54 项提交</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                相关主题：数据清洗、蒸馏与核心集选择
+            </h3>
+            <div class="section-content"><p>本节梳理了几个与数据选择紧密相关、但边界略有不同的主题，帮助读者厘清概念。</p>
+<p><strong>数据清洗（Data Cleaning）。</strong> 前面讲的很多效用函数既能判断&quot;整个数据点要不要删&quot;，也能判断&quot;一个数据点里某段文本要不要删&quot;——后者就是数据清洗。此外还有本综述未覆盖的清洗方法，比如监督场景下检测标注错误的数据（常假设这类数据是离群点，用离群检测来清理），或者填补缺失值、查找数据点间的不一致。</p>
+<p><strong>数据集蒸馏与核心集选择。</strong> 这两个概念都用于缩减训练数据规模，但思路根本不同，值得区分清楚：</p>
+<ul class="md-list">
+<li><strong>数据集蒸馏（Dataset Distillation，又叫数据集浓缩）</strong>：目标是<strong>合成</strong>一个小数据集，使得在它上面训练的模型能媲美在全量数据上训练的效果。它最早由 Wang 等人（2018）提出，采用双层优化框架——把模型权重看作蒸馏数据集的函数（外层优化），再优化蒸馏数据集（内层优化）。这种元学习框架计算成本很高。后续研究用梯度匹配、特征分布匹配、训练轨迹匹配、核方法等来提升可扩展性。</li>
+</ul>
+<ul class="md-list">
+<li><strong>核心集选择（Coreset Selection，又叫数据剪枝）</strong>：目标是从<strong>给定数据集里挑出一个子集</strong>，使得在它上面训练的模型达到最优表现。</li>
+</ul>
+<p><strong>两者的本质区别在于：蒸馏是&quot;无中生有&quot;合成新数据，核心集是&quot;去芜存菁&quot;从原数据里挑。</strong> 这个区分很重要——蒸馏出来的样本可能根本不是真实数据，而核心集里的每一条都是原始真实样本。</p>
+<p>从评测者的角度看，这一节暴露了数据选择研究的一个深层空白：<strong>综述本身主要在&#x27;转述&#x27;各种方法，但对方法之间的因果机制、以及跨训练阶段的统一评测缺乏系统分析。</strong> 比如，为什么某种选择策略在预训练有效、在微调却失效？不同阶段的效用函数能否共享？这些问题在文献中仍是开放的，也正是未来最值得深耕的方向。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据清洗聚焦于删除数据点内的某段文本，或修正标注错误、填补缺失</span> | <span class="highlight-tag">数据集蒸馏'合成'小数据集，核心集选择'挑选'原数据子集——本质区别是无中生有 vs 去芜存菁</span> | <span class="highlight-tag">蒸馏采用双层优化框架，计算成本高，后续用梯度/特征/轨迹匹配提效</span> | <span class="highlight-tag">评测者视角：综述对方法间因果机制与跨阶段统一评测缺乏系统分析，是未来重要方向</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数据集蒸馏由 Wang 等人（2018）首次提出，采用双层元学习框架</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                相关研究领域：那些与数据选择血脉相连的方法
+            </h3>
+            <div class="section-content"><p>数据选择并不是孤立的一门学问。它周围有一大圈&quot;亲戚&quot;，它们的目标和数据选择有交集，但侧重点各不相同。作者在这里做了一次系统的梳理，帮我们理清边界。</p>
+<p><strong>数据清洗（Data Cleaning）</strong>：数据选择通常决定&quot;要不要整条数据&quot;，而数据清洗更细，它管的是&quot;一条数据里的某个片段要不要删掉&quot;。举个例子，在有监督场景里，一条数据的标签可能标错了。检测错误标签的常见思路是把它们当作&quot;异常值&quot;来处理——因为标错的数据往往和大多数数据格格不入。此外，数据清洗还包括填补缺失值、发现数据之间的矛盾等。</p>
+<p><strong>数据蒸馏与核心集选择（Dataset Distillation &amp; Coreset Selection）</strong>：这两个都是为了&quot;缩小训练数据规模&quot;。区别在于——</p>
+<ul class="md-list">
+<li><strong>数据蒸馏</strong>是&quot;合成&quot;一个小数据集。换句话说，它凭空造出一批人工数据，目标是让模型在这批小数据上训练后，效果能接近在完整大数据上训练的水平。这个想法最早由 Wang 等人在 2018 年提出，用的是一种&quot;双层优化&quot;框架：外层把模型权重看作蒸馏数据的函数，内层则优化这批蒸馏数据。这种方法计算成本很高，后续研究用&quot;梯度匹配&quot;、&quot;特征分布匹配&quot;、&quot;训练轨迹匹配&quot;等技巧来提升效率。</li>
+<li><strong>核心集选择</strong>则是从&quot;已有数据&quot;里挑出一个子集，让模型在这个子集上训练能达到最优表现。这和本综述讨论的主题更贴近。它的常见做法是设计一系列打分标准，然后给数据排序。比如基于几何的方法会根据数据点到 k-means 聚类中心的距离来筛选；也可以用预测不确定性、模型损失等作为排序依据。</li>
+</ul>
+<p>值得注意的是，核心集选择的技术已经开始用在大模型微调上。例如 <strong>LESS</strong> 方法，就是根据核心集和验证集上梯度的相似度，来挑选对有监督微调最有影响力的数据。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig1.png" alt="Figure 1 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p><strong>数据归因与价值评估（Data Attribution &amp; Valuation）</strong>：这类方法想搞清楚&quot;每一条训练数据到底对模型的预测产生了多大影响&quot;。这很有用——可以帮你找出标错的数据、识别脆弱的预测、量化某条训练数据对某条评估数据的影响，甚至能检测训练集和测试集是否&quot;串通&quot;了。代表性工作包括 Ghorbani 和 Zou 提出的 <strong>Data Shapley</strong>（借用博弈论的 Shapley 值来量化每条数据的价值），Ilyas 等人的 <strong>datamodels</strong>（用一个线性函数就能相当准确地预测模型输出），以及 Park 等人的 <strong>TRAK</strong>（专门回答&quot;我的模型为什么做出这个预测&quot;）。这些方法普遍计算昂贵，但近年效率在不断改善。</p>
+<p><strong>数据增强（Data Augmentation）</strong>：它通过修改已有数据来生成新数据，和数据选择一样，目标也是&quot;改变训练分布&quot;。但要小心：增强出来的数据语义可能偏离真实语言分布，导致不理想的分布漂移，反而拉低性能。所以增强时不能跑得离目标分布太远。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据清洗管"删片段"，数据选择管"删整条"，边界清晰</span> | <span class="highlight-tag">数据蒸馏是"合成"小数据，核心集选择是"挑选"子集，后者更贴近数据选择主题</span> | <span class="highlight-tag">核心集选择技术已应用于大模型微调（如 LESS 方法根据梯度相似度挑数据）</span> | <span class="highlight-tag">数据归因方法（Data Shapley、datamodels、TRAK）能量化单条数据对模型的影响</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数据蒸馏最早由 Wang 等人于 2018 年提出，采用双层优化框架</span> | <span class="data-tag">LESS 方法根据核心集与验证集梯度相似度选择有监督微调数据</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                更多相邻领域：数据管护、课程学习与主动学习
+            </h3>
+            <div class="section-content"><p>除了上一节的几个&quot;近亲&quot;，还有几个领域也值得一并厘清，它们和数据选择既相关又不同。</p>
+<p><strong>数据管护（Data Curation）</strong>：这是一整套围绕数据的流程——发现、组织、整合、标注、清洗、存储、维护。它和数据选择有重叠（比如清洗和过滤），但也有各自独有的部分。一个直觉性的区分是：<strong>数据管护通常发生在数据选择之前</strong>。也就是说，你先把数据管护好，等到准备训练模型时，再用数据选择方法为具体目的挑出一个数据集。</p>
+<p><strong>课程学习（Curriculum Learning）</strong>：数据选择关心&quot;选哪些数据、每条重复训练几次&quot;，而课程学习关心一个正交的问题——&quot;什么时候该训练某条数据&quot;。它的核心思想是：训练数据应当根据模型当前的能力，由简到难地循序渐进，就像人上学要先学加减法再学微积分一样。不过，课程学习在自然语言领域的采用度一直不高。作者直言不讳地指出，这在大模型里&quot;尚未大规模采用，部分原因是它的成功案例有限&quot;。这是一处难得的批判性判断——<strong>并非所有数据中心方法都同等有效，课程学习就是一个效果尚待证明的例子</strong>。</p>
+<p><strong>主动学习（Active Learning）</strong>：这是一个研究已久的老问题——给你一批没标注的数据和一个固定的标注预算，怎么花这笔预算才能最好地训练出一个有监督模型？它和数据选择的共同点是都在问&quot;如何找到最优数据来训练模型&quot;，但主动学习明确聚焦于有监督训练场景，这是它和数据选择的关键分野。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_5.png" alt="一张概念对比图，展示数据选择、数据管护、课程学习、主动学习四个领域的关系，用重叠的圆圈（韦恩图风格）标注各自的核心问题——选哪些数据、如何组织维护、何时训练、如何分配标注预算，配色清爽，标注清晰" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念对比图，展示数据选择、数据管护、课程学习、主动学习四个领域的关系，用重叠的圆圈（韦恩图风格）标注各自的核心问题——选哪些数据、如何组织维护、何时训练、如何分配标注预算，配色清爽，标注清晰</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据管护发生在数据选择之前：先管护好数据，再为具体目的选择</span> | <span class="highlight-tag">课程学习关心"何时训练"，与数据选择的"选什么"正交</span> | <span class="highlight-tag">作者批判性指出课程学习在大模型中采用度低，成功案例有限</span> | <span class="highlight-tag">主动学习明确聚焦有监督训练，这是它与数据选择的关键区别</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                测试集去污染：确保评估的公平性
+            </h3>
+            <div class="section-content"><p>有一个非常现实的问题：现在的语言模型是用海量网络数据训练的，那评估用的基准测试（benchmark）会不会不小心也混进了训练数据里？如果混进去了，模型可能只是&quot;背下了答案&quot;，而不是真的学会了能力。由于数据规模太大，人工检查根本不现实，所以需要自动化方法。作者强调，<strong>去污染是保证模型评估可信度的关键一步，应当在所有训练阶段被强制执行</strong>。</p>
+<p><strong>用 n-gram 检测污染</strong>：污染检测的方法和去重非常相似。比如在处理 MassiveText 时，研究者计算训练文档和测试文档之间的 13-gram Jaccard 相似度，如果相似度超过 0.8 就删掉该训练文档——这和他们检测重复文档用的是完全相同的方法。为了让去污染更方便，一些工具应运而生，比如 CarperAI 用 MinHashLSH 做去污染的软件，Marone 和 Van Durme 提出的 <strong>Data Portraits</strong>（用一种叫&quot;跨步布隆过滤器&quot;的成员测试工具来检查测试集泄露和模型抄袭）。</p>
+<p><strong>用&quot;金丝雀&quot;保护测试数据</strong>：这里有个很形象的概念——<strong>金丝雀字符串（canary string）</strong>。名字来源于矿工用金丝雀探测毒气。它是一段独特的字符序列，被故意塞进数据集或文档里。如果某个模型能&quot;背出&quot;这段字符串，就说明它极可能在训练时见过这份数据。比如 BIG-bench 就在每个任务里放了一个金丝雀 GUID 字符串，用来检测模型是否偷看了评估数据。</p>
+<p><strong>检测黑盒模型是否用了测试数据</strong>：对于那些不公开训练数据的商业模型，证明它们用了某条数据非常困难，但也很重要。Shi 等人提出的 <strong>min-k% prob</strong> 就利用了一个直觉：模型没见过的样本，更可能包含一些概率很低的&quot;异常词&quot;；而见过的样本则不太会出现这种低概率词。</p>
+<p><strong>代码数据的去污染尤其重要</strong>：因为编程竞赛的选手往往在赛后把解法发到网上，很容易污染训练集。一个巧妙的解法是按&quot;时间&quot;切分数据——训练集只用竞赛之前就存在的文件，这就保证了训练数据只包含人类参赛者当时能拿到的信息。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去污染是保证评估可信度的关键，应在所有训练阶段强制执行</span> | <span class="highlight-tag">污染检测方法与去重高度相似（13-gram Jaccard 相似度 > 0.8 即删除）</span> | <span class="highlight-tag">金丝雀字符串：故意塞入独特序列，模型若能背出即证明见过该数据</span> | <span class="highlight-tag">代码数据可用"时间切分"去污染：训练集只用竞赛前的文件</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MassiveText 去污染使用 13-gram Jaccard 相似度阈值 0.8</span> | <span class="data-tag">Data Portraits 演示工具使用 50 字符 grams 检测重叠</span> | <span class="data-tag">BIG-bench 在每个任务中嵌入金丝雀 GUID 字符串</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                记忆与泛化的权衡：背下来到底是好是坏？
+            </h3>
+            <div class="section-content"><p>大多数数据选择方法（尤其是去重）都把&quot;记忆&quot;当作模型的坏毛病来对待。但作者提醒我们：<strong>记忆并不总是坏事，很多时候我们恰恰希望模型能记住东西</strong>。</p>
+<p>直觉上很好理解。有些关于世界的真理是永恒不变的。比如你问模型&quot;勾股定理的公式是什么&quot;，我们期望它的回答几乎一字不差地是 a²+b²=c²。如果它在这里发挥&quot;创意&quot;胡乱改动，用在教育场景里可能造成真实的危害。当然，泛化在这里也还是需要的——换个变量名（比如写成 s₁²+s₂²=s₃²）也应该被认可为正确。类似地，代码里的特定 API 调用、编程语言的语法，都是我们希望模型牢牢记住的。Brown 等人甚至从理论上证明了：<strong>在很多情况下，记忆是任何一个足够准确的训练算法的必要条件</strong>。</p>
+<p>但硬币的另一面是：模型不仅会记住该记的，也会记住不该记的——个人身份信息、电话号码、信用卡信息等等。Carlini 等人用一个简单的攻击就从大模型里逐字提取出了训练数据。更关键的是，Carlini 等人还发现，<strong>记忆会随三个因素显著增长：模型的容量、样本在训练数据中重复的次数、以及提示模型时用的 token 数量</strong>。其中第三个因素不在开发者控制之内，但前两个是可控的——开发者可以选择用更小的模型来满足特定需求，而不是一味依赖那些泛化能力强但也更爱&quot;背数据&quot;的大模型。此外，去重被证明是抑制记忆的有力手段。但正如前文所说，去重要用得聪明，才能保住&quot;好的记忆&quot;（如事实），同时削减&quot;坏的记忆&quot;（如个人隐私）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_6.png" alt="一张天平示意图，左侧托盘写着&amp;quot;好的记忆——事实、公式、API语法&amp;quot;，右侧托盘写着&amp;quot;坏的记忆——个人隐私、电话号码、信用卡信息&amp;quot;，中间支点标注&amp;quot;去重与模型规模选择&amp;quot;，整体风格简洁、寓意清晰" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张天平示意图，左侧托盘写着&amp;quot;好的记忆——事实、公式、API语法&amp;quot;，右侧托盘写着&amp;quot;坏的记忆——个人隐私、电话号码、信用卡信息&amp;quot;，中间支点标注&amp;quot;去重与模型规模选择&amp;quot;，整体风格简洁、寓意清晰</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">记忆并非总是坏事：事实、公式、代码语法都需要模型准确记住</span> | <span class="highlight-tag">理论已证明：很多情况下记忆是准确训练算法的必要条件</span> | <span class="highlight-tag">记忆随三因素增长：模型容量、样本重复次数、提示 token 数</span> | <span class="highlight-tag">去重能抑制坏记忆，但需聪明应用以保留好记忆</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">记忆增长的三大因素：模型容量、样本重复次数、提示 token 数量</span> | <span class="data-tag">前两个因素（容量、重复次数）在开发者控制范围内</span></div>
+            <div class="sec-formulas"><div class="formula-item">勾股定理示例：a²+b²=c²，泛化后 s₁²+s₂²=s₃²</div></div>
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                过滤没有免费的午餐：过度筛选会引入偏见
+            </h3>
+            <div class="section-content"><p>这一节名字取得很妙——&quot;过滤没有免费的午餐&quot;。意思是说，你以为多过滤一些&quot;坏数据&quot;总归是好事，但实际上<strong>过度过滤会给模型带来意想不到的偏见</strong>。</p>
+<p>有几个很有说服力的实证发现。Dodge 等人研究发现，用来构建 C4 数据集的&quot;屏蔽词过滤&quot;（blocklist filtering）会不成比例地删掉由少数群体撰写、以及关于少数群体的文本。换句话说，你本想过滤脏话，结果却把某些群体的正常表达也一并误删了。Welbl 等人也发现，用 Jigsaw Perspective API 去除&quot;有毒内容&quot;会导致评估损失变差，并且同样不成比例地影响到关于边缘群体、由边缘群体撰写的文本。Longpre 等人后来又重现了这一发现。</p>
+<p>这些工作共同说明了一个道理：<strong>过滤策略需要同时提升&quot;精确率&quot;和&quot;召回率&quot;</strong>——精确率高意味着尽量少删该保留的文本，召回率高意味着尽量多删该删掉的文本。这两者的平衡，是数据过滤实践中一个绕不开的难题。</p>
+<p>本质上，这提醒我们过滤器不是中立的工具，它承载着设计者的价值判断和潜在盲区。一刀切的过滤规则，很可能在无意间放大数据中已有的社会不平等。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">过度过滤会引入偏见，"没有免费的午餐"</span> | <span class="highlight-tag">C4 的屏蔽词过滤不成比例地删除少数群体相关文本</span> | <span class="highlight-tag">去除有毒内容会恶化评估损失，并伤害边缘群体文本</span> | <span class="highlight-tag">过滤需同时提升精确率（少删好数据）和召回率（多删坏数据）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Dodge 等人：C4 屏蔽词过滤不成比例移除少数群体文本</span> | <span class="data-tag">Welbl 等人的发现被 Longpre 等人重现验证</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                实践工具箱与落地考量：把方法用到你自己的场景
+            </h3>
+            <div class="section-content"><p>光有方法不够，实践者还需要趁手的工具和清晰的决策思路。这一节非常实用。</p>
+<p><strong>探索与审计工具</strong>：做数据选择的第一步，通常是先搞清楚你手上的原始数据到底长什么样。为此已经开发了不少工具。比如 AI2 做了 C4 数据集的搜索引擎；Elazar 等人的 <strong>What&#x27;s in my big data</strong> 工具能在多个流行预训练语料库里搜索和统计 n-gram；Liu 等人的 <strong>Infini-gram</strong> 用后缀数组来做语言建模，能在 RedPajama、Pile、Dolma 等语料上快速搜索 n-gram。</p>
+<p><strong>选择与过滤工具</strong>：审计完之后就要动手选数据了。很多方法已经开源成了工具。<strong>CCNet</strong> 流水线是下载和清洗 Common Crawl 数据的常用工具——它在行级别去重，用 fastText 线性分类器做语言识别，还能训练 n-gram 语言模型来算每篇文档的困惑度。此外还有 Xie 等人提供的可 pip 安装的 DSIR 工具（用于选择与目标数据分布相似的数据）、Lee 等人的 ExactSubstr 去重代码，等等。想要更全面、更新的工具清单，可以查阅 Foundation Model Development Cheatsheet。</p>
+<p><strong>落地决策的思路</strong>：作者给出了一套很清晰的决策框架，值得记住——</p>
+<ol class="md-list" start="1">
+<li><strong>先问目标</strong>：你是想&quot;增加分布覆盖&quot;（比如预训练通常如此），还是想&quot;从数据里挑一个子集&quot;（比如已有明确的下游用途，如医疗领域）？</li>
+<li><strong>再看你对测试分布了解多少</strong>：如果有从测试分布采样的数据，就能用基于模型的效用函数；否则只能靠启发式规则。可用的效用函数还可能受算力限制。</li>
+<li><strong>最后算成本</strong>：成本可以是金钱、时间或人力。一个很实用的技巧是——<strong>过滤器的执行顺序应该从&quot;最便宜&quot;到&quot;最贵&quot;</strong>，这样昂贵的方法只需要在更少的数据上跑。此外还可以用比目标模型小得多的&quot;代理模型&quot;来提升需要模型的选择方法的效率。</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">第一步永远是探索和审计原始数据（工具如 What's in my big data、Infini-gram）</span> | <span class="highlight-tag">CCNet 是清洗 Common Crawl 的常用工具：行级去重 + fastText 语言识别 + 困惑度计算</span> | <span class="highlight-tag">决策三步：先定目标（增覆盖 vs 选子集），再看测试分布了解程度，最后算成本</span> | <span class="highlight-tag">过滤器应按"从便宜到贵"排序，昂贵方法只在更少数据上运行</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">CCNet 使用 fastText 线性分类器进行语言识别</span> | <span class="data-tag">Coleman 等人证明用小型代理模型可提升选择方法效率</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_23">
+            <h3 class="section-title">
+                <span class="section-num">23</span>
+                未来方向：如何加速数据选择研究
+            </h3>
+            <div class="section-content"><p>综述最有价值的部分之一，就是指出前方的路在哪里。作者坦率地承认：<strong>数据研究是一个非常缓慢、繁琐的过程，往往需要投入大量时间、算力和人力</strong>。为此，他们提出了四个能降低门槛、加速研究的方向。</p>
+<p><strong>方向一：缩小规模（Scaling down）</strong>。让更多研究者能参与、能快速迭代的一个办法，就是把数据集和模型都缩小。Kaddour 展示了用少 745 倍的数据训练模型，在 GLUE 上只损失 1.9% 性能、在 super-natural instructions 上只损失 2.5%。Polo 等人更是把各种评估基准蒸馏到仅 100 个数据点，准确率还能保持在真实值的 2% 以内。不过有个悬而未决的问题：<strong>小模型的结论能不能推广到大模型？</strong> 这仍是活跃的研究领域。</p>
+<p><strong>方向二：直接评估数据的指标</strong>。这是一个高影响但很有挑战性的方向。目前数据选择的好坏，最终都得靠&quot;训练一个模型看效果&quot;来判断，这大大拖慢了实验迭代。如果能开发出<strong>直接评估所选数据质量的指标</strong>，绕开昂贵的模型训练，那研究效率会大幅提升。这不仅省钱省时，还能让资源不足的机构和个人也参与进来，改善整个领域的多样性和包容性。</p>
+<p><strong>方向三：数据中心的基准与挑战赛</strong>。目前数据选择研究散落在各种不同的设置里，彼此无法直接比较——比如用启发式过滤器的工作往往是在收集新数据集时顺带做的，数据量、模型架构都不一样。视觉领域已经有了 DataComp、DataPerf 这样的挑战赛，为语言模型创建类似的挑战赛，能极大促进公平比较和开放进步。</p>
+<p><strong>方向四：开源工具与最佳实践</strong>。随着领域在开放中发展，新的规则和最佳实践会不断涌现，把实现这些实践的工具开源出来至关重要。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_fig2.png" alt="Figure 2 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第7页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据研究缓慢繁琐，需大量时间、算力、人力投入</span> | <span class="highlight-tag">缩小规模：用少 745 倍数据仅损失约 2% 性能</span> | <span class="highlight-tag">直接评估数据的指标可绕开昂贵的模型训练，降低参与门槛</span> | <span class="highlight-tag">亟需数据中心的基准与挑战赛（借鉴 DataComp、DataPerf）以实现方法间公平比较</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Kaddour：少 745 倍数据训练，GLUE 损失 1.9%，super-natural instructions 损失 2.5%</span> | <span class="data-tag">Polo 等人：评估基准可蒸馏至 100 个数据点，准确率误差在 2% 以内</span> | <span class="data-tag">参考：8 块 A100 训练 10 亿参数模型 500 亿 token 约需 5 天</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_24">
+            <h3 class="section-title">
+                <span class="section-num">24</span>
+                未来方向：理解目标分布，以及计算重心的转移
+            </h3>
+            <div class="section-content"><p>除了加速研究，作者还提出了另外几个更偏向&quot;方法论&quot;的未来方向。</p>
+<p><strong>更好地理解目标分布的性质</strong>。作者反复强调：<strong>有一个清晰的目标，是设计成功的数据选择方法的前提</strong>。用本综述提出的统一框架和术语，能帮我们判断在不同目标分布下该用什么方法。举个对比：任务特定微调的目标非常清晰，但偏好微调（PreFT）的成功标准就模糊得多。正因为 PreFT 的目标不那么具体，开发者更可能受益于&quot;数据多样化&quot;方法——比如借鉴从辅助数据中提升泛化的思路，或利用增强跨偏好群体鲁棒性的方法。</p>
+<p><strong>把计算重心从模型训练转移到数据处理</strong>。现在大家都知道，训练数据对模型性能起着极其重要的作用。因此一个越来越有吸引力的想法是：<strong>把更多算力花在数据处理和选择上，甚至从模型训练那里匀过来一些</strong>。作者给出了几个具体设想：</p>
+<ul class="md-list">
+<li>把过去只用在&quot;低数据场景&quot;（如对齐）的方法，搬到&quot;高数据场景&quot;（如预训练）里用。比如基于模型的过滤、奖励模型重加权技术，都可以用来提升预训练数据的&quot;质量&quot;。</li>
+<li>用合成数据技术制造更多样的训练数据，用红队测试的方法生成更鲁棒的训练数据。</li>
+<li>探索&quot;加法式数据选择&quot;（additive data selection）。这是个很新颖的想法——目前大多数方法都是&quot;减法&quot;，即从数据里删掉不想要的内容。但未来也许可以做&quot;加法&quot;，比如用语言模型给数据补充信息。作者举了个例子：把&quot;篮球运动员因为二次运球规则不能移动，所以把球传给了队友&quot;这句话里，斜体的&quot;二次运球规则&quot;就是由填充模型补进去的解释。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_7.png" alt="一张流程转移示意图，左侧一个大箭头标注&amp;quot;传统：大部分算力用于模型训练&amp;quot;，右侧标注&amp;quot;未来：更多算力转向数据处理与选择&amp;quot;，中间用箭头表示重心转移，并列出三个新方向图标——低数据方法上移、合成数据生成、加法式数据选择，风格现代简洁" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张流程转移示意图，左侧一个大箭头标注&amp;quot;传统：大部分算力用于模型训练&amp;quot;，右侧标注&amp;quot;未来：更多算力转向数据处理与选择&amp;quot;，中间用箭头表示重心转移，并列出三个新方向图标——低数据方法上移、合成数据生成、加法式数据选择，风格现代简洁</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">清晰的目标是设计成功数据选择方法的前提</span> | <span class="highlight-tag">偏好微调（PreFT）目标模糊，更适合用数据多样化方法</span> | <span class="highlight-tag">未来趋势：把计算重心从模型训练转向数据处理</span> | <span class="highlight-tag">提出"加法式数据选择"新思路：用模型给数据补充信息，而非只做删减</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_25">
+            <h3 class="section-title">
+                <span class="section-num">25</span>
+                总结与独立评述：这篇综述的价值与未竟之处
+            </h3>
+            <div class="section-content"><p><strong>综述本身的总结</strong>：作者在这项工作中系统梳理了数据选择的现状，提出了一个统一框架来审视和比较各种方法，描述了训练语言模型时选择数据的最佳实践与考量，并借助这个统一框架指出了若干有前景的未来研究方向。作者也谦逊地承认——数据选择领域仍有大量创新和改进的空间。</p>
+<p><strong>独立评述</strong>（评审者视角）：作为一篇综述，它的组织清晰、覆盖全面，统一框架的提出确实为混乱的文献提供了一个有价值的坐标系。但从批判的角度看，仍有几处值得指出的不足：</p>
+<ol class="md-list" start="1">
+<li><strong>缺乏因果分析</strong>：综述大量描述了&quot;哪些数据被选、用什么方法选&quot;，但对&quot;为什么某类数据能提升某种能力&quot;这一因果机制的探讨相对薄弱。大多数方法本质上是相关性驱动的（比如相似度、困惑度），而非因果驱动的。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>跨阶段的统一评测缺失</strong>：作者自己也承认，不同训练阶段（预训练、指令微调、对齐等）的数据选择工作散落在不同设置里，无法直接比较。综述指出了这个问题（并把&quot;建立数据中心基准&quot;列为未来方向），但并未提供一个能横跨各阶段的统一评测方案——这是一个真实且棘手的空白。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>转述多于批判</strong>：综述在很多方法上停留于&quot;介绍它做了什么&quot;，对方法之间孰优孰劣、在什么条件下失效等深入比较着墨较少。当然，这在某种程度上是综述体裁的固有局限。</li>
+</ol>
+<p><strong>总体判断</strong>：尽管有上述局限，这篇综述对于任何想进入数据选择领域的研究者来说，都是一份极佳的入门地图。它最大的贡献不在于提出新方法，而在于<strong>把一个碎片化的领域整理成了一个连贯的知识体系</strong>，并诚实地标出了地图上还没被探索的空白区域。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">综述核心贡献：提出统一框架，把碎片化领域整理成连贯知识体系</span> | <span class="highlight-tag">独立评述指出三点不足：缺乏因果分析、跨阶段统一评测缺失、转述多于批判</span> | <span class="highlight-tag">大多数数据选择方法是相关性驱动而非因果驱动</span> | <span class="highlight-tag">对入门者是极佳的知识地图，诚实标出了未探索的空白</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_26">
+            <h3 class="section-title">
+                <span class="section-num">26</span>
+                关键讨论：数据选择实践中绕不开的权衡
+            </h3>
+            <div class="section-content"><p>读完前面各个训练阶段的方法，你可能会问一个很实在的问题：<strong>这些方法到底哪个好？我该用哪个？</strong> 遗憾的是，综述给出的答案是——没有标准答案。这一节我们就来看看，为什么数据选择这件事这么难有定论，以及实践者必须面对的几组根本性权衡。</p>
+<h4 class="md-h3">权衡一：计算成本 vs. 选择质量</h4>
+<p>最直接的矛盾是：<strong>越聪明的数据选择方法，往往越贵。</strong></p>
+<p>想象一下，如果你想知道某条训练数据到底有没有用，最靠谱的办法是：把它加进去训练一遍，看模型表现变好还是变坏。但这显然不现实——你有几十亿条数据，不可能每条都试一遍。</p>
+<p>所以研究者发明了各种&quot;代理指标&quot;（proxy）来偷懒。比如用一个小模型先跑一遍来估计数据价值（Coleman 等人的&quot;selection via proxy&quot;方法），或者用困惑度（perplexity）这种一次前向传播就能算出来的指标。</p>
+<p><strong>换句话说，整个数据选择领域其实都在做同一件事：用便宜的近似，去猜那个昂贵的真相。</strong> 而这种近似到底有多准，往往没人说得清。</p>
+<h4 class="md-h3">权衡二：分布匹配 vs. 分布多样化</h4>
+<p>如上图所示，综述指出数据选择方法背后有两个看似矛盾的目标：</p>
+<ul class="md-list">
+<li><strong>分布匹配（Distribution Matching）</strong>：让训练数据尽量贴近你希望模型擅长的那个领域。比如你要训一个医疗问答模型，就多喂医学文献。</li>
+<li><strong>分布多样化（Distribution Diversification）</strong>：反过来，尽量让数据覆盖面广、去掉冗余，让模型见多识广。</li>
+</ul>
+<p>这两个目标经常打架。<strong>你越是精挑细选贴近目标领域的数据，就越可能牺牲多样性；你越追求多样性，又可能偏离你真正关心的任务。</strong> 实践者必须根据自己的场景在两者之间找平衡，而综述坦承：目前没有理论能告诉你这个平衡点在哪。</p>
+<h4 class="md-h3">权衡三：去重的双刃剑</h4>
+<p>去重（deduplication）是几乎所有现代数据流水线都会做的步骤。重复数据会让模型&quot;死记硬背&quot;，还会带来隐私风险（Kandpal 等人证明，去重能降低模型泄露训练数据的风险）。</p>
+<p>但这里有个微妙之处：<strong>并非所有重复都是坏的。</strong> 有些高质量的知识本来就该多出现几次，粗暴去重可能把有价值的信号也删掉了。这就是为什么去重的&quot;阈值&quot;设定如此关键——这也正是我们前面反复提到的<strong>选择敏感度（selection sensitivity）</strong>问题：稍微调一下阈值，最终留下的数据可能天差地别。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">整个数据选择领域本质上都在用便宜的近似去猜昂贵的真相</span> | <span class="highlight-tag">分布匹配与分布多样化是两个经常互相冲突的目标</span> | <span class="highlight-tag">去重是双刃剑：能降隐私风险，但阈值设错会误删有价值信号</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Kandpal 等人(2022)证明去重可显著降低语言模型的隐私泄露风险</span> | <span class="data-tag">Coleman 等人提出用小模型做代理来降低数据选择的计算成本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_27">
+            <h3 class="section-title">
+                <span class="section-num">27</span>
+                数据治理：被技术论文长期忽视的法律与伦理暗礁
+            </h3>
+            <div class="section-content"><p>前面讲的都是&quot;怎么选数据能让模型更强&quot;。但这一节要讲一个完全不同、却越来越重要的维度：<strong>你有没有权利用这些数据？用了会不会出问题？</strong></p>
+<p>这就是所谓的<strong>数据治理（data governance）</strong>——一个过去被机器学习研究者当成&quot;别人的事&quot;、如今却成了悬在头顶的达摩克利斯之剑的话题。</p>
+<h4 class="md-h3">问题一：数据许可正在收紧</h4>
+<p>综述引用了 Longpre 等人的&quot;数据溯源计划&quot;（Data Provenance Initiative）这项大规模审计。他们的一个关键发现令人警醒：<strong>在他们审计的数据集中，有相当高比例带有非商业使用限制</strong>——也就是说，很多被广泛用于训练商业大模型的数据，其原始许可其实是禁止商用的。</p>
+<p>这意味着什么？<strong>很多今天看起来&quot;能用&quot;的数据，明天可能就变成法律风险。</strong> 数据的来源、授权、归属，正在从一个无人过问的角落，变成企业和研究机构必须严肃对待的合规问题。</p>
+<h4 class="md-h3">问题二：有害内容混在训练数据里</h4>
+<p>更严重的是安全问题。综述引用了一则令人震惊的报道：<strong>有研究发现，广泛使用的 AI 图像训练数据集 LAION 中竟然混入了儿童性虐待影像（CSAM）</strong>（David, The Verge, 2023）。</p>
+<p>虽然这是图像领域的例子，但文本领域同样存在类似隐患。Luccioni 和 Viviano 分析了 Common Crawl（几乎所有大模型都用的网络爬取语料）中的不良内容，发现里面充斥着仇恨言论、色情等有害材料。</p>
+<p><strong>直觉上，从互联网上无差别抓取的数据，必然包含互联网上最糟糕的那部分。</strong> 这就是为什么内容过滤（毒性检测、成人内容检测）成了数据流水线中不可或缺的一环。</p>
+<h4 class="md-h3">问题三：&quot;高质量&quot;这个词本身就带着偏见</h4>
+<p>这是综述中一个特别发人深省的点。Gururangan 等人的研究直击要害：<strong>当我们说某段文本&quot;质量高&quot;时，我们到底在说什么？</strong></p>
+<p>他们发现，很多质量过滤器实际上偏爱来自特定人群、特定地区、特定写作风格的文本。<strong>换句话说，&quot;高质量&quot;的标准往往暗含了训练数据构建者的语言意识形态。</strong> 那些被判定为&quot;低质量&quot;而删掉的文本，可能只是来自不同社会群体的正常表达。</p>
+<p>这提醒我们：数据过滤从来不是纯技术操作，它内嵌着价值判断，而这些判断会被模型放大并传递下去。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据溯源审计发现大量常用数据集带有被忽视的非商业使用限制</span> | <span class="highlight-tag">有害内容（包括极端违法内容）真实存在于主流训练数据集中</span> | <span class="highlight-tag">'高质量'的判定标准本身可能编码了特定人群的语言偏见</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Longpre 等人的数据溯源计划审计显示大量数据集存在被忽视的许可限制（含非商业限制）</span> | <span class="data-tag">研究发现广泛使用的 LAION 图像数据集中混入违法有害内容（David, 2023）</span> | <span class="data-tag">Gururangan 等人(2022)证明质量过滤器偏向特定人群的语言风格</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_28">
+            <h3 class="section-title">
+                <span class="section-num">28</span>
+                评审视角：这份综述做对了什么，又有哪些没能回答的问题
+            </h3>
+            <div class="section-content"><p>作为读者，我们不应只是被动接受综述的转述。这一节我想跳出来，从一个批判性评审的角度，谈谈这份综述的真正价值和它未能触及的盲区。</p>
+<h4 class="md-h3">它最大的贡献：把混乱变得有序</h4>
+<p>数据选择这个领域最大的痛点是<strong>术语混乱、方法割裂</strong>。不同论文用不同的词描述本质相同的操作，预训练和微调阶段的方法几乎是两拨人在各说各话。</p>
+<p>这份综述最扎实的贡献，就是提出了一个<strong>统一的概念框架</strong>，把所有数据选择方法都拆解成&quot;效用函数 + 选择机制&quot;这样的通用组件（如上图数据流水线所示）。这让我们第一次能够横向比较一个预训练的质量过滤器和一个上下文学习的示例选择器——它们其实在做结构相似的事。<strong>这种&quot;降维&quot;能力，正是一份好综述的核心价值。</strong></p>
+<h4 class="md-h3">局限一：因果分析的缺失</h4>
+<p>然而，我必须指出一个深层问题：<strong>这个领域几乎没有真正的因果分析。</strong></p>
+<p>我们观察到&quot;用了这批数据，模型变好了&quot;，但很少能回答&quot;到底是数据的哪个属性导致了提升&quot;。绝大多数方法都是相关性驱动的——找到一个和好表现相关的指标，然后据此选数据。但相关不等于因果。综述虽然罗列了 datamodels、data Shapley 等数据归因方法，但这些方法本身计算昂贵、且在大规模语言模型上的可靠性仍是未知数。</p>
+<h4 class="md-h3">局限二：跨阶段的统一评测几乎不存在</h4>
+<p>综述按训练阶段（预训练、指令微调、对齐、上下文学习、任务微调）分别介绍方法，结构清晰。但这也暴露了一个领域性的空白：<strong>没有一个统一的基准能够跨阶段地评估数据选择方法的好坏。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_8.png" alt="一张概念对比图，展示语言模型训练的五个阶段（预训练、指令微调、对齐、上下文学习、任务微调）排成横向流水线，每个阶段下方标注各自独立的评测方式，中间用问号连接线表示缺乏统一的跨阶段评测标准，整体采用清爽的信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念对比图，展示语言模型训练的五个阶段（预训练、指令微调、对齐、上下文学习、任务微调）排成横向流水线，每个阶段下方标注各自独立的评测方式，中间用问号连接线表示缺乏统一的跨阶段评测标准，整体采用清爽的信息图风格</figcaption>
+</figure></p>
+<p>换句话说，一个在预训练阶段表现出色的数据选择策略，我们无从知道它在指令微调阶段是否同样有效。每个阶段都在用自己的&quot;土办法&quot;评估，结果就是<strong>方法之间难以真正对比，进步也难以累积。</strong></p>
+<h4 class="md-h3">局限三：综述本身也是一个时间切片</h4>
+<p>最后一点是所有综述的宿命：<strong>这个领域跑得太快了。</strong> 这篇发表于 2024 年的综述引用了大量 2023、2024 年的 arXiv 预印本（比如各种指令微调数据选择、合成数据生成的工作）。这既是它紧跟前沿的优点，也意味着其中不少结论会很快被新证据推翻或修正。读者应把它当作一张&quot;当前地图&quot;，而非&quot;永恒真理&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">综述最大价值在于用统一框架把割裂的方法降维成可比较的通用组件</span> | <span class="highlight-tag">数据选择领域普遍缺乏因果分析，多为相关性驱动</span> | <span class="highlight-tag">缺乏跨训练阶段的统一评测基准，导致方法进步难以累积</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">综述涵盖预训练、指令微调、对齐、上下文学习、任务微调五大训练阶段</span> | <span class="data-tag">数据归因方法（datamodels、data Shapley）计算成本高，大规模可靠性未验证</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_29">
+            <h3 class="section-title">
+                <span class="section-num">29</span>
+                附录实录：主流语料的启发式过滤规则大盘点
+            </h3>
+            <div class="section-content"><p>读到这里，前面章节讲的都是&quot;应该怎么选数据&quot;的方法与理论。而这份综述的附录A做了一件更接地气的事：<strong>把业界最著名的那些数据集，到底用了哪些具体的过滤规则，一条一条抄了下来。</strong></p>
+<p>这就像你听完一堂&quot;如何做菜&quot;的理论课后，终于拿到了几家名厨的实际菜谱。它的价值不在于告诉你新原理，而在于让你看到<strong>真实世界里的数据清洗到底有多&quot;土&quot;、多依赖经验</strong>。</p>
+<h4 class="md-h3">什么是&quot;启发式过滤&quot;？</h4>
+<p>先解释这个词。所谓启发式（heuristic），本质上就是<strong>基于经验和直觉定下的一堆规则</strong>，而不是从某个数学原理严格推导出来的。</p>
+<p>换句话说，工程师们看了看网页数据，发现&quot;哦，全是大写字母的行多半是垃圾&quot;&quot;只有一个单词的行没啥用&quot;，于是就写了条规则把它们删掉。就这么简单，也就这么随意。</p>
+<h4 class="md-h3">几家名厨的&quot;菜谱&quot;对比</h4>
+<p><strong>RefinedWeb（Falcon LLM 用的语料）</strong> 的规则相当直白，它会删掉这样的行：</p>
+<ul class="md-list">
+<li>主要由大写字母组成的行</li>
+<li>只有数字的行</li>
+<li>像计数器一样的行（比如&quot;3 likes&quot;）</li>
+<li>只有一个单词的行</li>
+</ul>
+<p>但作者尖锐地指出一个问题：<strong>这些规则根本没说清楚阈值。</strong> 比如&quot;主要由大写字母组成&quot;——多少比例算&quot;主要&quot;？论文里没写。&quot;像计数器&quot;——怎么判断？也没说。这就埋下了无法复现的隐患。</p>
+<p><strong>MassiveText（Gopher 用的语料）</strong> 就精确多了，它要求文档必须同时满足一堆条件才留下：</p>
+<ul class="md-list">
+<li>单词数在 50 到 100,000 之间</li>
+<li>平均单词长度在 3 到 10 个字符</li>
+<li>符号与单词的比例小于 0.1</li>
+<li>少于 90% 的行以项目符号开头</li>
+<li>至少包含两个&quot;停用词&quot;（the、be、to、of、and 等）</li>
+</ul>
+<p>直觉上，这些规则想抓的其实是同一件事：<strong>&quot;这看起来像不像一段正常人写的自然语言？&quot;</strong> 如果一篇文档平均单词长度是 20 个字符，那多半是乱码或代码；如果一个停用词都没有，那可能根本不是完整句子。</p>
+<h4 class="md-h3">C4 和它的多语言表亲们</h4>
+<p><strong>C4（T5 用的著名语料）</strong> 的规则最有名，也最能体现&quot;经验主义&quot;的味道：</p>
+<ul class="md-list">
+<li>删掉不以句号、问号、感叹号等结尾的行</li>
+<li>删掉包含&quot;Javascript&quot;一词的行——因为很多网页有&quot;请开启 Javascript&quot;的提示</li>
+<li>删掉包含&quot;lorem ipsum&quot;占位文本的文档</li>
+<li>删掉包含花括号&quot;{&quot;的文档——因为那多半是编程代码，而 C4 只想要自然语言</li>
+<li>删掉含有&quot;隐私政策&quot;&quot;使用 cookie&quot;等样板文字的页面</li>
+</ul>
+<p>看到没？<strong>这些规则全是&quot;打补丁&quot;式的</strong>——工程师在数据里看到了什么脏东西，就针对性地写条规则去清它。</p>
+<p><strong>mC4 和 MADLAD-400</strong> 是多语言版本，它们遇到一个新麻烦：C4 靠&quot;英语句号结尾&quot;来判断句子是否完整，但换成几百种语言就行不通了。于是它们改用<strong>行长度过滤</strong>——比如删掉&quot;不含至少三行超过 200 字符文本&quot;的页面，并用语言识别模型给每个句子的语种打分，置信度太低就删。</p>
+<h4 class="md-h3">Llama 和 Pile：分而治之</h4>
+<p><strong>Llama</strong> 的做法值得学习：它的语料由 7 个不同领域组成（CommonCrawl、GitHub、维基百科、书籍、ArXiv、StackExchange 等），而<strong>每个领域单独处理</strong>。比如处理 GitHub 代码时看行长度和字母数字比例；处理 ArXiv 论文时删掉第一节之前的内容和参考文献；处理 StackExchange 时按得分排序，让最高分答案紧跟问题。</p>
+<p><strong>Pile</strong> 更极端，它由 22 个子领域拼成，几乎每个都有自己的一套处理流程。这体现了一个重要经验：<strong>不同来源的数据，脏的方式不一样，不能用一把尺子量到底。</strong></p>
+<h4 class="md-h3">一个有趣的特例：HTLM</h4>
+<p>大多数语料都想把 HTML 标签删干净、只留纯文本。但 HTLM 反其道而行——它<strong>故意保留一部分简化的 HTML 结构</strong>（叫 MHTML），因为它想让模型学会理解网页的结构信息。它唯一的启发式过滤规则是：删掉&quot;文本占 HTML 的比例低于 0.46&quot;的文档。这提醒我们，<strong>过滤规则的设计完全取决于你想让模型学什么。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">启发式过滤本质上就是一堆基于经验和直觉的规则，而非严格的数学推导</span> | <span class="highlight-tag">多数过滤规则是'打补丁'式的——看到什么脏数据就针对性写条规则去清</span> | <span class="highlight-tag">不同来源的数据脏的方式不同，Llama 和 Pile 都采用'分领域单独处理'的策略</span> | <span class="highlight-tag">综述作者尖锐指出：RefinedWeb 等语料的规则大量'阈值不透明'，导致无法复现</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MassiveText 要求文档单词数在 50 到 100,000 之间，平均单词长度 3-10 字符，符号词比小于 0.1</span> | <span class="data-tag">MADLAD-400 中若超过 20% 的句子具备'可疑特征'则整篇文档删除</span> | <span class="data-tag">HTLM 删除文本与 HTML 比例低于 0.46 的文档</span> | <span class="data-tag">C4 删除少于 3 个句子的文档、少于 5 个单词的行</span> | <span class="data-tag">Llama 语料由 7 个领域组成，Pile 由 22 个子领域组成</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_30">
+            <h3 class="section-title">
+                <span class="section-num">30</span>
+                评审视角：这份'规则实录'暴露了什么问题？
+            </h3>
+            <div class="section-content"><p>如果只是把各家规则抄一遍，那这份附录充其量是一份&quot;参考手册&quot;。但把它放到整篇综述的框架里看，它其实在<strong>默默地论证一个更深刻的观点：当今大模型的数据清洗，还处在相当&#x27;手工作坊&#x27;的阶段。</strong></p>
+<h4 class="md-h3">问题一：可复现性危机</h4>
+<p>综述作者在描述 RefinedWeb 时反复用了一个词：<strong>&quot;underspecified&quot;（规格不明）</strong>。</p>
+<p>什么意思？就是论文说&quot;删掉主要由大写字母组成的行&quot;，但从不告诉你&quot;主要&quot;是 60% 还是 80%。它说&quot;删掉像计数器的行&quot;，却不给出判断计数器的具体模式。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_9.png" alt="一张对比示意图，左侧是清晰标注了精确阈值的过滤规则清单（如&amp;quot;大写比例&amp;gt;70%则删除&amp;quot;），右侧是模糊不清、打着问号的规则（如&amp;quot;主要是大写就删除？&amp;quot;），用视觉化方式凸显数据过滤规则的透明度差异，扁平化信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧是清晰标注了精确阈值的过滤规则清单（如&amp;quot;大写比例&amp;gt;70%则删除&amp;quot;），右侧是模糊不清、打着问号的规则（如&amp;quot;主要是大写就删除？&amp;quot;），用视觉化方式凸显数据过滤规则的透明度差异，扁平化信息图风格</figcaption>
+</figure></p>
+<p><strong>直觉上，这意味着：即使你拿到了这篇论文，也几乎不可能精确重建出同样的数据集。</strong> 而数据集不同，训练出的模型就不同，后续所有对比实验的公平性都要打个问号。这对科学研究是个不小的隐患。</p>
+<h4 class="md-h3">问题二：规则从哪来？靠拍脑袋</h4>
+<p>仔细看这些规则，你会发现它们大多来自&quot;事后补救&quot;。C4 删掉含&quot;Javascript&quot;的行，是因为工程师<strong>先看到了</strong>大量&quot;请开启 Javascript&quot;的垃圾提示。这是一种典型的<strong>数据驱动的直觉</strong>，而非原理驱动的设计。</p>
+<p>这本身没错——实用主义在工程上往往有效。但它带来一个隐忧：<strong>这些规则很可能在无意中删掉了有价值的少数群体内容。</strong> 比如某些语言、某些写作风格恰好触发了&quot;可疑特征&quot;，就被一刀切掉了。这正呼应了综述前文反复提及的&quot;过滤会放大偏见&quot;的担忧。</p>
+<h4 class="md-h3">问题三：附录本身的价值与局限</h4>
+<p>站在评审者的角度，我认为这份附录<strong>最大的贡献是&quot;透明&quot;</strong>——它把散落在几十篇论文里的过滤细节集中呈现，让后来者一目了然地看到&quot;业界到底在怎么干&quot;。这种整理工作费力却极有价值。</p>
+<p>但它的<strong>局限也很明显</strong>：它只是&quot;记录&quot;，而没有&quot;评判&quot;。它没有告诉我们哪套规则更好、哪些规则其实可有可无、哪些阈值是关键的。<strong>换句话说，它回答了&quot;大家怎么做&quot;，但没回答&quot;应该怎么做&quot;。</strong></p>
+<p>这也正是整个数据选择领域的现状缩影：<strong>我们有一大堆经验规则，却缺乏对这些规则的因果理解。</strong> 到底是哪条过滤规则真正提升了模型质量？删掉花括号和删掉大写行，哪个更重要？这些问题至今没有严格的对照实验来回答。这恰恰是未来研究最值得深挖的方向。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">综述反复用'underspecified（规格不明）'批评主流语料的过滤规则，直指可复现性危机</span> | <span class="highlight-tag">多数过滤规则来自'事后补救'的数据驱动直觉，而非原理驱动的设计</span> | <span class="highlight-tag">启发式规则可能在无意中删掉有价值的少数群体内容，放大数据偏见</span> | <span class="highlight-tag">这份附录'记录了大家怎么做'，却没回答'应该怎么做'——正是整个领域的现状缩影</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">综述明确标注 RefinedWeb 未给出'大写字母主导'的具体阈值</span> | <span class="data-tag">ROOTS 语料使用 8 个过滤器但未公开具体阈值，作者只能推测其可能来源</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_31">
+            <h3 class="section-title">
+                <span class="section-num">31</span>
+                真实数据集是怎么做过滤的：几个典型案例
+            </h3>
+            <div class="section-content"><p>前面章节讲了很多抽象的过滤原则，这一节我们看看真实世界里，那些著名的数据集到底是怎么动手做过滤的。<strong>这些案例揭示了一个朴素但重要的事实：数据过滤很大程度上是脏活累活，充满了针对具体领域的手工规则。</strong></p>
+<h4 class="md-h3">The Pile：22 个子领域，各有各的招</h4>
+<p>The Pile 是一个由 22 个不同子领域拼起来的大型数据集。它的目标是覆盖尽可能多样的领域，但每个领域都需要<strong>量身定制的预处理</strong>。这里有几个有意思的细节：</p>
+<ul class="md-list">
+<li><strong>Pile-CC（网页数据）</strong>：作者用 jusText 工具从 Common Crawl 里抽取正文。为什么选 jusText 而不是 Trafilatura、Newspaper 等其他工具？答案很朴素——<strong>靠人眼看输出效果对比后决定的</strong>。换句话说，连顶级数据集的工具选择，也常常依赖研究者的主观判断。</li>
+<li><strong>ArXiv（论文）</strong>：他们直接拿 TeX 源码，用 pandoc 转成 Markdown。转换出错的论文直接丢弃，还会删掉以特殊符号开头的行（那是 HTML 类的残留）。</li>
+<li><strong>NIH（科研经费申请）</strong>：摘要太短或缺失的直接删，还清理了一些行政样板文字。</li>
+</ul>
+<p><strong>这些规则没有什么高深理论，就是针对每种数据的特点打补丁。</strong> 这正体现了数据选择在实践中的现实：通用框架之下，是大量领域特定的工程决策。</p>
+<h4 class="md-h3">HTLM：保留 HTML 结构的独特思路</h4>
+<p>HTLM 走了一条不寻常的路——它<strong>故意保留网页的部分 HTML 代码</strong>，形成一种简化格式叫 MHTML（Minimal-HTML）。它的处理逻辑是：删掉 DOM 树里不含足够文字的子树（文本元素少于 128 字符、列表/表格少于 64 字符的都砍掉），去掉页眉页脚版权表单，合并连续的 div 元素，只保留 class 和 id 属性。</p>
+<p>最后只用了<strong>一条</strong>过滤规则：删除文本与 HTML 比例低于 0.46 的文档。直觉上，这是在过滤掉那些「代码多、内容少」的垃圾页面。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">真实数据集的过滤大量依赖领域特定的手工启发式规则，而非统一理论</span> | <span class="highlight-tag">The Pile 的工具选择（如 jusText）常靠人眼主观对比决定</span> | <span class="highlight-tag">HTLM 独辟蹊径保留简化 HTML 结构，仅用文本/HTML 比例 0.46 这一条阈值过滤</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">The Pile 由 22 个子领域组成</span> | <span class="data-tag">MHTML 保留阈值：文本元素 128 字符，列表/表格 64 字符</span> | <span class="data-tag">HTLM 唯一过滤规则：文本/HTML 比例 ≤ 0.46 则删除</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_32">
+            <h3 class="section-title">
+                <span class="section-num">32</span>
+                代码与数学数据的特殊过滤逻辑
+            </h3>
+            <div class="section-content"><p>代码和数学这类结构化数据，过滤思路又和普通文本不同。它们更看重<strong>结构合法性和可执行性</strong>。</p>
+<h4 class="md-h3">代码数据：HumanEval 与 AlphaCode</h4>
+<p>代码不能像自然语言那样用「流畅度」来衡量质量，所以过滤规则很务实：</p>
+<ul class="md-list">
+<li><strong>HumanEval</strong> 删除的文件包括：平均行长超过 100 字符的、最大行长超过 1000 字符的、疑似自动生成的、字母数字字符占比很低的。<strong>本质上，这些规则在剔除那些不像人写的、结构异常的代码。</strong></li>
+<li><strong>AlphaCode</strong> 类似：删掉大于 1MB 的文件、最大行长超 1000 字符的、疑似自动生成的。</li>
+</ul>
+<p>更有意思的是 AlphaCode 的 <strong>CodeContests 评估集</strong>。这个数据集包含编程题、用户解答和测试用例，它的过滤引入了<strong>「能否通过测试」这个动态信号</strong>：</p>
+<ul class="md-list">
+<li>删掉一个测试都通不过的提交；</li>
+<li>删掉那些「少于 10% 的提交能产生非空输出」的测试（这种测试可能本身有问题）；</li>
+<li>删掉「通过率低于 10%」的提交。</li>
+</ul>
+<p><strong>换句话说，代码数据的质量可以用执行结果来客观检验，这是文本数据难以企及的优势。</strong></p>
+<h4 class="md-h3">数学数据：Minerva 的精准打捞</h4>
+<p>Minerva 构建了一个 385 亿 token 的数学数据集，融合了数学网页、arXiv 论文和通用文本。它怎么从茫茫网页里捞出数学内容？答案很巧妙：<strong>搜索特定的技术标记</strong>。</p>
+<p>它先筛选包含 <code class="inline-code">&lt;math</code> 或 <code class="inline-code">MathJax-Element-</code> 字符串的页面（这些是网页渲染数学公式的标记），然后从特定的 HTML 标签里精准提取数学内容，比如 <code class="inline-code">&lt;script type=&quot;math/latex&quot;&gt;</code> 这类标签。</p>
+<p><strong>这个案例说明：领域数据的过滤，往往可以借助该领域独有的『格式指纹』来高效定位。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">代码数据用行长、文件大小、自动生成特征等结构信号过滤</span> | <span class="highlight-tag">AlphaCode 的 CodeContests 引入『能否通过测试』作为动态质量信号</span> | <span class="highlight-tag">Minerva 通过 <math、MathJax 等格式标记精准打捞数学网页内容</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">HumanEval：平均行长>100 或最大行长>1000 字符则删除</span> | <span class="data-tag">AlphaCode：文件>1MB 或最大行长>1000 字符则删除</span> | <span class="data-tag">CodeContests：删除通过率<10% 的提交、非空输出<10% 的测试</span> | <span class="data-tag">Minerva 数据集规模：385 亿 token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_33">
+            <h3 class="section-title">
+                <span class="section-num">33</span>
+                评审视角：这篇综述的价值与不足
+            </h3>
+            <div class="section-content"><p>读到这里，作为一名独立分析者，我想跳出「转述」，给这篇长达数十页的综述做一个客观评价。</p>
+<h4 class="md-h3">它做对了什么</h4>
+<p><strong>最大的贡献是提出了一个统一的概念框架。</strong> 在此之前，数据选择的各种方法散落在不同论文里，用不同的术语、不同的评价标准，很难横向比较。这篇综述把它们统一到「效用函数 + 选择机制」这套语言下，让读者第一次能够把预训练、指令微调、对齐等不同阶段的方法放在同一张桌子上对照。<strong>这种『共同语言』的建立，本身就是综述类文章最有价值的产出。</strong></p>
+<p>从贯穿全文的概率视角看，它反复强调的一个理论锚点是：<strong>最优数据集，就是最接近模型将被评估的目标分布的数据集</strong>。这条主线把看似五花八门的过滤规则串了起来——无论是语言过滤、质量过滤还是去重，本质上都是在朝着「让训练分布逼近评估分布」这个目标努力。</p>
+<h4 class="md-h3">它的局限在哪里</h4>
+<p>但作为读者，我也观察到几个值得警惕的地方：</p>
+<ol class="md-list" start="1">
+<li><strong>因果分析的缺失。</strong> 综述罗列了海量的过滤规则和效果对比，但很少能回答「为什么这条规则有效」。比如 HTLM 的 0.46 阈值、HumanEval 的 100 字符行长——这些数字大多是经验试出来的，缺乏因果层面的解释。整个领域仍停留在「什么有用」而非「为什么有用」的阶段。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>跨阶段的统一评测缺位。</strong> 虽然框架统一了，但各训练阶段（预训练、微调、对齐）用的评价指标和基准彼此割裂。综述无法告诉我们：在预训练阶段有效的选择策略，能否迁移到微调阶段？这种跨阶段的横向比较，至今没有公认的评测协议。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>大量『unspecified』的现实。</strong> 从本部分的案例就能看出，连顶级数据集都存在大量「未说明细节」的过滤步骤（如「疑似自动生成」的判定标准）。<strong>这暴露了整个领域的可复现性危机</strong>——数据选择的很多关键决策，实际上是黑箱。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./668d8051_img_10.png" alt="一张概念对比图，左侧展示当前数据选择领域『知其然不知其所以然』的经验主义现状（散乱的过滤规则、问号标记），右侧展示理想中基于因果理解、跨阶段统一评测的未来图景，中间用箭头连接，学术风格，蓝白配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念对比图，左侧展示当前数据选择领域『知其然不知其所以然』的经验主义现状（散乱的过滤规则、问号标记），右侧展示理想中基于因果理解、跨阶段统一评测的未来图景，中间用箭头连接，学术风格，蓝白配色</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">综述最大贡献是建立了『效用函数+选择机制』的统一比较框架</span> | <span class="highlight-tag">理论锚点：最优数据集就是最接近评估分布的数据集</span> | <span class="highlight-tag">独立批判：领域缺乏因果分析、跨阶段统一评测，且存在可复现性危机</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_34">
+            <h3 class="section-title">
+                <span class="section-num">34</span>
+                未来方向与全篇总结
+            </h3>
+            <div class="section-content"><p>站在整篇综述的终点，我们来梳理这个领域接下来最值得投入的方向。</p>
+<h4 class="md-h3">三个最有潜力的研究入口</h4>
+<p><strong>第一，从经验规则走向因果理解。</strong> 目前几乎所有过滤规则都是「试出来的」。未来如果能建立数据特征与模型能力之间的因果模型，就能预测而非试错地设计过滤策略。这是从工程走向科学的关键一步。</p>
+<p><strong>第二，建立跨阶段的统一评测基准。</strong> 既然框架已经统一，评测也应该跟上。一个能横跨预训练、微调、对齐的标准化评测协议，将让不同方法的比较真正变得可信。</p>
+<p><strong>第三，直面数据治理与合规问题。</strong> 数据选择不只是技术问题。原文数据治理章节就指出，<strong>2023 年约有 61% 的公开数据集带有非商业使用限制</strong>。这意味着未来的数据选择必须把法律合规、授权状态纳入考量，而不能只看数据质量。</p>
+<h4 class="md-h3">全篇一句话总结</h4>
+<p>如果要用一句话概括整篇综述：<strong>数据选择是语言模型训练中被长期低估、却对最终能力起决定性作用的环节；它目前仍是一门充满手工艺色彩的经验学科，而通往成熟科学的道路，需要因果理解、统一评测和治理规范三者并进。</strong></p>
+<p>对于想入门的研究者，本综述提供了一张难得的地图；对于资深从业者，它则清晰地标出了地图上那些尚未被填补的空白。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">未来方向一：从经验规则走向因果理解</span> | <span class="highlight-tag">未来方向二：建立跨训练阶段的统一评测基准</span> | <span class="highlight-tag">未来方向三：将数据治理与合规纳入数据选择考量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">2023 年约 61% 的公开数据集带有非商业使用限制</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>数据选择的统一理论视角是分布匹配：最优数据集就是分布上最接近模型评估目标分布的数据集，质量过滤、领域选择、数据混合等方法本质上都可归纳到这一概率框架下。</li>
+<li>质量过滤依赖'已知好数据'（维基百科、书籍、新闻）作为理想分布代表，通过衡量其他文档与其的接近程度来打分，但这种方法本质上是用一个不完整的参考语料去代理'高质量'的模糊概念。</li>
+<li>选择机制应引入随机性而非一刀切保留高分文档，因为参考语料无法涵盖所有真正高质量内容；GPT-3 对每个文档赋予保留概率的做法是经典范例。</li>
+<li>质量过滤是否真正有用仍是开放问题：MassiveText、RefinedWeb、Dolma 等工作在几乎放弃传统质量过滤的情况下仍训出强模型，挑战了'垃圾数据必须过滤'的直觉。</li>
+<li>去重至关重要：重复数据会导致模型记忆（重复次数与记忆程度正相关，且模型越大越明显），去重还能加速训练并有时提升下游准确率；方法分为 URL、哈希、字符串、语义四大类。</li>
+<li>领域专用选择的核心方法是 Moore-Lewis 选择，基于贝叶斯推导，从辅助数据中捞出分布上最像领域内数据的部分。</li>
+<li>多语言处理的关键洞察是方法可跨语言复用但超参数必须逐语言单独调整，例如中文信息密度高需更小的长度阈值，语言识别删除阈值应由母语者确定。</li>
+<li>数据混合用 k 维概率向量表示各领域权重，权重选择显著影响下游准确率，在固定训练预算下需优化这些权重以提升效率和性能。</li>
+<li>推荐的预训练数据选择流水线遵循'先高效批量删除、再专门昂贵处理'原则：语言过滤→启发式过滤→去重→质量过滤等逐步细化。</li>
+<li>有害内容与 PII 过滤中，偏见与公平是定义最模糊的要求，不同意识形态可能冲突，且大量工作缺乏对下游任务消融影响的透明报告。</li>
+<li>指令微调阶段的数据选择目标从'能拿到啥用啥'转向有原则的多样化，以弥合预训练分布与实际使用场景的错配。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">提出统一的概率/分布匹配理论框架，将碎片化的数据选择方法（质量过滤、去重、领域选择、数据混合）纳入同一概念体系，具有很强的整合与解释力。</li>
+<li class="strength-item">覆盖面广，横跨预训练与指令微调两大阶段，并系统梳理了从语言过滤到有害内容过滤的完整流水线，兼具理论深度与实践指导价值。</li>
+<li class="strength-item">态度坦诚客观，明确指出质量过滤有效性等悬而未决的争议问题，以及偏见公平定义模糊、缺乏消融透明度等领域痛点，避免了盲目背书主流做法。</li>
+<li class="strength-item">提供了可操作的最佳实践执行顺序，'先高效批量删除、再专门昂贵处理'的原则对实践者有直接指导意义。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">分布匹配的理论锚点依赖'理想分布'的可靠代理，但参考语料（如维基百科）本身带有偏见且不完整，框架的最优性论断在实践中难以严格验证。</li>
+<li class="weakness-item">对质量过滤是否有用这一核心问题只做了列举而未给出定论，反映当前领域缺乏受控实验和统一评测基准来隔离各选择方法的真实贡献。</li>
+<li class="weakness-item">作为综述，方法评估多依赖原论文报告的结果，缺乏跨方法在统一条件下的横向对比实验，难以判断不同方法的相对优劣。</li>
+<li class="weakness-item">有害内容与 PII、偏见公平等社会技术维度的处理主要停留在描述启发式规则层面，缺乏对下游影响的量化分析和标准化评估协议。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为数据选择这一长期依赖经验和直觉的领域提供了理论脚手架，有助于后续研究在统一框架下设计和比较新方法。</li>
+<li class="question-item">揭示了当前领域的关键研究缺口——缺乏受控消融、统一评测基准和透明度报告，为未来实验设计指明方向。</li>
+<li class="question-item">对工程实践具有直接价值：明确的流水线顺序与逐语言超参调整建议可降低大规模数据处理的试错成本。</li>
+<li class="question-item">凸显数据质量与模型行为（记忆、公平性、下游性能）之间的深层关联，推动数据中心化 AI 研究和负责任的数据治理。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">5.8 分</span>
+            <span class="iter-summary">单看各小节写得通俗清晰、案例数据扎实，但整篇报告存在致命的结构性缺陷——总结之后又出现大量与前文重复的小节，且多处引用超出可核实范围有幻觉风险，必须大幅重构去重后才能达到发布标准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">内容完整、表述清晰、实操价值高的优秀阅读报告，但存在三组明显章节重复、少量数据不一致及结构冗余，合并重复内容并增强批判深度后可达 9 分以上。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">这是一份覆盖全面、行文清晰、富有洞察的高质量阅读报告，通俗类比和评审视角是亮点，但存在 fastText 语种数等事实错误、多处内容重复（数据清洗/指令微调）以及结尾附录被截断的问题，需在准确性核对与去冗余上重点打磨。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 15:06
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

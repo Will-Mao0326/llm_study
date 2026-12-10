@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | Let's Verify Step by Step：为什么"看过程"比"看结果"更能训练出可靠的AI推理裁判</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | Let's Verify Step by Step：为什么"看过程"比"看结果"更能训练出可靠的AI推理裁判">
+<meta property="og:description" content="作者用大量人工标注对比了两种训练AI裁判的方法——只看最终答案（结果监督）和逐步检查推理过程（过程监督），发现在高难度数学题上，过程监督训练出的奖励模型明显更可靠，能解出78.2%的题目，并把800K条标注公开为PRM800K数据集。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者用大量人工标注对比了两种训练AI裁判的方法——只看最终答案（结果监督）和逐步检查推理过程（过程监督），发现在高难度数学题上，过程监督训练出的奖励模型明显更可靠，能解出78.2%的题目，并把800K条标注公开为PRM800K数据集。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Let's Verify Step by Step：为什么"看过程"比"看结果"更能训练出可靠的AI推理裁判</div>
+  <div class="hero-meta">Hunter Lightman, Vineet Kosaraju, Yura Burda, Harri Edwards, Bowen Baker, Teddy Lee, Jan Leike, John Schulman, Ilya Sutskever, Karl Cobbe (OpenAI) | arXiv:2305.20050v1 [cs.LG]</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/AI对齐方向）</span>
+    <span class="tag">大语言模型</span> <span class="tag">数学推理</span> <span class="tag">奖励模型</span> <span class="tag">过程监督</span> <span class="tag">AI对齐</span> <span class="tag">PRM800K</span>
+  </div>
+  <div class="hero-sentence">作者用大量人工标注对比了两种训练AI裁判的方法——只看最终答案（结果监督）和逐步检查推理过程（过程监督），发现在高难度数学题上，过程监督训练出的奖励模型明显更可靠，能解出78.2%的题目，并把800K条标注公开为PRM800K数据集。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2305.20050" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 6 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么我们需要一个更靠谱的AI裁判
+            </h3>
+            <div class="section-content"><h4 class="md-h3">大模型会推理，但也会&quot;一本正经地胡说八道&quot;</h4>
+<p>近几年的大语言模型已经能像人一样&quot;一步步想问题&quot;——先写出推理链（chain-of-thought），再给出答案。但即使是最强的模型，也常常在不确定的时候<strong>编造事实</strong>，也就是我们常说的&quot;幻觉&quot;（hallucination）。</p>
+<p>这个问题在数学这类多步推理任务里特别致命。原文有一句话说得很形象：<strong>&quot;一个逻辑错误就足以让一整套庞大的解题过程翻车&quot;（a single logical error is enough to derail a much larger solution）</strong>。</p>
+<p>直觉上就像盖楼：底下某块砖砌歪了，上面盖得再漂亮，整栋楼也是危房。所以，能不能<strong>及时发现并纠正推理中的错误</strong>，直接决定了模型推理能力的上限。</p>
+<h4 class="md-h3">怎么让模型变得更可靠？训练一个&quot;裁判&quot;</h4>
+<p>一个有效的办法是训练一个<strong>奖励模型（reward model）</strong>，专门用来分辨&quot;好答案&quot;和&quot;坏答案&quot;。这个裁判训练好之后，主要有两种用法：</p>
+<ul class="md-list">
+<li><strong>用途一：强化学习（RL）的信号源</strong>。裁判给模型的输出打分，模型根据分数不断调整自己，学着生成裁判喜欢的答案。</li>
+<li><strong>用途二：拒绝采样（rejection sampling）时的筛选器</strong>。让模型一口气生成很多个候选答案，再用裁判从中挑出得分最高的那个。</li>
+</ul>
+<p>换句话说，<strong>整个系统的可靠程度，最终不会超过这个裁判本身的可靠程度</strong>。所以，怎么训练出一个靠谱的裁判，就成了关键问题。</p>
+<h4 class="md-h3">两种训练裁判的思路：看结果 vs 看过程</h4>
+<p>参考 Uesato 等人（2022）的工作，训练裁判有两条路：</p>
+<ul class="md-list">
+<li><strong>结果监督（Outcome Supervision）</strong>：只看最终答案对不对，据此给整个解答打一个总分。裁判叫 <strong>ORM</strong>（Outcome-supervised Reward Model）。</li>
+<li><strong>过程监督（Process Supervision）</strong>：给推理链里的<strong>每一步</strong>都打反馈。裁判叫 <strong>PRM</strong>（Process-supervised Reward Model）。</li>
+</ul>
+<p>这里有一个后文成本讨论的<strong>关键前提，值得提前点明</strong>：结果监督<strong>几乎不需要人工</strong>——因为数学题的答案可以自动核对，机器一比对就知道对错；而过程监督<strong>必须依赖人工</strong>，因为&quot;这一步推理是否合理&quot;没有简单的自动化办法，只能请人来标注。这也是为什么过程监督又准又贵。</p>
+<p>直觉上，过程监督有几个明显的好处：反馈更精准（它能指出错误到底出在哪一步）、更容易被人理解、而且它直接奖励模型&quot;按人认可的思路来推理&quot;。</p>
+<h4 class="md-h3">一个悬而未决的问题</h4>
+<p>有意思的是，Uesato 等人（2022）在小学数学（GSM8K）上做实验，发现<strong>两种方法最终表现差不多</strong>。那到底谁更好？</p>
+<p>本文的作者决定重新做一次更彻底的对比，和前人有三点关键不同：<strong>用了更强的基础模型（GPT-4）、收集了多得多的人工反馈、并且在更难的 MATH 数据集上训练和测试</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多步推理中，一个逻辑错误足以让整套解答翻车，因此可靠性至关重要</span> | <span class="highlight-tag">奖励模型有两种用途：作为强化学习的信号源，或作为拒绝采样的筛选器</span> | <span class="highlight-tag">结果监督可自动完成（答案能自动核对），过程监督必须依赖人工——这是后文成本讨论的关键前提</span> | <span class="highlight-tag">前人研究在小学数学上发现两种监督表现相近，本文用更强模型、更多数据、更难数据集重新审视</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">过程监督数据全部来自人工标注，无法自动化</span> | <span class="data-tag">本文相较前人有三点不同：更强的基础模型、更多人工反馈、更难的MATH数据集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点：这篇论文到底做出了什么
+            </h3>
+            <div class="section-content"><p>论文明确列出了四项主要贡献，我们逐条拆解，这是把握全文价值的最快路径。</p>
+<h4 class="md-h3">贡献一：过程监督能训练出可靠得多的奖励模型</h4>
+<p>这是全文的核心结论。作者用最强的 PRM 在 MATH 测试集的一个代表性子集上，<strong>解出了 78.2% 的题目</strong>——这是一个当时相当亮眼的成绩。这条贡献我们会在&quot;关键实验结果&quot;一节详细展开背后的证据。</p>
+<h4 class="md-h3">贡献二：大模型可以&quot;代替&quot;人类去监督小模型（一个方法论上的巧思）</h4>
+<p>作者提出：可以用一个训练好的大规模 PRM，去充当&quot;人类标注者&quot;的角色，为小规模模型提供监督信号。这样就能用<strong>很低的成本</strong>模拟大量的数据收集实验，做各种消融分析。</p>
+<p><strong>这里需要特别审慎地理解</strong>：这条贡献本质上是一种<strong>方法论上的代理假设（proxy assumption）</strong>，而不是经过独立验证的强结论。也就是说，论文<strong>并没有</strong>做过&quot;PRM 打的标签和人类打的标签到底有多一致&quot;的直接对比实验。作者是把大模型当作人类监督的一个&quot;够用的替身&quot;来使用，从而让那些原本因为太贵而无法进行的实验变得可行。读者不宜把它误解为&quot;已经证明大模型能等价替代人类&quot;。</p>
+<h4 class="md-h3">贡献三：主动学习让过程监督的数据效率提升 2.6 倍</h4>
+<p>通过巧妙地挑选&quot;最值得标注&quot;的样本（后面会讲具体策略），作者让人工标注的效率提升了约 <strong>2.6 倍</strong>。这在人工标注极其昂贵的背景下，意义重大。</p>
+<h4 class="md-h3">贡献四：公开 PRM800K 数据集</h4>
+<p>作者把训练最佳奖励模型所用的<strong>全部 80 万条步骤级人工反馈标签</strong>打包成 PRM800K 数据集公开发布。这降低了后续研究的门槛，希望能推动整个 AI 对齐社区的相关研究。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_img_0.png" alt="一张清晰的信息图，展示论文四项核心贡献的并列关系。左侧图标代表&amp;quot;过程监督优于结果监督（78.2%）&amp;quot;，中间代表&amp;quot;大模型代理人类监督&amp;quot;，右侧代表&amp;quot;主动学习2.6倍效率提升&amp;quot;和&amp;quot;开源PRM800K数据集&amp;quot;，配色为蓝白科技风格，简洁专业。示意图（非论文原图）" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张清晰的信息图，展示论文四项核心贡献的并列关系。左侧图标代表&amp;quot;过程监督优于结果监督（78.2%）&amp;quot;，中间代表&amp;quot;大模型代理人类监督&amp;quot;，右侧代表&amp;quot;主动学习2.6倍效率提升&amp;quot;和&amp;quot;开源PRM800K数据集&amp;quot;，配色为蓝白科技风格，简洁专业。示意图（非论文原图）</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">过程监督训练的PRM解出MATH代表性子集78.2%的题目</span> | <span class="highlight-tag">用大模型代替人类监督小模型是一种方法论代理假设，而非经独立验证的人机一致性结论</span> | <span class="highlight-tag">主动学习带来约2.6倍的数据效率提升</span> | <span class="highlight-tag">公开PRM800K数据集降低研究门槛</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PRM解题率78.2%</span> | <span class="data-tag">主动学习数据效率提升2.6倍</span> | <span class="data-tag">PRM800K包含80万条步骤级标注</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                方法与实验设置：他们是怎么做实验的
+            </h3>
+            <div class="section-content"><p>要判断结论可不可信，先得搞清楚实验是怎么搭起来的。</p>
+<h4 class="md-h3">一个固定的&quot;出题机&quot;：Generator</h4>
+<p>作者在每个模型规模下都用一个<strong>固定的生成器（generator）</strong>来产生所有解答。注意：<strong>这项工作不训练生成器本身</strong>，也不做强化学习。当作者说&quot;结果监督&quot;和&quot;过程监督&quot;时，指的都是给<strong>奖励模型（裁判）</strong>的监督，而不是给生成器的。</p>
+<p>评价一个裁判好不好，用的是 <strong>best-of-N 搜索</strong>：让生成器随机生成 N 个解答，裁判挑出它认为最好的那一个，然后自动核对最终答案对不对。<strong>裁判越可靠，挑中正确答案的次数就越多。</strong></p>
+<h4 class="md-h3">基础模型：大小两个规模</h4>
+<ul class="md-list">
+<li><strong>大规模模型</strong>：全部从 GPT-4 微调而来（只经过预训练预测下一个词，没有经过 RLHF）。</li>
+<li><strong>小规模模型</strong>：设计上类似 GPT-4，但<strong>预训练所用的算力大约少了 200 倍</strong>。这个规模差异很关键——正是因为大小模型差距如此悬殊，&quot;用大模型监督小模型&quot;才成为一个有意义的设置。</li>
+</ul>
+<p>此外，所有模型都额外在一个约 15 亿 token 的数学相关数据集 <strong>MathMix</strong> 上做了微调，用来增强数学推理能力。</p>
+<h4 class="md-h3">数据收集：请人给每一步打标签</h4>
+<p>这是过程监督的核心工作量所在。人类标注者会看到生成器产出的<strong>逐步解答</strong>，然后给每一步打三种标签之一：</p>
+<ul class="md-list">
+<li><strong>positive（正确合理）</strong></li>
+<li><strong>negative（错误或不合理）</strong></li>
+<li><strong>neutral（模棱两可）</strong></li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_fig1.png" alt="Figure 1 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>neutral 标签的设计很聪明：它把&quot;如何处理模棱两可&quot;这个决定<strong>推迟到测试时</strong>再做——测试时既可以把 neutral 当正确，也可以当错误。</p>
+<p>所有标注的解答都只来自大规模生成器，目的是让宝贵的人工资源发挥最大价值。最终收集到的数据集叫 <strong>PRM800K</strong>：训练集包含 12K 道题、75K 个解答、80 万条步骤级标签。</p>
+<h4 class="md-h3">主动学习：只标&quot;最值得标&quot;的题</h4>
+<p>如果随机抽解答给人标注，很多明显错误的解答标了也没多大信息量。作者的策略是：<strong>专门挑那些&quot;有说服力的错误答案&quot;（convincing wrong-answer solutions）</strong>——也就是当前最好的 PRM 给了高分、但最终答案却是错的解答。</p>
+<p>直觉上，这种解答意味着 PRM 至少在某一步上判断错了，所以标注它能获得最多的信息。作者还会在数据收集过程中<strong>多次重新训练 PRM</strong>，边收集边迭代。</p>
+<h4 class="md-h3">两种裁判的训练细节</h4>
+<ul class="md-list">
+<li><strong>ORM</strong>：从生成器均匀采样固定数量的解答，训练裁判预测每个解答&quot;对/错&quot;。测试时用最后一个 token 的预测作为整体分数。注意，自动评分不完美——那些<strong>&quot;推理错了但答案蒙对了&quot;的假阳性解答</strong>会被误判为正确。</li>
+<li><strong>PRM</strong>：训练目标是预测每一步的标签概率——具体来说是 <strong>positive / negative / neutral 三分类</strong>（详见原文附录 F），通过最大化目标 token 的对数似然来训练。测试时，一个解答的总分被定义为<strong>&quot;每一步都正确的概率&quot;，实现上就是把各步正确概率连乘起来</strong>。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_fig2.png" alt="Figure 2 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>一个重要设计：作者在提供过程监督时，<strong>只标到第一个错误步骤为止</strong>。这样做让结果监督和过程监督的对比更公平（正确解答两种方法给的信息相同；错误解答两种方法都揭示&quot;至少有一处错误&quot;，过程监督额外给出错误的精确位置），同时也让人工标注的成本和结果监督差不多。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">生成器固定不训练，本工作只研究如何训练最可靠的奖励模型</span> | <span class="highlight-tag">评价方法是best-of-N搜索：裁判从N个候选中挑出最好的，看答案是否正确</span> | <span class="highlight-tag">小规模模型比GPT-4少约200倍算力，这使'大模型监督小模型'的规模差异具体化</span> | <span class="highlight-tag">PRM训练目标是预测positive/negative/neutral三分类概率，解答总分为各步正确概率的连乘</span> | <span class="highlight-tag">主动学习专挑'有说服力的错误答案'来标注，信息量最大</span> | <span class="highlight-tag">过程监督只标到第一个错误步为止，保证与结果监督对比公平且成本相近</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">小规模模型预训练算力约为GPT-4的1/200</span> | <span class="data-tag">MathMix数据集约15亿token</span> | <span class="data-tag">PRM800K训练集：12K题、75K解答、80万步骤级标签</span> | <span class="data-tag">ORM大规模训练用每题100个均匀采样解答</span></div>
+            <div class="sec-formulas"><div class="formula-item">PRM解答总分 = 各步骤正确概率的乘积（product of step-level correctness probabilities）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                关键实验结果：过程监督赢在哪里
+            </h3>
+            <div class="section-content"><p>论文最硬的证据来自实验对比数据，我们分几个层面来看。</p>
+<h4 class="md-h3">大规模对比：PRM 全面碾压 ORM 和多数投票</h4>
+<p>作者把 PRM、ORM 和一个强基线&quot;多数投票&quot;（majority voting，即让多个解答投票选最常见的答案）放在一起比较。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>结果非常清晰：</p>
+<ul class="md-list">
+<li><strong>PRM 解出 78.2% 的题目，ORM 是 72.4%，多数投票是 69.6%。</strong></li>
+<li>ORM 只比多数投票略好一点，而 <strong>PRM 大幅领先两者</strong>。</li>
+<li>更关键的是：<strong>随着候选解答数量 N 增大，PRM 的领先优势越拉越大</strong>。</li>
+</ul>
+<p>这说明什么？直觉上，当你从越来越多的候选答案里挑时，一个精细的裁判（PRM）能越来越准地识别出真正的好答案，而粗糙的裁判（ORM）容易被那些&quot;看起来对但其实错&quot;的答案骗到。</p>
+<h4 class="md-h3">小规模合成监督：排除干扰因素后的公平对比</h4>
+<p>大规模实验有两个&quot;不公平&quot;之处：一是 PRM 和 ORM 的训练集本身不可直接比较（PRM 用了主动学习、偏向错误答案、数据量还小一个数量级）；二是 ORM 的自动评分会把&quot;蒙对答案&quot;的假阳性错误地标成正确。</p>
+<p>为了排除这些干扰，作者用大规模 PRM（称为 PRM_large）去监督小模型，做了一组更干净的对比。这里的 <strong>图4 的两个子图承载着不同的信息，务必区分清楚</strong>：</p>
+<p><strong>图4a（数据规模维度）</strong>：比较四种数据收集策略在不同训练集规模下的表现（用 best-of-500 评价）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>图4a 的结论是：<strong>在所有数据规模下，过程监督都显著优于两种形式的结果监督</strong>。这条曲线还顺带解释了本文和前人研究的&quot;表面矛盾&quot;——少量过程监督和大量结果监督确实表现相近（对应前人结论），但一旦把过程监督规模放大，它就反超了。</p>
+<p><strong>图4b（测试时算力维度）</strong>：固定用 200 样本/题训练出的三个最佳模型，比较它们在不同 best-of-N 预算（也就是测试时花多少算力）下的表现。</p>
+<p>图4b 的结论是：<strong>用 PRM_large 做结果监督，明显比用&quot;最终答案核对&quot;做结果监督更有效</strong>。原因是 PRM_large 能更好地处理那些&quot;答案对但推理错&quot;的解答，避免了自动评分的假阳性问题。</p>
+<h4 class="md-h3">主动学习：2.6 倍的效率提升</h4>
+<p>还是在图4a 里，作者对比了用主动学习和不用主动学习的两条拟合直线的斜率，估算出<strong>这种主动学习策略的数据效率大约是均匀标注的 2.6 倍</strong>。</p>
+<p>不过作者也诚实地指出一个小瑕疵：当训练数据达到 200 样本/题时，模型表现略低于预期趋势线。他们的解释是：200 样本已经占了整个候选池（1000 样本）的相当大比例，样本多样性不足限制了主动学习的收益。</p>
+<h4 class="md-h3">分布外泛化：在&quot;绝对没见过&quot;的新题上依然领先</h4>
+<p>为了测试泛化能力，作者在 224 道 STEM 新题上评估（来自最新的 AP 物理、微积分、化学以及 AMC10/12 考试）。</p>
+<p><strong>这里有一个关键理由让结论特别有说服力：这些考试是在模型预训练数据编纂之后才发布的，因此可以确信模型从未见过这些题目。</strong> 这就排除了&quot;模型是不是背过答案&quot;的疑虑。</p>
+<p>结果和大规模实验一致：</p>
+<table class="md-table"><thead><tr>
+<th>科目</th>
+<th>ORM</th>
+<th>PRM</th>
+<th>多数投票</th>
+</tr></thead><tbody>
+<tr>
+<td>AP 微积分</td>
+<td>68.9%</td>
+<td><strong>86.7%</strong></td>
+<td>80.0%</td>
+</tr>
+<tr>
+<td>AP 化学</td>
+<td>68.9%</td>
+<td><strong>80.0%</strong></td>
+<td>71.7%</td>
+</tr>
+<tr>
+<td>AP 物理</td>
+<td>77.8%</td>
+<td><strong>86.7%</strong></td>
+<td>82.2%</td>
+</tr>
+<tr>
+<td>AMC10/12</td>
+<td>49.1%</td>
+<td><strong>53.2%</strong></td>
+<td>32.8%</td>
+</tr>
+<tr>
+<td><strong>总计</strong></td>
+<td>63.8%</td>
+<td><strong>72.9%</strong></td>
+<td>61.3%</td>
+</tr>
+</tbody></table>
+<p><strong>PRM 在每一类新题上都稳定领先</strong>，说明它能容忍一定程度的分布偏移，实力经得起新题的检验。</p>
+<h4 class="md-h3">不分难度都领先</h4>
+<p>附录 G 还按题目难度做了分解。有意思的是，<strong>PRM 的优势不只体现在难题上，而是在所有难度上都存在</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_fig6.png" alt="Figure 6 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p>在最简单的题目上，随着采样数增加，ORM 的表现反而略微下降（说明存在能骗过 ORM 的对抗性样本），而 PRM 始终保持稳健。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PRM解题率78.2%，ORM为72.4%，多数投票为69.6%，且PRM优势随N增大而扩大</span> | <span class="highlight-tag">图4a（数据规模维度）：所有数据规模下过程监督都显著优于结果监督</span> | <span class="highlight-tag">图4b（测试算力维度）：用PRM_large做结果监督优于用最终答案核对</span> | <span class="highlight-tag">主动学习数据效率约为均匀标注的2.6倍</span> | <span class="highlight-tag">STEM新题因发布于预训练数据编纂之后，可确信模型未见过，PRM在这些题上依然全面领先</span> | <span class="highlight-tag">PRM优势在所有难度层级都存在，简单题上ORM反而会被对抗样本骗到</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Best-of-1860：PRM 78.2%，ORM 72.4%，多数投票 69.6%</span> | <span class="data-tag">STEM新题总计：ORM 63.8%，PRM 72.9%，多数投票 61.3%</span> | <span class="data-tag">主动学习效率2.6倍</span> | <span class="data-tag">STEM测试集224道题，best-of-100评估</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                机制分析与讨论：过程监督为什么有效，又为什么更安全
+            </h3>
+            <div class="section-content"><p>光知道&quot;过程监督更好&quot;还不够，作者进一步讨论了背后的深层原因，这才是这篇论文最有洞见的部分。</p>
+<h4 class="md-h3">原因一：功劳分配（Credit Assignment）更容易</h4>
+<p>这是过程监督有效的核心解释。</p>
+<p>想象你是一位改作业的老师。<strong>结果监督</strong>就像你只看最后一个答案错了，然后要自己去猜&quot;这孩子到底哪一步想错了&quot;——这个&quot;倒推错误位置&quot;的任务非常难。尤其对难题来说，大多数解答里都有错误，所以一个&quot;答案错&quot;的标签能提供的边际信息很少。</p>
+<p>而<strong>过程监督</strong>就像你直接在错的那一步旁边打了个叉。它同时告诉裁判：前面有几步是对的、以及错误精确出在哪里。<strong>信号更丰富，功劳分配更容易，这就是过程监督表现更强的根本原因。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_img_1.png" alt="一张对比示意图，左边是&amp;#x27;结果监督&amp;#x27;——一道数学题只在最终答案处标一个红叉，中间的推理步骤全是问号，表示无法定位错误；右边是&amp;#x27;过程监督&amp;#x27;——同一道题每一步旁边都有明确的对勾或叉号，第三步被精确标红。用手写作业本的视觉风格，直观展现两种反馈精度的差异。示意图（非论文原图）" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左边是&amp;#x27;结果监督&amp;#x27;——一道数学题只在最终答案处标一个红叉，中间的推理步骤全是问号，表示无法定位错误；右边是&amp;#x27;过程监督&amp;#x27;——同一道题每一步旁边都有明确的对勾或叉号，第三步被精确标红。用手写作业本的视觉风格，直观展现两种反馈精度的差异。示意图（非论文原图）</figcaption>
+</figure></p>
+<h4 class="md-h3">原因二：对齐（Alignment）上的优势</h4>
+<p>作者认为，过程监督在 AI 对齐方面也有几个好处，这部分论证部分建立在对齐社区已有的理论工作之上（例如 Stuhlmüller 和 Byun 的《Supervise process, not outcomes》，以及 Cotra、Everitt 等人的相关研究）：</p>
+<ul class="md-list">
+<li><strong>更可解释</strong>：因为它鼓励模型遵循人类认可的思考过程，产出的推理更容易被人看懂。</li>
+<li><strong>本质上更安全</strong>：它直接奖励&quot;对齐的思考链&quot;，而不是把&quot;结果&quot;当作&quot;行为是否对齐&quot;的一个不完美代理。</li>
+</ul>
+<p>这里有一个<strong>需要谨慎表述的推测性观点</strong>：作者指出，在最坏情况下，把结果当作代理信号，<strong>可能</strong>会导致模型学会&quot;钻奖励信号的空子&quot;（exploit the reward signal），从而变得不对齐。请注意——<strong>这是一种潜在风险的理论推断，而不是本文已经观测到的现象</strong>。事实上，在逻辑推理领域，已有研究观察到用结果监督训练的模型会&quot;用错误的推理得到正确答案&quot;，过程监督则被证明能缓解这种不对齐行为。</p>
+<h4 class="md-h3">一个反常识的好消息：负的&quot;对齐税&quot;</h4>
+<p>通常来说，让 AI 更安全的方法往往会牺牲一些性能，这个代价被称为<strong>&quot;对齐税&quot;（alignment tax）</strong>。对齐税越高，人们越不愿意采用安全方法，因为大家都想部署最强的模型。</p>
+<p>但本文的结果显示：<strong>过程监督不仅没有对齐税，反而带来&quot;负的对齐税&quot;</strong>——也就是说，更安全的方法同时也更强。</p>
+<p>这是一个非常有价值的发现。它意味着<strong>采用过程监督既提升了性能，又带来了正面的对齐副作用</strong>，两全其美。作者也坦率地承认，这个结论目前只在数学领域验证过，能否推广到其他领域还是未知数。</p>
+<h4 class="md-h3">关于测试集污染的自查</h4>
+<p>作者还主动排查了一个隐患：MATH 数据集的题目在网上被广泛讨论，可能已经混进了预训练数据。他们用字符串匹配做了清洗，但承认无法给出强保证。</p>
+<p>不过作者提供了两个反证：一是他们检查模型解答时没发现明显的&quot;背题&quot;迹象；二是<strong>即便存在污染，也应该对所有方法（PRM、ORM、多数投票）产生类似影响，因此本文所做的相对比较基本不受影响</strong>。加上前面 STEM 新题的泛化结果，这个担忧被进一步打消。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">过程监督有效的核心原因是它让功劳分配更容易——直接指出错误位置，而非让裁判倒推</span> | <span class="highlight-tag">对齐论证建立在对齐社区已有理论工作之上（如Supervise process, not outcomes）</span> | <span class="highlight-tag">过程监督更可解释、本质上更安全，因为它直接奖励对齐的思考链而非用结果做代理</span> | <span class="highlight-tag">'结果监督可能导致模型钻空子而不对齐'是潜在风险的理论推断，而非已观测现象</span> | <span class="highlight-tag">关键发现：过程监督带来'负的对齐税'——更安全的同时也更强</span> | <span class="highlight-tag">测试集污染即使存在，也会对所有方法产生类似影响，不影响相对比较</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">过程监督在AI对齐上的优势有三：更可解释、更安全、直接奖励对齐推理链</span> | <span class="data-tag">过程监督实现了负的对齐税（negative alignment tax）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                局限性与未来方向：作者自己坦承的边界
+            </h3>
+            <div class="section-content"><p>本节聚焦于<strong>作者在原文中主动坦承的局限</strong>，帮助读者理解这项工作明确划定的边界（更进一步的第三方批判见后文的&quot;批判性分析&quot;）。</p>
+<h4 class="md-h3">作者自述的局限一：不训练生成器，只研究裁判</h4>
+<p>作者反复强调，本工作<strong>刻意不涉及用强化学习去改进生成器</strong>。也就是说，他们只回答了&quot;怎么训练最可靠的裁判&quot;，而没有回答&quot;用这个裁判去训练生成器会怎样&quot;。作者明确表示，用 RL 微调生成器是&quot;自然的下一步&quot;，但有意不作为本文重点。</p>
+<h4 class="md-h3">作者自述的局限二：结论能否推广到数学之外未知</h4>
+<p>所有的强结论——包括 PRM 优于 ORM、以及&quot;负的对齐税&quot;——都是在<strong>数学推理领域</strong>得到的。作者诚实地写道：&quot;这些结果能在多大程度上推广到数学以外的领域，目前还是未知数。&quot;他们把这列为重要的未来研究方向。</p>
+<h4 class="md-h3">作者自述的局限三：主动学习的迭代重训练不稳定</h4>
+<p>作者本想探索&quot;在数据收集过程中反复重训练 PRM_selector&quot;能否进一步提升主动学习效果，但遇到了<strong>无法诊断的不稳定性</strong>，最终这些模型并没有比不迭代的版本更好。他们相信某种形式的迭代重训练应该有益，但目前拿不出确凿证据，把它留作未来工作。</p>
+<h4 class="md-h3">作者自述的局限四：测试集污染无法完全排除</h4>
+<p>如前所述，作者承认无法对 MathMix 和 MATH 数据集的重叠给出强保证，也无法排除人工检查抓不到的&quot;微妙记忆&quot;。他们只能论证污染即使存在也不会显著影响相对比较。</p>
+<h4 class="md-h3">作者自述的局限五：需要多少题目才够？</h4>
+<p>为了避免过拟合，作者把 4500 道 MATH 测试题也混进了训练集，只在剩下的 500 道题上评估。作者坦言，<strong>&quot;到底需要多少道不同的训练题、方法多快会对训练集过拟合&quot;，都留待未来探索。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./b25b819b_img_2.png" alt="一张前瞻性的路线图示意图，展示过程监督研究的未来延伸方向：从&amp;#x27;训练可靠裁判&amp;#x27;（已完成，打勾）指向三个待探索的分支——&amp;#x27;用RL训练生成器&amp;#x27;、&amp;#x27;推广到数学以外的领域&amp;#x27;、&amp;#x27;稳定的迭代主动学习&amp;#x27;。采用简洁的流程图风格，配以浅色背景和方向箭头。示意图（非论文原图）" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张前瞻性的路线图示意图，展示过程监督研究的未来延伸方向：从&amp;#x27;训练可靠裁判&amp;#x27;（已完成，打勾）指向三个待探索的分支——&amp;#x27;用RL训练生成器&amp;#x27;、&amp;#x27;推广到数学以外的领域&amp;#x27;、&amp;#x27;稳定的迭代主动学习&amp;#x27;。采用简洁的流程图风格，配以浅色背景和方向箭头。示意图（非论文原图）</figcaption>
+</figure></p>
+<h4 class="md-h3">结语</h4>
+<p>作者总结道：过程监督目前仍是一个<strong>&quot;未被充分探索&quot;的方向</strong>。他们公开 PRM800K 数据集，正是希望移除这个研究的重大门槛，催化整个大语言模型对齐社区的相关研究。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">本工作刻意不训练生成器，只研究奖励模型本身，用RL微调生成器是明确的下一步</span> | <span class="highlight-tag">所有结论都局限于数学推理领域，能否推广未知</span> | <span class="highlight-tag">主动学习的迭代重训练出现无法诊断的不稳定性</span> | <span class="highlight-tag">测试集污染无法完全排除，但作者论证其不影响相对比较</span> | <span class="highlight-tag">为避免过拟合把4500道测试题混入训练集，需要多少训练题仍待探索</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估仅在剩余的500道MATH测试题上进行</span> | <span class="data-tag">作者将迭代式主动学习列为有前景的未来方向</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>在高难度数学推理任务上，逐步检查推理过程的过程监督（PRM）能训练出比只看最终答案的结果监督（ORM）可靠得多的奖励模型，PRM解出78.2%的题目</li>
+<li>PRM的优势随候选答案数量增加而扩大，说明它更擅长在大量样本中精准挑出真正的好答案</li>
+<li>过程监督有效的根本原因是'功劳分配'更容易——它直接指出错误位置，而非让裁判倒推错误来源</li>
+<li>过程监督带来'负的对齐税'：既更安全（奖励人类认可的推理链）又性能更强，打破了'安全必然牺牲性能'的常规认知</li>
+<li>主动学习（专挑有说服力的错误答案标注）让数据效率提升约2.6倍，显著降低昂贵的人工标注成本</li>
+<li>作者公开了包含80万条步骤级人工标注的PRM800K数据集，为后续对齐研究降低门槛</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">实验设计严谨：既有大规模的state-of-the-art对比，又用'大模型监督小模型'的合成监督做干净的消融，主动隔离了训练集不可比、假阳性等干扰因素</li>
+<li class="strength-item">证据链完整：从best-of-N曲线、数据规模对比、测试算力对比到分布外泛化和难度分解，多角度支撑核心结论</li>
+<li class="strength-item">泛化验证有说服力：用发布于预训练数据编纂之后的STEM新题，几乎排除了测试集污染的疑虑</li>
+<li class="strength-item">科学诚实度高：对测试集污染、主动学习不稳定、结论适用范围等问题都主动坦承，不夸大</li>
+<li class="strength-item">开源PRM800K数据集，对整个研究社区有实质性的推动价值</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">评审视角看，'大模型可靠模拟人类监督'缺乏PRM与人类标注一致性的直接实验，作为方法论代理假设使用时其可靠性未被独立量化验证</li>
+<li class="weakness-item">由于将4500道测试题混入训练集，最终仅在500道题上评估，样本量偏小可能带来评估方差，且训练/测试的题目分布重叠需谨慎解读</li>
+<li class="weakness-item">所有结论都局限于数学这一答案可自动核对的领域；在答案难以核对、过程更主观的领域，过程监督的成本优势和有效性可能大打折扣</li>
+<li class="weakness-item">'负的对齐税'这一亮眼结论的普适性尚待检验，可能与数学任务'过程与结果强相关'的特性有关</li>
+<li class="weakness-item">工作只研究裁判而不训练生成器，因此无法直接回答'过程监督最终能否训练出更对齐的生成模型'这一对齐领域更关心的问题</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为大模型推理系统的可靠性提升提供了明确路径：投资于步骤级的过程监督，而非仅依赖结果反馈</li>
+<li class="question-item">对AI对齐研究是重要信号——存在'既安全又高性能'的方法，有助于降低安全方法在产业界的采用阻力</li>
+<li class="question-item">PRM800K的开源可能催生一批基于步骤级验证的新方法，如过程奖励引导的搜索、推理链自我纠错等</li>
+<li class="question-item">启发后续研究将过程监督扩展到编程、科学推理、多步智能体决策等更广泛的多步推理领域</li>
+<li class="question-item">为'用强模型监督弱模型'这一可扩展监督（scalable oversight）范式提供了实践案例，尽管其等价性仍需更多验证</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完整、准确、通俗且结构清晰的高质量阅读报告，核心洞见（信用分配、负对齐税）把握精准；主要提升空间在于补充 PRM 失败案例、增强批判性深度并消除部分内容重复。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.8 分</span>
+            <span class="iter-summary">这是一份完整、准确、通俗且富有批判深度的高质量阅读报告，比喻恰当、数据翔实、主动核对了原文瑕疵，仅在个别措辞审慎度、图表信息区分和局部冗余上有微调空间，无需继续大幅修改。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份准确、清晰、结构优秀且具备高度批判意识的阅读报告，尤其在区分代理假设、图4a/b信息差异、理论推断与观测现象等方面表现专业，仅在附录细节完整性、原文口径矛盾核查和分析深度上有小幅提升空间。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 13:44
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

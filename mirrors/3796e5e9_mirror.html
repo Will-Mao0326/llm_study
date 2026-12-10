@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | Fact, Fetch, and Reason：用 FRAMES 一次性评估大模型的事实性、检索与推理能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | Fact, Fetch, and Reason：用 FRAMES 一次性评估大模型的事实性、检索与推理能力">
+<meta property="og:description" content="作者提出统一评估基准 FRAMES，用 824 道需要跨多篇文档推理的难题，同时考察大模型的事实性、检索与推理能力，并发现一个强制模型多步检索再作答的管线能把准确率从 0.408 大幅提升到 0.66。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出统一评估基准 FRAMES，用 824 道需要跨多篇文档推理的难题，同时考察大模型的事实性、检索与推理能力，并发现一个强制模型多步检索再作答的管线能把准确率从 0.408 大幅提升到 0.66。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Fact, Fetch, and Reason：用 FRAMES 一次性评估大模型的事实性、检索与推理能力</div>
+  <div class="hero-meta">Satyapriya Krishna, Kalpesh Krishna, Anhad Mohananey, Steven Schwarcz, Adam Stambler, Shyam Upadhyay, Manaal Faruqui | arXiv:2409.12941v3 (Harvard University, Google DeepMind, Meta)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习方向，评估基准类）</span>
+    <span class="tag">RAG</span> <span class="tag">大语言模型评估</span> <span class="tag">多跳推理</span> <span class="tag">检索增强生成</span> <span class="tag">评估基准</span>
+  </div>
+  <div class="hero-sentence">作者提出统一评估基准 FRAMES，用 824 道需要跨多篇文档推理的难题，同时考察大模型的事实性、检索与推理能力，并发现一个强制模型多步检索再作答的管线能把准确率从 0.408 大幅提升到 0.66。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2409.12941" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.9</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么现有评估不够用
+            </h3>
+            <div class="section-content"><p>先说说什么是 RAG（检索增强生成）。你可以把它想象成一场<strong>开卷考试</strong>：大模型遇到问题时，不是全靠脑子里背下来的东西作答，而是先去一堆资料里翻出相关内容，再结合这些资料写出答案。这个技术路线最早由 Lewis 等人在 2020 年正式提出（Lewis et al., 2020），此后逐渐成为让模型回答复杂问题的主流做法，因为它兼顾了检索系统的准确性和大模型的生成能力。</p>
+<p>一个 RAG 系统要答好一道题，其实要过三关：</p>
+<ol class="md-list" start="1">
+<li><strong>事实性（Factuality）</strong>——答案得是真的，不能瞎编；</li>
+<li><strong>检索（Retrieval）</strong>——得能找到正确的资料；</li>
+<li><strong>推理（Reasoning）</strong>——找到资料后还得会算、会比较、会串联信息。</li>
+</ol>
+<p>问题来了：<strong>现在评估 RAG 的方式是碎片化的。</strong> 有的基准只测检索准不准（比如 NaturalQuestions），有的只测事实对不对（比如 TriviaQA），有的只测推理能力（比如 GSM8k）。这就好比考驾照时，笔试、倒库、路考分别在三个不同的驾校进行，你永远不知道一个学员能不能真正把车从家开到公司。</p>
+<p>换句话说，这种「各测一块」的做法，抓不住系统在真实场景下的<strong>整体表现</strong>。真实世界里，用户问的问题往往需要同时动用三种能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>如 Figure 1 所示，作者用一个具体例子说明了这一点。比如这样一道题：「土拨鼠 Phil 要提前多少年活着，才能在与美国国会大厦同一个州做出土拨鼠日的预测？」要答对，模型得先查到国会大厦在哪个州、土拨鼠 Phil 在哪个州预测、再做时间和数字上的推算——<strong>一道题就把三关全考了</strong>。</p>
+<p>正是为了填补这个空白，作者提出了 FRAMES（Factuality, Retrieval, And reasoning MEasurement Set），一个能端到端、一次性考察这三种能力的统一基准。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RAG 本质上是让大模型「开卷考试」，先检索资料再作答，最早由 Lewis et al. (2020) 提出</span> | <span class="highlight-tag">现有评估基准把检索、事实性、推理分开测，无法反映系统在真实场景的整体表现</span> | <span class="highlight-tag">FRAMES 的核心定位是提供一个端到端、三种能力同时考察的统一评估框架</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FRAMES 包含 824 道测试题</span> | <span class="data-tag">现有基准如 NaturalQuestions、TriviaQA、ELI5、GSM8k 各自只覆盖单一能力维度</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点：FRAMES 独特在哪
+            </h3>
+            <div class="section-content"><p>作者明确列出了四项贡献，我们逐条拆解：</p>
+<ol class="md-list" start="1">
+<li><strong>一个全新的数据集</strong>：824 道测试题，专门用来在统一框架下考察模型跨多篇文档检索与推理的能力，并计划开源。</li>
+<li><strong>对主流大模型的全面评测</strong>：横跨多个领域，把它们在事实性、检索、推理上的表现摸了个遍。</li>
+<li><strong>新的实证洞察</strong>：揭示了现有大模型在处理多跳推理和时间推理任务上的短板。</li>
+<li><strong>一个多步检索与推理管线</strong>：逼着模型反复「检索—推理—再检索」，把准确率从单步的 0.408 一路拉到 0.66（提升超过 50%）。</li>
+</ol>
+<p>那 FRAMES 到底比别的数据集强在哪？作者用一张对比表（Table 1）给出了答案。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_img_0.png" alt="一张学术风格的数据集能力对比矩阵表格，横轴列出五个评估维度（事实性、检索、推理、多跳/多步、时间消歧），纵轴列出 FRAMES、TruthfulQA、HotpotQA、GSM8k、ELI5 等数据集，用对勾和叉号标注每个数据集覆盖哪些维度，FRAMES 一行全是对勾，其余数据集大多有缺口，整体配色简洁专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张学术风格的数据集能力对比矩阵表格，横轴列出五个评估维度（事实性、检索、推理、多跳/多步、时间消歧），纵轴列出 FRAMES、TruthfulQA、HotpotQA、GSM8k、ELI5 等数据集，用对勾和叉号标注每个数据集覆盖哪些维度，FRAMES 一行全是对勾，其余数据集大多有缺口，整体配色简洁专业</figcaption>
+</figure></p>
+<p>表格里最关键的一行是 FRAMES：<strong>五个维度全部打勾</strong>。而其他数据集要么缺检索，要么缺推理，要么缺时间消歧。举个例子：HotpotQA 有多跳推理但不测检索；GSM8k 强在数学推理但不涉及事实性和检索；ELI5 有检索和推理但没有严格的多跳评估。</p>
+<p>特别值得一提的是「<strong>时间消歧（Temporal Disambiguation）</strong>」这个维度，几乎只有 FRAMES 覆盖。为什么这么稀有？因为答案会随时间变化的问题（比如「现任世界杯冠军是谁」）需要频繁手动更新数据集，维护成本极高。别的数据集干脆回避了这类题。FRAMES 的做法是给问题加上明确的时间锚点（比如「截至 2024 年 8 月 1 日」），既保留了这类题的挑战性，又避免了反复维护的麻烦——这正是它的一个独特价值所在。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四大贡献：开源数据集、全面评测、揭示模型短板、提出多步检索管线</span> | <span class="highlight-tag">FRAMES 是唯一在事实性、检索、推理、多跳、时间消歧五个维度上全部覆盖的数据集</span> | <span class="highlight-tag">时间消歧维度稀有的原因是其他数据集需频繁手动更新，FRAMES 通过加时间锚点巧妙解决</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多步检索管线将准确率从 0.408 提升到 0.66，提升幅度超过 50%</span> | <span class="data-tag">数据集规模为 824 道测试题</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据集构建方法：从合成失败到人工标注
+            </h3>
+            <div class="section-content"><p>作者一开始想走捷径——<strong>用大模型自动生成题目</strong>，毕竟人工标注又贵又慢。</p>
+<p>他们的做法是：给一个顶尖大模型喂进多篇维基百科文章，让它生成「必须结合多篇文章才能回答」的问题（具体提示词见 Figure 5）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig5.png" alt="Figure 5 (论文原图, 第13页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第13页)</figcaption>
+</figure></p>
+<p>但结果并不理想，暴露出两个大问题：</p>
+<ol class="md-list" start="1">
+<li><strong>幻觉严重</strong>：超过 30% 的题目和答案是模型瞎编的（比如答案根本对不上事实）。</li>
+<li><strong>凑不够文章</strong>：模型很难生成那种真正需要超过四篇文章才能答的题。</li>
+</ol>
+<p>为了看看这条路到底有没有价值，作者手动清洗掉了那些幻觉题目，然后再拿同一个模型去答这些清洗后的「合法」题目——准确率只有约 <strong>32%</strong>。</p>
+<p>这个数字很关键，它带来两个启示：</p>
+<ul class="md-list">
+<li><strong>合成数据必须经过大量人工清洗才能用</strong>，所以最终还是得靠人工标注；</li>
+<li>但另一方面，<strong>这批「合法」题目确实很难</strong>，连顶尖模型都答不好。这说明「让模型结合多篇文章造题」的这套指令，本身就能产出高难度题目。</li>
+</ul>
+<p>于是作者做了个巧妙的转换：<strong>把用于合成的核心指令，原封不动地交给人类标注员当作出题指南</strong>（指令见 Figure 7）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig7.png" alt="Figure 7 (论文原图, 第15页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第15页)</figcaption>
+</figure></p>
+<p>这一招的妙处在于：它<strong>继承了合成题目的高挑战性</strong>（因为出题逻辑一致），同时又借助人工标注<strong>消除了幻觉问题</strong>（因为人写的答案是可核实的）。</p>
+<p>最终，人工标注产出了 824 道题，每道题都配有正确答案和回答所需的维基百科文章清单。标注员还给每道题打上了五种推理类型的标签。值得一提的是，这批数据后来还经过了三个月后的复检（详见下一节的质量检查），进一步保证了可靠性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">合成数据方案因超过 30% 的幻觉率和无法生成需四篇以上文章的题目而失败</span> | <span class="highlight-tag">清洗后的合法合成题目连顶尖模型准确率也只有约 32%，证明出题指令本身能产出难题</span> | <span class="highlight-tag">巧妙之处在于把合成指令转交人工标注，既继承了题目的挑战性又消除了幻觉</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">合成题目幻觉率超过 30%</span> | <span class="data-tag">清洗后合成题目上模型准确率约 32%</span> | <span class="data-tag">最终人工标注产出 824 道题，附带正确答案和所需维基文章清单</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据集特征与统计：难度与多样性
+            </h3>
+            <div class="section-content"><p>FRAMES 的题目覆盖历史、体育、科学、动物、健康等多个领域，全部来自维基百科。</p>
+<p><strong>一道题需要几篇文章？</strong> 每道题需要 2 到 15 篇维基百科文章才能回答。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig2.png" alt="Figure 2 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>如 Figure 2（左）所示，大约 36% 的题目需要两篇文章，约 35% 需要三篇，约 16% 需要四篇，之后依次递减。这个「需要文章越多、题目越少」的分布，其实<strong>贴合了真实世界里用户提问的一般规律</strong>——大多数问题没那么复杂。</p>
+<p><strong>推理类型是怎么分布的？</strong> 作者把题目分成五种推理类型（一道题可以同时属于多种）。Figure 2（右）显示，占比最高的是「多重约束」推理（约 36%），其次是「数值推理」（约 20%）。</p>
+<p>下面结合 Table 2 逐一说明这五种推理类型，帮你直观感受题目长什么样：</p>
+<ul class="md-list">
+<li><strong>数值推理（Numerical Reasoning）</strong>：涉及计数、比较或计算。例如：「美洲第二快的鸟比世界上最快的人快多少倍？四舍五入到整数。」——这需要拿两个速度做除法。</li>
+<li><strong>表格推理（Tabular Reasoning）</strong>：需要从维基百科的表格或信息框里提取统计数据。例如：「西印度群岛队副队长在 1983 年世界杯得了多少分？」——你得去翻得分榜的表格，找到对应人物再读出数字。</li>
+<li><strong>多重约束（Multiple Constraints）</strong>：题目有多个条件，几个条件的交集才指向唯一答案。例如：「我在想一个位于 US-52 和 I-95 交叉口附近的机场，能提醒我是哪个吗？」——这里有两个约束：是机场，且在特定交叉口附近，两个条件叠加才能锁定答案。</li>
+<li><strong>时间推理（Temporal Reasoning）</strong>：需要沿着时间线推理。例如：「莱昂纳多·迪卡普里奥曾获最佳男主角奥斯卡。那么在此十六年前，谁获得了最佳服装设计奖？」——你得先定位他获奖的年份，再往前推十六年查另一个奖项。</li>
+<li><strong>后处理（Post-Processing）</strong>：把所有事实收集齐后，还要做额外的加工步骤。例如：「北美最大国家建国五年后的年份，用罗马数字怎么写？」——这需要两步：先做数值推理（建国年份加五），再做后处理（把年份转成罗马数字）。</li>
+</ul>
+<p><strong>质量检查</strong> 是这套数据集的另一大亮点，作者做了多重把关：</p>
+<ol class="md-list" start="1">
+<li><strong>正确性与可溯源性</strong>：初次收集三个月后重新标注一遍，把那些答案已经过时的题目（占 5.5%）过滤掉；</li>
+<li><strong>消除时效歧义</strong>：给会随时间变化的答案加上明确的时间锚点（如「截至 2024 年 8 月 1 日」）；</li>
+<li><strong>防止蒙对</strong>：删掉所有「是/否」二选一的题目，避免模型靠瞎猜就有 50% 命中率；</li>
+<li><strong>保证可靠性</strong>：只用维基百科作为信息源，减少不可靠信息；</li>
+<li><strong>应对数据污染</strong>：设计需要额外推理和运算的题目，即便文章曾出现在训练数据里，光靠记忆也答不出来。</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">题目覆盖多领域，每题需 2-15 篇维基文章，文章数越多题目越少，贴合真实提问规律</span> | <span class="highlight-tag">五种推理类型中多重约束占比最高（约 36%），数值推理次之（约 20%）</span> | <span class="highlight-tag">多重质量检查包括三个月后复检、时间锚点消歧、删除是非题、应对数据污染</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">约 36% 的题需两篇文章，约 35% 需三篇，约 16% 需四篇</span> | <span class="data-tag">多重约束推理占约 36%，数值推理占约 20%</span> | <span class="data-tag">三个月后复检过滤掉 5.5% 答案已过时的样本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验设计与评估设置：怎么考、用什么考
+            </h3>
+            <div class="section-content"><p>有了高质量的题库后，作者把实验分成两大块：<strong>单步评估</strong>和<strong>多步评估</strong>。</p>
+<p><strong>单步评估</strong>指模型只做一次推理就给出答案。作者设计了三种基线方法，难度从低到高：</p>
+<ol class="md-list" start="1">
+<li><strong>朴素提示（Naive Prompt）</strong>：直接把问题丢给模型，不给任何检索资料，看它凭自己脑子答得对不对。这相当于<strong>闭卷考试</strong>，代表性能下限。</li>
+<li><strong>BM25 检索提示（BM25-R）</strong>：先用 BM25 算法从维基百科数据中检索出得分最高的前 n 篇文章，塞进上下文再让模型作答。</li>
+<li><strong>Oracle 提示（Oracle Prompt）</strong>：直接把出题时用到的<strong>全部标准答案文章</strong>喂给模型。这代表「检索系统完美无缺」的理想上限。</li>
+</ol>
+<p>这里要解释一下 <strong>BM25 是什么</strong>。它是一个经典的关键词检索算法，核心思想基于「词频」和「逆文档频率」——简单说，<strong>一篇文章里如果出现了很多问题中的关键词，而这些词又不是那种到处都有的常见词，那这篇文章就得高分</strong>。它的特点是只看字面上的词匹配，不理解语义。这也埋下了后面「召回率偏低」的伏笔：如果问题的措辞和正确文章的用词不一致，BM25 就可能找不到真正相关的资料。</p>
+<p><strong>评测用了哪些模型？</strong> 包括 Gemini-Pro-1.5、Gemini-Flash-1.5、Gemma2-27b、LLama3.2-3B-I 和 Qwen2.5-3B-I。</p>
+<p><strong>答案怎么判对错？</strong> 因为 FRAMES 的答案是自由文本（不是选择题），没法简单比对。作者用了一个<strong>自动评分器</strong>：让另一个大模型来判断被测模型的回答是否包含了标准答案（评分提示词见 Figure 6）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig6.png" alt="Figure 6 (论文原图, 第14页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第14页)</figcaption>
+</figure></p>
+<p>这个自动评分靠谱吗？作者拿它和人工评估做了对比，结果高度一致：<strong>准确率 0.96，Cohen&#x27;s Kappa 达到 0.889</strong>（Kappa 是衡量两个评判者一致性的指标，0.889 属于「几乎完全一致」的水平）。所以用大模型自动评分是可信的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">实验分单步（一次推理）和多步（多次检索推理）两大块</span> | <span class="highlight-tag">单步三种基线：朴素提示（下限）、BM25 检索提示、Oracle 提示（上限）</span> | <span class="highlight-tag">BM25 是基于词频与逆文档频率的关键词检索算法，只看字面匹配不理解语义，这解释了其召回率偏低</span> | <span class="highlight-tag">用大模型做自动评分，与人工评估一致性极高（准确率 0.96，Kappa 0.889）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自动评分器与人工评估准确率 0.96，Cohen's Kappa 0.889</span> | <span class="data-tag">评测模型包括 Gemini-Pro-1.5、Gemini-Flash-1.5、Gemma2-27b、LLama3.2-3B-I、Qwen2.5-3B-I</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                关键实验结果：模型有多难，管线有多强
+            </h3>
+            <div class="section-content"><p><strong>单步评估：即便是顶尖模型也很吃力。</strong></p>
+<p>先看 Gemini-Pro-1.5 的成绩（详见 Table 3）：</p>
+<ul class="md-list">
+<li>朴素提示（闭卷）：<strong>0.408</strong></li>
+<li>BM25 检索 2 篇文章：0.452</li>
+<li>BM25 检索 4 篇文章：0.474</li>
+<li>Oracle（给全部标准文章）：<strong>0.729</strong></li>
+</ul>
+<p>几个观察值得注意：</p>
+<p>第一，<strong>加检索确实有用，但提升有限</strong>。从 2 篇加到 4 篇文章，准确率只从 0.452 涨到 0.474。作者点出了根本原因：<strong>召回率太低了</strong>——检索到的文章里真正相关的比例，n=2 时只有 0.12，n=4 时也才 0.15。这正是前面讲的 BM25 只看字面匹配的局限。</p>
+<p>第二，即便给了全部标准文章（Oracle），准确率也只有 0.729，还有 27% 的题答错。而这些错误里，约 <strong>80% 集中在数值、表格、后处理</strong>这三类。这说明<strong>问题不只出在检索上，模型的推理能力本身也有明显缺口</strong>——就算把所有资料摆在它面前，它也算不对、串不起来。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>Figure 3(a) 把各推理类型的表现画了出来，模型在<strong>数值、后处理、表格</strong>推理上得分最低，而在逻辑（多重约束）和时间推理上表现较好。另外，加 BM25 文章主要帮到了「多重约束」（约 8% 提升）和「后处理」（约 10% 提升），因为多给相关文章有助于凑齐每个约束需要的事实。</p>
+<p><strong>多步评估：反复检索能大幅提升表现。</strong></p>
+<p>受单步结果启发，作者设计了一个多步管线（Algorithm 1）：让模型自己生成 k 条搜索查询，每条查询用 BM25 取回 n_docs 篇文章加入上下文，如此循环 n 步，最后再作答。</p>
+<p>实验分两种：<strong>普通版</strong>（不给规划指令）和<strong>带搜索规划版</strong>（给示范和「一步步思考」的指令）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>如 Figure 4 所示，随着步数（n）和每步查询数（k）增加，性能稳步上升。普通版从约 0.45 涨到约 0.52。但作者发现普通版进步缓慢，原因是<strong>模型生成的查询缺乏多样性，一旦搜错方向就再也拐不回来</strong>。</p>
+<p>于是他们加了两个改进：(1) 给几个理想搜索序列的示范；(2) 明确要求不要重复查询，并「一步步思考」。结果非常喜人：带规划版在五轮检索后，准确率达到 <strong>0.66</strong>，已经很接近 Oracle 的上限 0.73 了。</p>
+<p>关于 Figure 3(b) 里一个有趣的现象——<strong>多步搜索规划下，数值推理的准确率甚至超过了 Oracle</strong>。这里需要特别说明：<strong>原文并未对这一现象给出解释，以下为报告的合理推断</strong>。一个可能的解释是，多步管线通过多轮检索，反而凑齐了 Oracle 单次投喂时可能缺失或格式不友好的关键数据片段；也可能是「一步步思考」的指令额外激发了模型的计算能力。但这些都只是推测，读者不应将其当作论文的确切结论。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">单步下顶尖模型仅得 0.408，加检索提升有限（0.474），根源是 BM25 召回率极低</span> | <span class="highlight-tag">即便给全部标准文章（Oracle 0.729），仍有 27% 答错，其中约 80% 是数值、表格、后处理类，暴露推理能力缺口</span> | <span class="highlight-tag">带搜索规划的多步管线经五轮检索达到 0.66，逼近 Oracle 上限 0.73</span> | <span class="highlight-tag">多步下数值推理超过 Oracle 的现象，原文未给出解释，本报告仅作合理推断，读者勿当作论文结论</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Gemini-Pro-1.5 朴素提示 0.408、BM25 两篇 0.452、四篇 0.474、Oracle 0.729</span> | <span class="data-tag">BM25 召回率 n=2 时 0.12、n=4 时 0.15</span> | <span class="data-tag">Oracle 错误中约 80% 属数值、表格、后处理类</span> | <span class="data-tag">普通多步版从约 0.45 升至约 0.52，带规划版最佳配置 (k,n,n_docs)=(5,5,10) 达 0.66</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                局限性、伦理与未来方向
+            </h3>
+            <div class="section-content"><p>作者对自己工作的边界很坦诚，专门讨论了几点。</p>
+<p><strong>局限性：</strong></p>
+<ol class="md-list" start="1">
+<li><strong>训练数据污染风险</strong>：大模型是在海量互联网数据上训练的，FRAMES 里的某些信息可能已经被模型「见过」，这会人为抬高成绩，削弱基准衡量真实泛化能力的效果。作者建议未来用更新的或合成的数据，或者开发量化污染程度的方法来缓解。</li>
+<li><strong>覆盖面有限</strong>：尽管力求多样，数据集仍可能无法涵盖真实世界问题的全部谱系，在某些领域的适用性会打折扣。</li>
+</ol>
+<p><strong>伦理考量：</strong></p>
+<p>作者提醒使用者留意几个方面——信息源可能存在偏见、需要防范强大 RAG 系统被滥用、以及计算密集方法带来的环境成本。他们呼吁探索高效可及的实现方式，保持方法透明，并欢迎社区共同讨论这些议题。（这部分作者着墨较简略，更多是提出倡议而非给出具体方案。）</p>
+<p><strong>未来方向：</strong></p>
+<ol class="md-list" start="1">
+<li><strong>更聪明的检索策略</strong>：与只看字面匹配的 BM25 不同，未来可探索「稠密检索器」——它们把文本编码成语义向量，能理解意思而不只是词面。作者点名了两类架构：</li>
+</ol>
+<ul class="md-list">
+<li><strong>ColBERT</strong>：一种高效的段落检索方法，通过 BERT 的细粒度交互来匹配问题和文档；</li>
+<li><strong>SimCSE</strong>：一种用对比学习训练句子向量的方法，让语义相近的句子在向量空间里靠得更近。</li>
+</ul>
+<ol class="md-list" start="2">
+<li><strong>增强推理能力</strong>：可借鉴过程监督方法（如 PRM-800K，对推理的每一步都打分），或在成功的推理轨迹上做蒸馏。作者特意区分了两种蒸馏思路：</li>
+</ol>
+<ul class="md-list">
+<li><strong>ToolFormer</strong>：教模型自主学会调用外部工具（如计算器、搜索）；</li>
+<li><strong>DSPy</strong>：注意它和 ToolFormer 不同——DSPy 是把一连串大模型调用「编译」成一个能自我改进的管线，重点在于把提示和调用流程当成可优化的程序来自动调优，而非单纯学用工具。</li>
+</ul>
+<ol class="md-list" start="3">
+<li><strong>扩展数据集</strong>：加入更多领域专属问题，甚至引入实时信息检索等动态元素，让 FRAMES 更能服务下一代 RAG 系统的评测。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./3796e5e9_img_1.png" alt="一张展示未来研究方向的概念路线图，中央是 FRAMES 基准，向外延伸三条分支：第一条指向稠密检索器（标注 ColBERT 和 SimCSE 图标），第二条指向推理增强（标注过程监督和蒸馏），第三条指向数据集扩展（标注领域多样化和实时检索），整体采用简洁的科技蓝配色和箭头连接" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展示未来研究方向的概念路线图，中央是 FRAMES 基准，向外延伸三条分支：第一条指向稠密检索器（标注 ColBERT 和 SimCSE 图标），第二条指向推理增强（标注过程监督和蒸馏），第三条指向数据集扩展（标注领域多样化和实时检索），整体采用简洁的科技蓝配色和箭头连接</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">最大局限是训练数据污染风险，可能人为抬高成绩、削弱对真实泛化能力的衡量</span> | <span class="highlight-tag">伦理部分呼吁关注信息偏见、系统滥用和环境成本，但着墨较简略</span> | <span class="highlight-tag">未来检索方向指向能理解语义的稠密检索器（ColBERT、SimCSE）</span> | <span class="highlight-tag">DSPy 与 ToolFormer 不同：前者把大模型调用编译成可自我改进的管线，后者是教模型用工具</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">作者建议用更新或合成数据、量化污染程度来缓解数据污染风险</span> | <span class="data-tag">未来推理增强方向包括过程监督（PRM-800K）和成功轨迹蒸馏</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>FRAMES 是首个把事实性、检索、推理三种能力统一在一起端到端评估的 RAG 基准，含 824 道跨多文档的难题</li>
+<li>顶尖大模型在无检索时仅得 0.408，即便给全部标准文章（Oracle）也只有 0.729，暴露出检索和推理的双重缺口</li>
+<li>错误主要集中在数值、表格、后处理三类推理，说明就算资料齐全模型也常常算不对、串不起来</li>
+<li>作者提出的带搜索规划的多步检索管线把准确率提升到 0.66（超 50% 提升），逼近 Oracle 上限 0.73</li>
+<li>合成数据造题失败（幻觉率超 30%）但其出题指令有价值，被转用为人工标注指南，兼顾了难度与可靠性</li>
+<li>BM25 召回率极低（0.12-0.15）是单步性能瓶颈，指向未来用语义检索器（ColBERT、SimCSE）的改进方向</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">首创性地把 RAG 三大能力统一评估，填补了现有基准碎片化的空白</li>
+<li class="strength-item">数据构建过程严谨透明：从合成尝试的失败中提炼经验，用多重质量检查（含三个月后复检、时间锚点、删除是非题）保证质量</li>
+<li class="strength-item">自动评分器与人工评估高度一致（准确率 0.96，Kappa 0.889），使自由文本答案的规模化评测成为可能</li>
+<li class="strength-item">多步检索管线不仅是评测工具，本身也提供了一个可复现、能显著提升性能的实用方法</li>
+<li class="strength-item">对局限性和数据污染风险的讨论坦诚，且给出了具体的未来改进路径</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">训练数据污染风险是硬伤：维基百科来源的题目可能已被模型见过，成绩可能被人为抬高</li>
+<li class="weakness-item">伦理考量部分较为笼统，更多是倡议性表述而缺乏可操作的具体措施</li>
+<li class="weakness-item">检索环节固定使用 BM25，虽保证了可复现性，但也可能低估了配备更强检索器的 RAG 系统的真实上限</li>
+<li class="weakness-item">数据集局限于维基百科和 824 道题，覆盖面和领域多样性仍有提升空间</li>
+<li class="weakness-item">多步管线的最佳配置需要六次非并行推理调用，计算成本高，实际部署时的性价比存疑</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为 RAG 系统提供了更贴近真实场景的评测标尺，有助于社区衡量端到端能力而非单点性能</li>
+<li class="question-item">揭示了当前大模型在数值、表格、后处理推理上的系统性短板，为后续研究指明重点</li>
+<li class="question-item">证明了强制多步检索与推理的巨大潜力，鼓励探索更少调用次数、更高准确率的高效管线</li>
+<li class="question-item">为检索器改进（从字面匹配的 BM25 转向语义稠密检索）和推理增强（过程监督、轨迹蒸馏）提供了明确的研究抓手</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完整度、准确性和可读性都很出色的阅读报告，比喻贴切、数据翔实、洞见到位，仅在少数术语解释、能力三分法对齐和分析深度上有小幅提升空间，无需继续大改。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">报告结构清晰、数据准确、比喻生动且分析有独到之处，是一份高质量作品；主要需注意区分报告推测与论文原述，并补齐个别推理类型示例即可。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，数据准确、类比生动、结构严谨，尤其在诚实标注推断性内容和补充背景知识（BM25、DSPy 等）方面表现突出，仅需补齐少数细节即臻完善。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:48
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

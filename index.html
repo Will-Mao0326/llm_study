@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Study · 大模型学习手册与论文地图</title>
+<style>
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --text: #0f172a;
+  --muted: #475569;
+  --border: #e2e8f0;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+  --tag-bg: #f1f5f9;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.65;
+  padding: 40px 20px 72px;
+}
+.wrap { max-width: 980px; margin: 0 auto; }
+header {
+  background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+  color: #fff;
+  border-radius: 16px;
+  padding: 32px 36px;
+  margin-bottom: 28px;
+}
+header h1 { font-size: 28px; font-weight: 700; margin-bottom: 10px; }
+header p { font-size: 15px; color: #cbd5e1; max-width: 720px; }
+.section-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin: 26px 0 12px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+a.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+a.card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
+}
+.badge {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.card h2 { font-size: 17px; font-weight: 700; line-height: 1.4; }
+.card p { font-size: 13.5px; color: var(--muted); flex: 1; }
+.card .meta { font-size: 12px; color: #64748b; }
+footer {
+  margin-top: 40px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>LLM Study · 大模型学习手册与论文地图</h1>
+    <p>面向大模型算法与工程同学的离线可读学习资料集：覆盖数学基础、代码通关、架构与并行训练、训练监控指标、踩坑排查实录、数据策略与 Post-Training 论文阅读地图（全部论文解读镜像均已本地化，无外部内网依赖）。</p>
+  </header>
+
+  <div class="section-title">一、基础与架构入门</div>
+  <div class="grid">
+    <a class="card" href="llm_math_review.html">
+      <span class="badge">数学基础</span>
+      <h2>大模型数学基础复习手册</h2>
+      <p>覆盖高数、线性代数、概率统计与信息论，把梯度、矩阵乘法、Softmax、交叉熵和反向传播一次讲透。</p>
+      <div class="meta">llm_math_review.html</div>
+    </a>
+    <a class="card" href="gptpy-knowledge-checklist.html">
+      <span class="badge">代码通关</span>
+      <h2>读懂 gpt.py 需要补充的知识清单</h2>
+      <p>面向零基础到上手手写 Transformer，逐块拆解 Embedding、Self-Attention、残差连接与训练循环。</p>
+      <div class="meta">gptpy-knowledge-checklist.html</div>
+    </a>
+    <a class="card" href="ffn-moe-parallel-review.html">
+      <span class="badge">架构与并行</span>
+      <h2>FFN、MoE 与并行训练复习手册</h2>
+      <p>系统梳理 FFN / SwiGLU、MoE 路由与负载均衡损失，以及 DP / TP / PP / CP / EP 并行切分直觉。</p>
+      <div class="meta">ffn-moe-parallel-review.html</div>
+    </a>
+  </div>
+
+  <div class="section-title">二、训练监控与排障实战</div>
+  <div class="grid">
+    <a class="card" href="training-metrics.html">
+      <span class="badge">训练监控</span>
+      <h2>大模型训练指标新手手册</h2>
+      <p>讲清楚 Loss、Grad Norm、学习率、激活值异常、MoE 健康度、吞吐 TFLOPs 与 Loss Scale 看什么、为什么看、怎么算。</p>
+      <div class="meta">training-metrics.html</div>
+    </a>
+    <a class="card" href="training-pitfalls.html">
+      <span class="badge">排障复盘</span>
+      <h2>模型训练踩坑实录 · 案例与方法</h2>
+      <p>整理真实训练事故与排障方法论：从对话模板不兼容、思考标记丢失到定位流程与回归验收清单。</p>
+      <div class="meta">training-pitfalls.html</div>
+    </a>
+  </div>
+
+  <div class="section-title">三、数据策略与后训练论文地图（含 66 篇本地解读镜像）</div>
+  <div class="grid">
+    <a class="card" href="LLM-Data-Strategy-Problem-Map.html">
+      <span class="badge">数据策略</span>
+      <h2>LLM 数据策略问题地图</h2>
+      <p>按清洗去重、配比混合、课程学习、合成数据、架构耦合等主线组织，内嵌 44 篇精选论文的本地化解读镜像。</p>
+      <div class="meta">LLM-Data-Strategy-Problem-Map.html</div>
+    </a>
+    <a class="card" href="LLM-Post-Training-Reading-Map.html">
+      <span class="badge">后训练地图</span>
+      <h2>LLM Post-Training 论文阅读地图</h2>
+      <p>从 Base Model / Scaling Laws 到 SFT、RLHF、DPO、GRPO 与 Reasoning RL，配套 26 篇本地解读与总索引。</p>
+      <div class="meta">LLM-Post-Training-Reading-Map.html</div>
+    </a>
+  </div>
+
+  <footer>所有页面与论文解读镜像均为静态离线 HTML，可直接本地浏览器打开或通过 GitHub Pages 访问。</footer>
+</div>
+</body>
+</html>

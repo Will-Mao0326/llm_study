@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Post-Training 阅读地图 · 阿墨解读总索引</title>
+<style>
+:root{--bg:#faf9f6;--fg:#1a1a1a;--muted:#666;--card:#fff;--border:#e5e2db;--accent:#c8632a;--accent2:#2a6ec8;--chip:#f2efe9;}
+html[data-theme="dark"]{--bg:#16181c;--fg:#e6e6e6;--muted:#9aa0a6;--card:#1e2127;--border:#2c3038;--accent:#e8875a;--accent2:#6aa5e8;--chip:#22262d;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.7;font-size:16px}
+.wrap{max-width:860px;margin:0 auto;padding:30px 20px 80px}
+header{border-bottom:2px solid var(--accent);padding-bottom:14px;margin-bottom:18px}
+h1{font-size:24px;margin:0 0 6px}
+.sub{color:var(--muted);font-size:14px}
+h2{font-size:19px;margin:28px 0 10px;padding-left:10px;border-left:4px solid var(--accent)}
+.item{background:var(--card);border:1px solid var(--border);border-radius:9px;padding:12px 15px;margin:9px 0;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.item a.title{font-weight:600;color:var(--accent2);text-decoration:none;font-size:15px}
+.item a.title:hover{text-decoration:underline}
+.sec{color:var(--muted);font-size:13px;min-width:42px}
+.score{background:var(--accent);color:#fff;font-size:12px;padding:2px 9px;border-radius:11px;white-space:nowrap}
+.score.low{background:#a88}
+.desc{flex-basis:100%;color:var(--muted);font-size:13px;margin-top:2px}
+.toggle{position:fixed;top:14px;right:14px;background:var(--card);border:1px solid var(--border);color:var(--fg);border-radius:20px;padding:6px 13px;cursor:pointer;font-size:13px;z-index:10}
+.note{font-size:13px;color:var(--muted);margin-top:20px;border-top:1px dashed var(--border);padding-top:10px}
+.tocnt{color:var(--muted);font-size:13px;margin-bottom:6px}
+</style>
+</head>
+<body>
+<button class="toggle" id="tgl">◐ 主题</button>
+<div class="wrap">
+<header>
+<h1>LLM Post-Training 阅读地图 · 阿墨解读总索引</h1>
+<div class="sub">按 Part 组织 · 每篇附阿墨映照分数 + 镜像链接 · 共 27 篇</div>
+</header>
+<div id="content"></div>
+</div>
+<script>
+const D=[
+["Part 2 · 起点：Base Model 是怎么来的",[
+["2.1","ULMFiT — Universal Language Model Fine-tuning","8.9","a5c3dd3f_mirror.html","第一个把「预训练+微调」范式搬到 NLP，确立无标注文本是资产"],
+["2.2","GPT-1 — Improving LU by Generative Pre-Training","8.9","6b0e670e_mirror.html","生成式预训练+监督微调统一多任务，SFT 讨论的地基"],
+["2.3","GPT-2 — Unsupervised Multitask Learners","8.4","a1d6ee8b_mirror.html","只靠规模+prompt 做任务，WebText 弱信号筛语料"],
+["2.4","GPT-3 — Language Models are Few-Shot Learners","7.4","c0f3078c_mirror.html","In-context Learning，够大就少微调；与 InstructGPT 形成反差"],
+["2.5","Scaling Laws (Kaplan 2020)","8.6","c35e9e8b_mirror.html","唯参数论源头，Chinchilla 要纠正的那篇"],
+["2.5","Chinchilla (Hoffmann 2022) · 阿墨版","6.8","bb0d0c98_mirror.html","20 token/参数配比，70B 打赢 280B"],
+["2.5","Chinchilla · 丹秘深度版 ★","自写","chinchilla-compute-optimal-deepdive.html","背景/问题/方法/收益完整版，含 loss 公式与 Kaplan 分歧根因"],
+]],
+["Part 3 · Instruction Tuning：把 Base 变成能听话的模型",[
+["3.1","T5 — Exploring the Limits of Transfer Learning","7.4","6724a83c_mirror.html","一切任务都是 Text→Text，格式统一是数据混配前提"],
+["3.2","FLAN — Finetuned LMs Are Zero-Shot Learners","8.3","32deea25_mirror.html","多任务指令微调带来零样本泛化"],
+["3.3","FLAN-PaLM — Scaling Instruction-Finetuned LMs","7.6","d78209f2_mirror.html","指令微调规模化+CoT 保推理"],
+]],
+["Part 4 · SFT 数据怎么造",[
+["4.1","Self-Instruct","8.6","53113b71_mirror.html","合成数据开山之作，关键在过滤环节"],
+["4.3","Evol-Instruct / WizardLM","8.4","0140db1c_mirror.html","把简单指令逐步复杂化，主动制造难度"],
+["4.4","LIMA","8.7","ca95911c_mirror.html","1000 条精挑数据+表面对齐假说"],
+]],
+["Part 5 · Preference Learning 源头（RLHF 前史）",[
+["5.1","Deep RL from Human Preferences (Christiano 2017)","8.8","9d058d28_mirror.html","RLHF 史前源头，用人类偏好当信号"],
+["5.2","Fine-Tuning LMs from Human Preferences (Ziegler 2019)","8.6","02b59baa_mirror.html","RLHF 开山作，偏好+奖励模型+PPO 用到 LM"],
+["5.3","Learning to Summarize from HF (Stiennon 2020)","8.5","f9b0b14b_mirror.html","RLHF 用到真实生成任务，通往 InstructGPT"],
+]],
+["Part 6 · InstructGPT：三阶段范式定型",[
+["6.1","InstructGPT (Ouyang 2022)","6.8","0d747633_mirror.html","SFT→奖励模型→PPO 三阶段，ChatGPT 前身"],
+]],
+["Part 7 · Preference Optimization：PPO 到 DPO",[
+["7.1","PPO (Schulman 2017)","8.7","261485c2_mirror.html","RLHF 策略优化主力，裁剪技巧让 RL 又稳又简单"],
+["7.2","DPO (Rafailov 2023)","8.7","579882e7_mirror.html","跳过奖励模型+PPO，偏好数据一步微调"],
+]],
+["Part 8 · AI Feedback",[
+["8.1","Constitutional AI (Bai 2022)","7.3","8a3babae_mirror.html","用一套原则让 AI 自我批评改写，RLAIF 起点"],
+]],
+["Part 9 · 可验证奖励与 Reasoning RL",[
+["9.2","Let's Verify Step by Step (Lightman 2023)","8.7","b25b819b_mirror.html","过程监督 vs 结果监督，PRM 关键篇"],
+["9.3","DeepSeekMath / GRPO (2024)","8.4","0d033439_mirror.html","GRPO 去掉 value 网络，reasoning RL 算法基石"],
+["9.4","DeepSeek-R1 (2025)","8.6","32d6928c_mirror.html","纯 RL 涌现推理能力，2025 标志性工作"],
+]],
+["扩展篇 · 架构/宽度（地图主线之外）",[
+["架构","MoR — Mixture-of-Recursions","8.3","926c4417_mirror.html","深度复用，token 级路由递归次数"],
+["架构","Ouro — Looped Language Models","8.4","6346673e_mirror.html","循环 Transformer 预训练到 7.7T"],
+["宽度","Artetxe — MoE (2112.10684)","8.7","2cb2fa77_mirror.html","稀疏专家扩参，宽度路线"],
+]],
+];
+const c=document.getElementById('content');
+D.forEach(([sec,items])=>{
+  const h=document.createElement('h2');h.textContent=sec;c.appendChild(h);
+  const cnt=document.createElement('div');cnt.className='tocnt';cnt.textContent=items.length+' 篇';c.appendChild(cnt);
+  items.forEach(([s,t,sc,u,d])=>{
+    const it=document.createElement('div');it.className='item';
+    const low=(sc!=='自写'&&parseFloat(sc)<7.5)?' low':'';
+    it.innerHTML=`<span class="sec">§${s}</span>`+
+      `<a class="title" href="${u}" target="_blank" rel="noopener">${t}</a>`+
+      `<span class="score${low}">${sc==='自写'?'★自写':'映照 '+sc}</span>`+
+      `<div class="desc">${d}</div>`;
+    c.appendChild(it);
+  });
+});
+const T=document.getElementById('tgl');
+function apply(t){document.documentElement.setAttribute('data-theme',t);}
+let saved=localStorage.getItem('theme');
+if(!saved){saved=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';}
+apply(saved);
+T.onclick=()=>{let cur=document.documentElement.getAttribute('data-theme');let nx=cur==='dark'?'light':'dark';apply(nx);localStorage.setItem('theme',nx);};
+const nt=document.createElement('div');nt.className='note';
+nt.textContent='映照分为阿墨解读质量评分（满分 10）。低于 7.5 的标灰。Chinchilla 深度版为丹秘基于论文原文自写。本索引由丹秘整理，链接直达阿墨镜像。';
+c.appendChild(nt);
+</script>
+</body>
+</html>

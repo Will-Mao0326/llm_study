@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 合成继续预训练：用EntiGraph让语言模型高效学习小众知识</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 合成继续预训练：用EntiGraph让语言模型高效学习小众知识">
+<meta property="og:description" content="作者提出用一个强模型把只有130万词的小语料&quot;改写扩写&quot;成4.55亿词的多样化合成语料，再拿它继续训练语言模型，从而让模型高效记住这些小众知识，效果随合成数据量呈对数线性增长。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出用一个强模型把只有130万词的小语料&quot;改写扩写&quot;成4.55亿词的多样化合成语料，再拿它继续训练语言模型，从而让模型高效记住这些小众知识，效果随合成数据量呈对数线性增长。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">合成继续预训练：用EntiGraph让语言模型高效学习小众知识</div>
+  <div class="hero-meta">Zitong Yang, Neil Band, Shuangping Li, Emmanuel Candès, Tatsunori Hashimoto（斯坦福大学） | arXiv:2409.07431v2 [cs.LG]</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理方向）</span>
+    <span class="tag">合成数据</span> <span class="tag">继续预训练</span> <span class="tag">知识图谱</span> <span class="tag">数据效率</span> <span class="tag">RAG</span> <span class="tag">语言模型</span>
+  </div>
+  <div class="hero-sentence">作者提出用一个强模型把只有130万词的小语料"改写扩写"成4.55亿词的多样化合成语料，再拿它继续训练语言模型，从而让模型高效记住这些小众知识，效果随合成数据量呈对数线性增长。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2409.07431" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 22 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机：为什么语言模型"学东西"这么费数据
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一个反常识的事实</h4>
+<p>今天的大语言模型很会&quot;记知识&quot;，但它们记知识的效率其实低得惊人。</p>
+<p>作者给出一个对比数据，非常直观：<strong>一个13岁的孩子，一辈子接触的文字还不到1亿个词，就已经掌握了大量世界知识；而最先进的开源模型，却要在15万亿个词上训练。</strong> 换句话说，机器&quot;读书&quot;的量是人类的十几万倍，才能达到差不多的知识水平。</p>
+<p>为什么这么费？根本原因在于<strong>同一个事实，模型往往要见到成百上千种不同的表述方式才能真正&quot;学会&quot;</strong>。研究者甚至发现了所谓的&quot;反转诅咒&quot;（reversal curse）：如果模型只学过&quot;A是B&quot;，它居然答不出&quot;B是A&quot;。这说明模型不是在理解，而更像是在死记硬背它见过的具体句子。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<h4 class="md-h3">问题出在哪里：尾部知识</h4>
+<p>这种低效在读大规模互联网数据时还不明显——因为常识性内容在网上被反复表述过无数次，模型见得多，自然学得会。</p>
+<p>但真正的麻烦出现在<strong>&quot;分布的尾部&quot;</strong>：那些只在小型私有领域里出现、或者整个互联网上只出现过一两次的小众知识。比如一家公司的内部文档、一个新兴数学分支的少数几本权威教材。这类知识<strong>每个事实可能只出现一次</strong>，模型根本没机会&quot;多看几遍&quot;。</p>
+<p>为什么尾部知识特别值得关注？作者点出两个层面的原因：</p>
+<ol class="md-list" start="1">
+<li><strong>研究层面</strong>：大模型已经把公开常识学得差不多了，未来的进步只能靠啃这些难啃的尾部数据。</li>
+<li><strong>现实层面</strong>：有研究预测，<strong>到2028年，公开的人类文本数据就会被消耗殆尽</strong>。到那时，想继续提升模型，就必须想办法从有限的存量数据里榨出更多知识。</li>
+</ol>
+<p>直觉上，这就像一个学霸把课本知识都背完之后，想再进步，就得去研究那些冷门、没人整理过的专业资料——而这些资料恰恰最难学。</p>
+<h4 class="md-h3">一个失败的朴素方案</h4>
+<p>最直接的想法是：既然模型需要&quot;多样的表述&quot;，那我把小语料反复改写（paraphrase）成很多个版本不就行了？</p>
+<p>作者试了，但发现<strong>这条路走不通</strong>。反复改写产生的增量数据，价值很快就衰减了，下游性能提升非常有限。原因在于：<strong>单纯的改写并没有真正增加知识表述的多样性</strong>——它只是把同一句话换个说法，而没有像真实世界的学习材料那样提供更深的分析和应用。</p>
+<p>作者用线性代数打了个绝妙的比方：网上的讲义、Stack Exchange上的讨论、SVD的Python实现，这些之所以有价值，不是因为它们&quot;重写&quot;了教材，而是因为它们从不同角度<strong>深入分析和应用</strong>了同样的概念。改写做不到这一点。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">语言模型记知识极其低效：人类不到1亿词，模型却要15万亿词</span> | <span class="highlight-tag">"反转诅咒"揭示模型更像死记硬背而非真正理解</span> | <span class="highlight-tag">真正的挑战在于只出现一两次的"尾部知识"</span> | <span class="highlight-tag">预测2028年公开人类文本将被耗尽，倒逼从存量数据榨取更多知识</span> | <span class="highlight-tag">简单反复改写无法提供足够的知识表述多样性，效果很快衰减</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">13岁人类接触<1亿tokens，SOTA开源模型训练于15万亿tokens</span> | <span class="data-tag">Villalobos等预测2028年公开人类文本将被耗尽</span> | <span class="data-tag">Allen-Zhu & Li：每个事实需数千个样本才能被模型习得</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心方法：合成继续预训练与EntiGraph算法
+            </h3>
+            <div class="section-content"><h4 class="md-h3">核心思路：先造数据，再学习</h4>
+<p>面对小语料学不动的困境，作者的方案分两步走，他们称之为<strong>合成继续预训练</strong>（synthetic continued pretraining，简称 synthetic CPT）：</p>
+<ol class="md-list" start="1">
+<li><strong>第一步</strong>：用一个合成算法，把小小的源语料 Dsource 转化成一个大得多、也更好学的合成语料 Dsynth。</li>
+<li><strong>第二步</strong>：不再直接训练原始小语料，而是拿这个合成出来的大语料去做继续预训练。</li>
+</ol>
+<p>用公式表达就是一个映射：<strong>Asynth: Dsource → Dsynth</strong></p>
+<p>这里有个自然的担忧：让语言模型来造数据，它会不会&quot;胡编乱造&quot;（hallucinate）？作者的应对办法是——<strong>让合成过程始终以源文档为条件（grounded）</strong>，也就是造数据时必须&quot;看着原文&quot;生成，这样能大幅提高合成数据的忠实度。</p>
+<h4 class="md-h3">EntiGraph：以实体为中心的两步走</h4>
+<p>那具体怎么造数据？作者提出的算法叫 <strong>EntiGraph</strong>。它的核心巧思是：<strong>把&quot;生成多样文本&quot;这个难题，外包给一个组合结构——实体之间的知识图谱。</strong></p>
+<p>直觉上，这就像一个学生读完一本线性代数教材后，不是简单地抄写课本，而是主动去梳理&quot;向量和线性空间是什么关系&quot;、&quot;SVD和特征值有什么联系&quot;，把知识点两两、三三地串联起来写成笔记。</p>
+<p>EntiGraph 具体分两步（对应两个prompt）：</p>
+<p><strong>第一步：实体抽取（Entity Extraction）</strong></p>
+<p>先让语言模型从文档中找出所有重要的&quot;实体&quot;——人名、地名、概念等等。比如一本线性代数教材，会抽出 {线性空间、向量、SVD……} 这样一批实体。</p>
+<p><strong>第二步：关系分析（Relation Analysis）</strong></p>
+<p>然后，从这些实体里挑出若干个子集（作者实际操作时生成了所有的&quot;实体对&quot;和&quot;实体三元组&quot;），让模型描述它们在原文语境下是什么关系。</p>
+<p>比如给定&quot;线性空间&quot;和&quot;向量&quot;两个实体，模型会生成类似&quot;根据教材，向量是线性空间中的一个元素……&quot;这样的文本。</p>
+<p>把所有这些生成的文本收集起来，就构成了 EntiGraph 的输出语料。</p>
+<h4 class="md-h3">为什么这样做更聪明</h4>
+<p>本质上，EntiGraph 是在<strong>逐步&quot;填满&quot;源文档背后隐含的那张知识图谱</strong>。原文里可能只散落着（A,B）和（B,C）的关系，模型直接学原文，往往只学到这两条边，却推不出A和C的联系。而EntiGraph通过系统地遍历实体之间的组合关系，把这些潜在的连接都显式地写出来，让模型有机会学到。</p>
+<p>换句话说，<strong>多样性不是靠随机改写&quot;碰&quot;出来的，而是靠实体图谱的组合结构&quot;算&quot;出来的</strong>——这正是它优于简单改写的关键。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_img_0.png" alt="一张概念示意图，展示知识图谱的&amp;quot;填充&amp;quot;过程：左侧是稀疏的原始图（只有几条实线连接实体节点A-B、B-C），右侧是密集的图（新增大量虚线连接，包括推导出的A-C连接），中间用箭头标注&amp;quot;EntiGraph遍历实体对和三元组&amp;quot;，整体采用蓝白配色的学术风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示知识图谱的&amp;quot;填充&amp;quot;过程：左侧是稀疏的原始图（只有几条实线连接实体节点A-B、B-C），右侧是密集的图（新增大量虚线连接，包括推导出的A-C连接），中间用箭头标注&amp;quot;EntiGraph遍历实体对和三元组&amp;quot;，整体采用蓝白配色的学术风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">合成CPT分两步：先把小语料合成大语料，再对合成语料继续预训练</span> | <span class="highlight-tag">关键设计：合成过程以源文档为条件，抑制模型胡编乱造</span> | <span class="highlight-tag">EntiGraph把生成多样文本的难题外包给实体知识图谱这一组合结构</span> | <span class="highlight-tag">算法两步走：实体抽取 + 关系分析（遍历实体对与三元组）</span> | <span class="highlight-tag">多样性来自图谱的组合关系，而非随机改写</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验中对所有实体对(pair)和三元组(triplet)生成合成文档</span> | <span class="data-tag">完整prompt见论文附录G.1</span></div>
+            <div class="sec-formulas"><div class="formula-item">Asynth: Dsource → Dsynth （公式1，合成数据生成的抽象映射）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                实验设置：如何公平地检验"模型真学会了"
+            </h3>
+            <div class="section-content"><h4 class="md-h3">为什么需要一个特殊的实验场</h4>
+<p>要验证&quot;合成数据是否真的让模型学到了知识&quot;，直接从头预训练一个模型代价太高了。作者巧妙地设计了一个<strong>低成本但可信的评估框架</strong>，基于一个现成的阅读理解数据集 QuALITY。</p>
+<h4 class="md-h3">数据集：故意选&quot;冷门&quot;的书</h4>
+<p><strong>源语料 Dsource</strong>：来自 QuALITY 数据集，包含 <strong>265 篇文章和短篇书籍</strong>，题材从科幻小说到新闻报道，平均每篇约5000个词，总共约 <strong>130万个词</strong>。</p>
+<p>为什么选这些？因为要检验&quot;学新知识&quot;，就必须选那些<strong>模型在预训练时没怎么见过的冷门内容</strong>。如果选的是热门维基百科条目，模型早就会了，实验就没意义了。</p>
+<p><strong>测试问题 Qtest</strong>：每篇文章配有10-20道选择题。但这些题目原本是&quot;开卷&quot;设计的，问法常常预设了阅读语境（比如&quot;作者对……怎么看？&quot;）。作者做了一个关键处理：<strong>给每道题补上文章标题和作者信息</strong>，改成&quot;在《某文章》（某作者著）的语境下，作者对……怎么看？&quot;——这样问题在没有原文时也不会有歧义。最终得到 <strong>4609 道无歧义的测试题</strong>。</p>
+<h4 class="md-h3">闭卷 vs 开卷</h4>
+<p>这里有个核心区分：</p>
+<ul class="md-list">
+<li><strong>闭卷设定</strong>（主实验）：答题时<strong>不许</strong>模型看原文，纯靠训练时记进参数里的知识。这检验的是&quot;参数化知识&quot;到底学得怎么样。</li>
+<li><strong>开卷设定</strong>（§5）：答题时<strong>允许</strong>模型同时看原文和问题，用来检验参数化知识能否和检索（RAG）配合。</li>
+</ul>
+<h4 class="md-h3">先验证一下：这些书真的够冷门吗</h4>
+<p>作者做了一个巧妙的&quot;预检&quot;：直接测 GPT-3.5 和 GPT-4 在这些题上的表现。</p>
+<p>结果很说明问题：</p>
+<ul class="md-list">
+<li><strong>闭卷</strong>（不给原文）：GPT-3.5 只有 <strong>44.81%</strong>，GPT-4 也只有 <strong>51.30%</strong></li>
+<li><strong>开卷</strong>（给全文）：GPT-3.5 飙到 <strong>72.60%</strong>，GPT-4 飙到 <strong>86.09%</strong></li>
+</ul>
+<p>给不给原文，成绩相差约30个百分点。这个巨大的落差恰恰证明：<strong>这些书确实足够冷门，模型没提前&quot;背&quot;过，是检验新知识学习的理想测试场。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基于QuALITY数据集设计低成本、可信的评估框架，避免从头预训练的高昂成本</span> | <span class="highlight-tag">刻意选择模型预训练时罕见的冷门内容作为源语料</span> | <span class="highlight-tag">通过补充标题和作者信息，把开卷题改造成无歧义的闭卷题</span> | <span class="highlight-tag">闭卷vs开卷的双重设定，分别检验参数化知识与检索的配合</span> | <span class="highlight-tag">GPT给不给原文相差约30%，证明语料足够冷门</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">源语料：265篇文章/书籍，平均约5000 tokens，总计约130万 tokens</span> | <span class="data-tag">测试集：4609道无歧义选择题</span> | <span class="data-tag">GPT-3.5闭卷44.81%，GPT-4闭卷51.30%</span> | <span class="data-tag">GPT-3.5开卷72.60%，GPT-4开卷86.09%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                主要结果：准确率随合成数据量对数线性增长
+            </h3>
+            <div class="section-content"><h4 class="md-h3">实验规模</h4>
+<p>作者用 <strong>GPT-4-turbo</strong> 作为造数据的模型，把130万词的 QuALITY 语料（称为&quot;Raw corpus&quot;）扩写成了 <strong>4.55亿词的合成语料</strong>（称为&quot;EntiGraph corpus&quot;）。然后用它对 <strong>Llama 3 8B</strong> 做2轮继续预训练（并混入RedPajama数据做&quot;回放&quot;以防遗忘）。这个模型被称为 <strong>EntiGraph CPT</strong>。</p>
+<h4 class="md-h3">核心发现：漂亮的对数线性曲线</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig2.png" alt="Figure 2 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>最关键的结果是：<strong>随着合成数据量增加，QA准确率呈对数线性（log-linear）增长，一直持续到4.55亿词都没有饱和。</strong></p>
+<p>具体数字：Llama 3 8B 基座模型闭卷准确率是 <strong>39.49%</strong>，经过 EntiGraph CPT 后提升到 <strong>56.22%</strong>——提升了近17个百分点，甚至<strong>超过了GPT-4的闭卷成绩（51.30%）</strong>。</p>
+<p>这个&quot;超过GPT-4&quot;的结果很重要：它说明性能提升<strong>不能简单归因于&quot;从GPT-4那里蒸馏知识&quot;</strong>，因为学生已经超过了老师的闭卷水平。</p>
+<h4 class="md-h3">两个基线为什么都输了</h4>
+<p>作者设置了两个对照组，结果都不理想：</p>
+<p><strong>Raw CPT（直接训练原始130万词）</strong>：不但没提升，反而<strong>比基座模型还差</strong>。作者分析有两个原因：一是原始语料分布太窄，猛训会损害模型的整体英语能力；二是知识表述缺乏多样性，加上&quot;反转诅咒&quot;，模型学不到什么。</p>
+<p><strong>Rephrase CPT（反复改写基线）</strong>：扩展性很差。作者在生成到3800万词时就停手了，因为此时它和EntiGraph的差距已经很明显，且增长趋势明显更慢。这再次印证了前面的判断——<strong>光靠改写，多样性不够，规模化就失败</strong>。</p>
+<h4 class="md-h3">三个增长阶段</h4>
+<p>作者观察到准确率曲线大致呈&quot;混合指数&quot;形状，可分为三个阶段：<strong>(i) 线性快速增长 → (ii) 对数线性增长 → (iii) 渐近平台</strong>。这个形状后面会用数学模型专门解释。</p>
+<h4 class="md-h3">额外能力：指令跟随与摘要</h4>
+<p>作者进一步对 EntiGraph CPT 做了指令微调，得到 <strong>EntiGraph Instruct</strong>。测试发现，这个模型能在<strong>完全不看原文</strong>的情况下完成与 QuALITY 书籍相关的开放式任务，比如：</p>
+<ul class="md-list">
+<li>根据标题和作者摘要某篇文章（显式引用）</li>
+<li>回答&quot;美国牙科行业如何变化&quot;这类问题（隐式引用，说明知识确实存进了参数）</li>
+<li>甚至跨文章对比（比如对比作者对牙科和电影《搏击俱乐部》的评论）——尽管EntiGraph在造数据时从不把两篇文章放一起，模型却能用参数化知识推理它们的交互。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig3.png" alt="Figure 3 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>在<strong>闭卷摘要</strong>的定量评估上（用GPT-4把摘要拆成原子声明，判断真假和是否切题），结果很有说服力：当要求写更详细的摘要时，<strong>Raw Instruct 会不断胡编、假声明暴增而切题内容几乎不增</strong>；而 <strong>EntiGraph Instruct 能随摘要变长产生更多切题声明，假声明只小幅增加</strong>，水平接近 GPT-3.5 和 GPT-4。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EntiGraph CPT准确率随合成token数对数线性增长，直到4.55亿词仍未饱和</span> | <span class="highlight-tag">闭卷准确率从39.49%提升至56.22%，超过GPT-4闭卷的51.30%</span> | <span class="highlight-tag">超过GPT-4说明性能提升不能简单归因于知识蒸馏</span> | <span class="highlight-tag">Raw CPT反而不如基座，Rephrase CPT扩展性差——印证多样性是关键</span> | <span class="highlight-tag">指令微调后能完成摘要、隐式引用、跨文章对比等开放任务</span> | <span class="highlight-tag">闭卷摘要中EntiGraph假声明率远低于Raw Instruct，接近GPT水平</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-4-turbo把130万词扩写成4.55亿词合成语料</span> | <span class="data-tag">基座Llama 3 8B：39.49% → EntiGraph CPT：56.22%</span> | <span class="data-tag">Rephrase基线在3800万词处停止，趋势明显更慢</span> | <span class="data-tag">EntiGraph CPT用RedPajama回放训练2个epoch</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                开卷设定：参数化知识与RAG互补而非互斥
+            </h3>
+            <div class="section-content"><h4 class="md-h3">为什么要测RAG</h4>
+<p>在很多实际场景里，答题时其实是能拿到原始文档的。这种&quot;开卷&quot;场景下，最主流的做法是<strong>检索增强生成（RAG）</strong>——先从文档库里检索出相关片段，再放进prompt让模型回答。RAG的优点很多：不用微调、支持文档更新、召回率高。</p>
+<p>于是一个自然的问题冒出来了：<strong>EntiGraph学到的参数化知识，和RAG检索到的非参数化知识，到底是重复的还是互补的？</strong> 如果是重复的，那EntiGraph在有原文时就没用了；如果是互补的，两者叠加会更强。</p>
+<h4 class="md-h3">RAG流程</h4>
+<p>作者搭建了一套遵循业界最佳实践的RAG管线：用 OpenAI 的 text-embedding-3-large 做嵌入，FAISS 做相似度检索，Cohere 的 rerank-english-v3.0 做重排序，最后把检索片段放进少样本思维链prompt。</p>
+<h4 class="md-h3">关键结果：1+1&gt;1</h4>
+<p>结果非常清晰：</p>
+<table class="md-table"><thead><tr>
+<th>配置</th>
+<th>准确率</th>
+<th>Recall@8</th>
+</tr></thead><tbody>
+<tr>
+<td><strong>EntiGraph CPT + RAG</strong></td>
+<td><strong>62.60%</strong></td>
+<td>99.63%</td>
+</tr>
+<tr>
+<td>Llama 3 8B Base + RAG</td>
+<td>60.35%</td>
+<td>99.63%</td>
+</tr>
+<tr>
+<td>GPT-4 + Oracle RAG（上限）</td>
+<td>86.09%</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>GPT-3.5 + Oracle RAG</td>
+<td>72.60%</td>
+<td>100%</td>
+</tr>
+</tbody></table>
+<p><strong>在同样接入RAG的情况下，EntiGraph CPT（62.60%）明显优于基座Llama 3 8B（60.35%）。</strong> 这直接证明：合成CPT内化的知识，和RAG检索的知识是<strong>互补的</strong>——两者可以叠加。</p>
+<h4 class="md-h3">更惊人的对比</h4>
+<p>作者还做了一个漂亮的换算，凸显参数化知识的威力：</p>
+<ul class="md-list">
+<li>给基座模型加RAG，准确率提升 <strong>20.86%</strong>（39.49% → 60.35%）</li>
+<li>用EntiGraph做继续预训练（完全不看原文），准确率提升 <strong>16.73%</strong>（39.49% → 56.22%）</li>
+</ul>
+<p>换句话说，<strong>EntiGraph继续预训练单靠参数化知识，就拿到了RAG约80%的性能增益</strong>——而且这还是在RAG召回率近乎完美（99.63%）的情况下。这说明即便在RAG占尽优势的场景，EntiGraph也能贡献独立的价值。</p>
+<p>作者由此总结出一套小语料QA的新配方：<strong>(1) 合成数据增强 → (2) 继续预训练 → (3) RAG</strong>，三者层层叠加。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">参数化知识（EntiGraph）与非参数化知识（RAG）被证明是互补而非重复</span> | <span class="highlight-tag">同样接RAG，EntiGraph CPT达62.60%，优于基座的60.35%</span> | <span class="highlight-tag">EntiGraph单靠参数化知识就拿到RAG约80%的性能增益</span> | <span class="highlight-tag">即便RAG召回率近乎完美，EntiGraph仍贡献独立价值</span> | <span class="highlight-tag">提出小语料QA新配方：合成增强 + 继续预训练 + RAG</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">EntiGraph CPT + RAG：62.60%，Recall@8=99.63%</span> | <span class="data-tag">Llama 3 8B Base + RAG：60.35%，Recall@8=99.63%</span> | <span class="data-tag">GPT-4 + Oracle RAG：86.09%（性能上限）</span> | <span class="data-tag">RAG给基座带来+20.86%，EntiGraph CPT带来+16.73%（约为RAG增益的80%）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                理论分析：用图上随机过程解释扩展规律
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一个耐人寻味的问题</h4>
+<p>先想一个看似矛盾的事：EntiGraph只是在&quot;重写&quot;源文档的事实内容，<strong>它并没有凭空添加任何超出原文的新信息</strong>。那为什么重写一下就能提升性能呢？</p>
+<p>作者的核心论点是：<strong>EntiGraph不是无中生有地创造知识，而是把原文的知识&quot;重新排列&quot;成一种更好学的布局。</strong></p>
+<p>用前面提过的例子：原文里（A,B）出现在某些句子、（B,C）出现在另一些句子。模型直接学原文，会学到A-B和B-C两条关系，却推不出A-C的关系。EntiGraph做的就是把这些潜在的连接显式地摊开来。</p>
+<h4 class="md-h3">玩具模型：把知识看成一张图</h4>
+<p>为了严格分析，作者搭了一个简化的数学模型：</p>
+<ul class="md-list">
+<li>用 <strong>V</strong> 表示所有实体的集合，源文档就是一堆已知的关系对。</li>
+<li>假设每一对关系独立地以概率 <strong>p = λ/V</strong> 出现在源文档里（λ&gt;1为常数）。</li>
+<li>把&quot;学习知识&quot;建模为<strong>记忆过程</strong>：用一个 0/1 矩阵 M 表示模型知道哪些关系。M(x,y)=1 表示模型&quot;知道&quot;x到y的关系。直接训练原文，就是把原文出现的关系对应位置全置为1。</li>
+</ul>
+<h4 class="md-h3">EntiGraph的合成过程 = 图上的广度优先搜索</h4>
+<p>作者把EntiGraph的关系分析步骤，形式化为在图上做<strong>广度优先搜索（BFS）</strong>：</p>
+<p>每一步随机挑一对实体 (xt, yt)，然后在原始图 M0 上从 xt 出发做BFS。<strong>如果存在一条路径能从 xt 连到 yt，就把这条路径上的所有关系都补进矩阵</strong>；如果没路径可通，就什么都不做。</p>
+<p>这里的时间步 t 就类比于模型生成的合成token数量，而模型的知识量就等于矩阵 Mt 里&quot;1&quot;的比例，作者称之为<strong>链接密度（link density）</strong>，记作 Acc(Mt)——这正是用来模拟QuALITY测试准确率的。</p>
+<h4 class="md-h3">混合指数：三阶段增长的数学根源</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig4.png" alt="Figure 4 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>作者先证明了严格的<strong>上下界定理</strong>（Theorem 1）：Acc(Mt) 可以被两个增长速率不同的指数函数夹在中间。但要注意，被两个指数夹住并不意味着它本身就是指数增长。</p>
+<p>通过泊松分支过程（Poisson branching process）近似，作者进一步推导出准确率的解析形式——一个<strong>混合指数（mixture-of-exponential）</strong>函数（论文公式2）：</p>
+<p>$$Acc(M_t) \sim p + C\left(1 - \sum_{k=1}^{\infty}\mu(k)(1-a_k)^t\right)$$</p>
+<p>这个公式的直觉解释很精彩：</p>
+<ul class="md-list">
+<li>参数 <strong>C</strong> 决定了 t→∞ 时的最终知识上限，它由原始图中&quot;可达顶点对&quot;的比例决定。本质上，这就是原文的&quot;演绎闭包&quot;——所有能从原文推导出来的事实。如果某些事实根本推不出来，准确率就永远到不了1。</li>
+<li><strong>混合</strong>的来源：想象从某个顶点做BFS。离根近的顶点，有很多条路径经过它，每轮迭代都很可能被补进来（增长快）；离根远的顶点，路径少，被补进来的概率低（增长慢）。不同顶点对有不同的指数增长率，混合在一起就形成了这个形状。</li>
+</ul>
+<h4 class="md-h3">三个阶段</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig5.png" alt="Figure 5 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>作者证明存在两个时间点 t1 &lt; t2，把增长过程分为三段：</p>
+<ol class="md-list" start="1">
+<li><strong>线性快速增长</strong>（0 ≤ t ≤ t1）：Θ(p+t)</li>
+<li><strong>对数线性增长</strong>（t1 ≤ t ≤ t2）：Θ(log t)</li>
+<li><strong>渐近平台</strong>（t ≥ t2）：Θ(1)</li>
+</ol>
+<p><strong>这个三阶段形状和实验中观察到的EntiGraph准确率曲线高度吻合</strong>（见图4），从理论上解释了为什么会出现那条漂亮的对数线性曲线。这是全文一个非常有分量的理论贡献：它不只是拟合数据，而是从&quot;知识重排&quot;的机制出发，推导出了扩展规律的形状。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心论点：EntiGraph不创造新知识，而是把知识重新排列成更好学的布局</span> | <span class="highlight-tag">用图上随机过程建模：学习=记忆，合成=图上的广度优先搜索</span> | <span class="highlight-tag">严格证明Acc(Mt)可被两个不同增长率的指数函数上下夹逼（Theorem 1）</span> | <span class="highlight-tag">通过泊松分支过程近似推导出混合指数解析形式（公式2）</span> | <span class="highlight-tag">混合指数天然分为线性、对数线性、平台三个阶段，与实验曲线高度吻合</span> | <span class="highlight-tag">最终知识上限C由原文的"演绎闭包"（可达顶点对比例）决定</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型假设：关系对独立出现概率p=λ/V，λ>1</span> | <span class="data-tag">图5仿真参数：V=100，p=0.03</span> | <span class="data-tag">混合指数拟合与实验数据吻合至4.55亿合成token（图4）</span> | <span class="data-tag">三阶段：Θ(p+t) → Θ(log t) → Θ(1)</span></div>
+            <div class="sec-formulas"><div class="formula-item">Acc(Mt) = E[‖Mt‖₁|M0] / (V(V-1))  （链接密度定义）</div><div class="formula-item">Acc(Mt) ~ p + C(1 - Σ μ(k)(1-a_k)^t)  （公式2，混合指数扩展规律）</div><div class="formula-item">Theorem 1: (p+Cλ(1-C_LB^t))(1-ε) ≤ Acc(Mt) ≤ (p+Cλ(1-C_UB^t))(1+ε)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                局限性、未来方向与总结
+            </h3>
+            <div class="section-content"><h4 class="md-h3">两个诚实的局限</h4>
+<p>作者对方法的边界很坦诚，主要有两点：</p>
+<p><strong>1. 幻觉风险</strong></p>
+<p>既然EntiGraph用语言模型来造数据，就存在&quot;编造出原文里没有的虚假关系&quot;的风险。虽然生成过程以原文为条件，但这<strong>依赖一个假设：造数据的模型足够强，能忠实生成</strong>。作者手动读了几本书、抽查了部分合成数据，没发现事实错误——他们认为这归功于用了足够强的 GPT-4-turbo。但也坦言，<strong>如果换成复杂研究论文这类更难的内容，模型可能更容易产生幻觉</strong>。</p>
+<p><strong>2. 尚不能&quot;自举&quot;（bootstrapping）</strong></p>
+<p>有人可能担心：性能提升是不是纯粹来自&quot;蒸馏GPT-4的知识&quot;？闭卷结果已经反驳了这点（学生超过了老师）。但作者也承认，<strong>目前的方法还做不到自举</strong>——即用模型给自己生成合成数据来学习一个小众领域。这被列为激动人心的未来工作。</p>
+<h4 class="md-h3">未来方向</h4>
+<p><strong>突破真实数据的天花板</strong>：人类写的文本正在被快速耗尽（预测2028年公开文本用尽）。EntiGraph证明了能从小语料里榨取更多知识，这可能帮助我们学习专有数据集或只出现一两次的尾部知识。一个开放问题是：这类方法能否更普遍地提升标准预训练数据的效率，且不依赖更强的外部模型？</p>
+<p><strong>替代长上下文模型</strong>：在很多查询共享同一长前缀的场景（比如企业专有文档），与其每次都用长上下文处理，不如<strong>先对这个前缀做继续预训练，把知识内化进权重</strong>，之后只需对短查询做标准注意力。这相当于付一次固定训练成本，把前缀知识&quot;摊销&quot;进模型。作者的方法把继续预训练从100亿-1000亿token的规模，一路下探到了仅130万token，让这种&quot;内化共享前缀&quot;变得实际可行。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_img_1.png" alt="一张展望性的示意图，左侧展示传统方式（每次查询都携带庞大的长上下文文档，用红色标注高计算成本），右侧展示新方式（文档知识已通过继续预训练内化进模型权重，查询变短，用绿色标注低成本），中间用箭头连接并标注&amp;quot;知识摊销进权重&amp;quot;，采用简洁的对比布局" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展望性的示意图，左侧展示传统方式（每次查询都携带庞大的长上下文文档，用红色标注高计算成本），右侧展示新方式（文档知识已通过继续预训练内化进模型权重，查询变短，用绿色标注低成本），中间用箭头连接并标注&amp;quot;知识摊销进权重&amp;quot;，采用简洁的对比布局</figcaption>
+</figure></p>
+<h4 class="md-h3">总结</h4>
+<p>用下一个词预测做继续预训练，教模型新知识非常有效——但过去只在拥有100亿-1000亿+token的宽泛、数据丰富的领域成功过。</p>
+<p>这篇工作的核心贡献，是把继续预训练<strong>下探到仅约100万token的小型专业语料</strong>：先把小语料转化成一个包含多样知识表述的大合成语料，再在其上继续预训练。</p>
+<p>三个关键成果值得记住：</p>
+<ol class="md-list" start="1">
+<li>EntiGraph在闭卷QA上展现出持续的对数线性扩展（直到4.55亿token），而基线要么无提升要么早早饱和；</li>
+<li>学到的参数化知识能与指令微调、与RAG检索的非参数化知识良好组合；</li>
+<li>提出的数学模型推导出的扩展规律，与实验趋势高度吻合。</li>
+</ol>
+<p>作者提出一个更宏观的猜想：<strong>EntiGraph把合成数据生成&quot;外包&quot;给一个组合结构（这里是实体知识图谱）的思路，可能是一种普遍有用的、生成高度多样数据的策略</strong>，值得未来深入研究。</p>
+<p>本质上，这项工作指向一个诱人的方向——<strong>用计算换数据效率</strong>：在真实数据即将见底的时代，通过合成手段从存量数据里榨出更多知识。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两大局限：造数据模型可能幻觉；方法尚不能自举（用模型给自己造数据）</span> | <span class="highlight-tag">闭卷超过GPT-4，反驳了"纯粹蒸馏"的质疑</span> | <span class="highlight-tag">未来方向：突破真实数据天花板、用继续预训练替代长上下文</span> | <span class="highlight-tag">把继续预训练规模从100亿-1000亿token下探到仅130万token</span> | <span class="highlight-tag">核心猜想：把数据生成外包给组合结构是普遍有用的多样性生成策略</span> | <span class="highlight-tag">宏观意义：在数据即将见底的时代，用计算换数据效率</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">作者手动抽查合成数据未发现事实错误</span> | <span class="data-tag">预测2028年公开人类文本耗尽</span> | <span class="data-tag">方法将CPT规模从10B-100B tokens下探至约1.3M tokens</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                相关工作定位（统一梳理）
+            </h3>
+            <div class="section-content"><p>在深入总结之前，我们把这项工作放到整个研究版图里看一看。这样你就能明白它到底&quot;新&quot;在哪里，又是&quot;站在谁的肩膀上&quot;。</p>
+<h4 class="md-h3">合成数据生成：一条由来已久的老路</h4>
+<p>用模型生成数据来训练模型，这个想法其实一点都不新鲜。作者指出，这类方法<strong>最早可以追溯到半监督学习时代</strong>。</p>
+<p>换句话说，在大语言模型火起来之前，人们就已经在琢磨&quot;让模型自己造数据&quot;了。主要有两个经典流派：</p>
+<ul class="md-list">
+<li><strong>自训练（self-training）与伪标签（pseudo-labeling）</strong>：让模型对没有标签的数据先做预测，再把这些预测当成&quot;标准答案&quot;回过头来训练自己。就像一个学生先做题，然后把自己的答案当参考书反复背。这条线可以追溯到 Scudder 在 1965 年的工作，一直到近年的 Xie 等人（2020）。</li>
+<li><strong>协同训练（co-training）</strong>：用两个模型互相当老师，你纠正我，我纠正你。代表工作是 Blum 和 Mitchell（1998）。</li>
+</ul>
+<p>这里有个重要区别值得注意：<strong>过去这些方法主要是给已有的输入&quot;配标签&quot;，而很少去凭空&quot;造出新的输入&quot;</strong>。真正尝试合成输入本身的工作很少，成员查询合成（membership query synthesis）是个罕见的例外。</p>
+<p><strong>EntiGraph 的不同之处正在这里</strong>——它不是给数据配标签，而是围绕已有知识，主动生成大量全新的文本表述。</p>
+<h4 class="md-h3">现代大模型时代的合成数据</h4>
+<p>到了大语言模型时代，合成数据的玩法多了起来。当代工作常用协同训练和自训练来提升模型表现，尤其是在<strong>数学推理任务</strong>上（如 Huang 等 2023、Gulcehre 等 2023、Zhang 等 2024）。</p>
+<p>还有一个非常相关的方向是&quot;改写网页&quot;（rephrasing the web，Maini 等 2024）——把已有文本换个说法重新表述，从而扩充训练数据。这一点尤其重要，因为<strong>它正是作者在实验中用来做对比的关键基线</strong>。作者要证明的是：简单地改写原文（同义改写）效果有限，很快就会遇到瓶颈；而 EntiGraph 通过知识图谱结构生成的多样化内容，能持续带来提升。</p>
+<h4 class="md-h3">与知识注入、模型编辑的关系</h4>
+<p>把新知识&quot;塞进&quot;模型，学界还有其他思路。比如<strong>模型编辑（model editing）</strong>试图直接定位并修改模型内部存储某个事实的参数（如 Meng 等人关于 GPT 事实关联定位的工作）。还有研究直接探讨&quot;微调 vs 检索&quot;哪种知识注入方式更好（Ovadia 等 2024）。</p>
+<p>EntiGraph 走的是一条更&quot;温和&quot;的路：不去动模型内部结构，而是通过精心构造的合成语料，用标准的下一词预测让模型自然地学到知识。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">合成数据的思想最早可追溯到 1965 年的半监督学习，并非全新概念</span> | <span class="highlight-tag">过去方法多为'配标签'，很少凭空'造输入'，而 EntiGraph 主动生成全新文本</span> | <span class="highlight-tag">'改写网页'（Maini 等 2024）是本文的关键对比基线，作者要证明简单改写会早早遇到瓶颈</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自训练思想可追溯到 Scudder (1965)</span> | <span class="data-tag">协同训练代表工作 Blum & Mitchell (1998)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                总结：这篇论文到底做成了什么
+            </h3>
+            <div class="section-content"><p>现在我们把整篇论文的核心贡献浓缩成一段话来回顾。</p>
+<h4 class="md-h3">出发点：继续预训练的&quot;数据饥渴&quot;问题</h4>
+<p>用下一词预测来做继续预训练，是<strong>教会预训练模型新知识的一个极其有效的手段</strong>。这一点毫无争议。但问题在于——到目前为止，它只在&quot;数据富裕&quot;的宽泛领域里成功过，往往需要 <strong>100 亿到 1000 亿甚至更多的 token</strong>。</p>
+<p>直觉上你可以这样理解：模型要真正&quot;消化&quot;一条知识，它需要在训练中反复见到这条知识的很多不同表述。可是一个小众的专业语料（比如某本冷门书、某个领域的少量文档）可能只有<strong>约 100 万 token</strong>，知识的表述形式太单一，模型见一两遍根本记不牢。</p>
+<h4 class="md-h3">解决方案：把小语料&quot;放大&quot;成大语料</h4>
+<p>作者的核心思路可以一句话概括：</p>
+<p>&gt; <strong>把继续预训练&quot;降维&quot;到小规模专业语料上——先把一个约 100 万 token 的小语料，转化成一个包含知识多样化表述的大合成语料，然后在这个合成语料上继续预训练。</strong></p>
+<p>这就是&quot;合成继续预训练&quot;（synthetic continued pretraining）。本质上，它是在人为地为稀缺知识&quot;制造更多的复习材料&quot;。</p>
+<h4 class="md-h3">具体武器：EntiGraph</h4>
+<p>作者用一个受知识图谱启发的合成数据增强算法——<strong>EntiGraph</strong>——来落地这个想法。它的关键动作是：<strong>把合成数据生成过程&quot;外化&quot;到一个组合结构上</strong>，具体来说就是一个建立在实体之上的知识图谱。</p>
+<p>换句话说，EntiGraph 先从原文里抽取出各种实体（人物、概念、事件等），然后系统性地围绕这些实体及其两两、多个之间的关系去生成大量文本描述。这就保证了生成内容的<strong>多样性</strong>，而不是简单地把原句换个说法。</p>
+<h4 class="md-h3">成果：三大关键结论</h4>
+<p>作者的实验证明了三件事：</p>
+<ol class="md-list" start="1">
+<li><strong>持续的扩展能力</strong>。用 EntiGraph 做合成继续预训练，在闭卷问答任务上的表现<strong>随着合成语料规模扩大而持续提升，一直到 4.55 亿（455M）token 的合成语料都还在涨</strong>。相比之下，两个基线——直接在小语料上继续预训练、以及用同义改写生成的语料——要么完全没有提升，要么很快就见顶不再进步。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>知识可以叠加组合</strong>。EntiGraph 学到的参数化知识，能够与指令微调（instruction tuning）以及开卷设定下检索到的非参数化知识<strong>很好地组合在一起</strong>。也就是说，它不排斥 RAG，反而能锦上添花。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>有理论支撑</strong>。作者提出了一个简化的 EntiGraph 数学模型，并推导出它扩展趋势的函数形式，<strong>这个理论曲线与实测趋势高度吻合</strong>。</li>
+</ol>
+<h4 class="md-h3">更大的启示</h4>
+<p>作者提出了一个值得玩味的假设：</p>
+<p>&gt; EntiGraph 之所以有效，关键在于它把&quot;合成数据生成&quot;这个过程<strong>外化到了一个组合结构上</strong>（这里是实体知识图谱）。这种&quot;外化&quot;策略，可能是一个<strong>普遍有用的合成高多样性数据的方法</strong>，值得未来深入研究。</p>
+<p>直觉上，与其让模型漫无目的地&quot;随便造点数据&quot;，不如给它一个明确的结构骨架（比如&quot;遍历图上所有实体对&quot;），让多样性有据可依、可以系统地铺开。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">传统继续预训练需要 100 亿~1000 亿+ token，只适用于数据富裕的宽泛领域</span> | <span class="highlight-tag">核心创新：把约 100 万 token 的小语料转化为最多 4.55 亿 token 的多样化合成语料</span> | <span class="highlight-tag">EntiGraph 在闭卷问答上持续扩展到 455M token 仍在提升，而两个基线要么无提升要么早早见顶</span> | <span class="highlight-tag">EntiGraph 的知识可与指令微调、RAG 检索知识组合叠加，理论曲线与实测高度吻合</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">传统继续预训练需 10B-100B+ token</span> | <span class="data-tag">小语料规模约 1M token</span> | <span class="data-tag">合成语料扩展至 455M token</span> | <span class="data-tag">闭卷问答性能持续扩展至 455M token 仍未饱和</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                局限性、假设与未来方向
+            </h3>
+            <div class="section-content"><p>任何方法都有它的边界。这一节我们坦诚地看看 EntiGraph 依赖哪些假设、有哪些潜在风险，以及作者指出的前进方向。</p>
+<h4 class="md-h3">核心假设：需要一个强大的&quot;生成器&quot;</h4>
+<p>EntiGraph 的整个流程需要一个<strong>能力足够强的语言模型来生成合成数据</strong>（论文实验中用的是较强的商用/开源大模型来生成，再用一个较小的模型如 Llama-3-8B 去学习）。</p>
+<p>这带来一个自然的疑问：<strong>如果用来生成数据的模型本身就已经&quot;知道&quot;这些知识，那这个过程到底是在教目标模型新知识，还是只是在做知识蒸馏？</strong></p>
+<p>作者的立场是：EntiGraph 的价值在于把生成器已有的、但表述稀疏的知识，重新组织成海量多样的形式，让目标模型能高效吸收。但如何严格区分&quot;真正的新知识获取&quot;与&quot;从生成器蒸馏&quot;，仍然是一个需要谨慎对待的问题——这也是使用合成数据时普遍存在的风险。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_img_2.png" alt="一张概念示意图，左侧是一个强大的教师语言模型正在从一小段文本中抽取实体并生成大量多样化的合成句子，右侧是一个较小的学生模型正在这些合成句子上做继续预训练，中间用箭头连接，风格简洁，带有知识图谱节点的视觉元素" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，左侧是一个强大的教师语言模型正在从一小段文本中抽取实体并生成大量多样化的合成句子，右侧是一个较小的学生模型正在这些合成句子上做继续预训练，中间用箭头连接，风格简洁，带有知识图谱节点的视觉元素</figcaption>
+</figure></p>
+<h4 class="md-h3">数据&quot;造假&quot;的风险</h4>
+<p>用模型生成数据训练模型，永远绕不开一个隐患：<strong>生成的内容可能包含错误或幻觉</strong>。如果这些错误进入了训练语料，模型就会&quot;把错的当对的记下来&quot;。</p>
+<p>作者在闭卷摘要实验中专门用&quot;错误声明数量 vs 有效声明数量&quot;来量化这个问题，这本身就说明作者意识到并正视了合成内容的事实准确性挑战。</p>
+<h4 class="md-h3">未来方向一：更小规模的无监督前缀学习</h4>
+<p>作者提到一个有趣的延伸——文中提及<strong>继续预训练方法有可能在更小、更实际的 token 规模下，实现对&quot;共享文本前缀&quot;的无监督学习</strong>。这暗示了合成继续预训练思路还有进一步&quot;瘦身&quot;和拓展应用场景的空间。</p>
+<h4 class="md-h3">未来方向二：把&quot;外化到组合结构&quot;推广开来</h4>
+<p>这是作者最看重的一个方向。前面提到，EntiGraph 的精髓是把数据生成&quot;外化&quot;到实体知识图谱这个组合结构上。作者明确假设：</p>
+<p>&gt; 这种把生成过程锚定在一个组合结构上的策略，<strong>可能是一种普遍有用的、用于合成高多样性数据的方法，是未来研究的一个有前景的对象</strong>。</p>
+<p>换句话说，知识图谱只是这个思路的<strong>第一个实例</strong>。未来完全可以探索其他类型的组合结构（比如时间线、层级树、因果链等），看看哪种结构能生成质量更高、多样性更好的训练数据。</p>
+<h4 class="md-h3">小结</h4>
+<p>EntiGraph 提供了一个很有说服力的原型，但它并非万能钥匙。它依赖强生成器、需要防范合成内容出错、并且其理论模型是一个&quot;简化版&quot;（做了不少理想化假设）。这些都提醒读者：在把它用到真实的高风险专业领域（如医疗、法律）之前，需要额外的事实核查与验证。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EntiGraph 依赖一个能力足够强的生成器模型，需警惕'知识蒸馏 vs 新知识获取'的界限</span> | <span class="highlight-tag">合成数据可能包含错误/幻觉，作者用'错误声明 vs 有效声明'指标来量化这一风险</span> | <span class="highlight-tag">最重要的未来方向：将'把生成过程外化到组合结构'的思路推广到知识图谱之外的其他结构</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验中用较强模型生成数据，用 Llama-3-8B 级别的模型学习</span> | <span class="data-tag">闭卷摘要用错误声明数与有效声明数两个维度评估事实准确性</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                训练配置与成本：把方法真正跑起来需要什么
+            </h3>
+            <div class="section-content"><p>前面几节讲清了EntiGraph&quot;是什么&quot;和&quot;为什么有效&quot;，这一节我们来看它&quot;实际怎么跑&quot;。理解这些细节，能帮你判断这套方法在自己的场景里是否可行。</p>
+<p><strong>基础训练设置。</strong> 所有实验都在 Llama 3 8B Base 模型上做继续预训练。上下文长度设为 2048，批大小为 16。学习率先做一个线性预热（占总步数的 5%），然后用余弦退火衰减，峰值学习率为 5e-6。作者用了 FSDP（完全分片数据并行）做全参数训练——换句话说，不是只调一小部分参数，而是整个模型都参与更新。</p>
+<p><strong>一个关键小技巧：防止&quot;学新忘旧&quot;。</strong> 神经网络有个老毛病叫&quot;灾难性遗忘&quot;——学了新东西就把老本事忘了。就像一个人专心背新单词，结果把以前会的都忘了。作者的解决办法很简单：<strong>在训练时以 0.1 的比例&quot;回放&quot;预训练数据</strong>。具体来说，每个训练批次都掷一次&quot;偏心的硬币&quot;，有 10% 的概率加载 RedPajama 语料（共用了 1B tokens），而不是 EntiGraph 合成数据。这样模型在学新知识的同时，不断复习老本事。</p>
+<p><strong>对比基线的调参。</strong> 直接在原始语料上训练的&quot;Raw CPT&quot;模型，因为原始语料只有 130 万 tokens 太少了，作者在验证集上联合调了训练轮数（重复次数）和回放率，最终选定 4 个 epoch、0.1 回放率。</p>
+<p><strong>指令微调。</strong> 为了让模型能听懂人话、回答问题，作者用了经过 Huggingface 团队过滤的 UltraChat 数据集，格式化后得到 2.5 亿 tokens 的指令数据。训练 1 个 epoch，批大小 512。作为一个健全性检查，作者测了模型在 AlpacaEval 上对 GPT-4 的胜率，从 0% 提升到了 6.25%，和 Llama 2 Chat 13B 的 7.7% 基线相当——说明指令微调过程是正常有效的。</p>
+<p><strong>算力开销。</strong> 所有实验都在一个 8×H100 的节点上完成，吞吐量约为每秒 6090 tokens。作者给了一个很实用的估算公式：因为所有实验用同样的架构、批大小和上下文长度，训练时间可以直接用&quot;总 token 数&quot;来算。比如主实验的 EntiGraph 用 4.55 亿 tokens 训练 2 个 epoch，那么耗时约为 455M×2/6090 秒，<strong>大约 41 小时</strong>。</p>
+<p>&gt; 注：本节所有具体数字（批大小、学习率、41小时、6090 tokens/秒等）均来自论文附录 C 的训练细节部分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用 0.1 比例回放 RedPajama 数据来防止灾难性遗忘，是让模型"学新不忘旧"的关键技巧</span> | <span class="highlight-tag">指令微调后 AlpacaEval 胜率从 0% 升至 6.25%，验证了训练流程的有效性</span> | <span class="highlight-tag">主实验 EntiGraph 在单个 8×H100 节点上训练约 41 小时即可完成</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">上下文长度 2048，批大小 16，峰值学习率 5e-6</span> | <span class="data-tag">回放率 0.1，回放数据为 1B RedPajama tokens</span> | <span class="data-tag">指令微调数据 250M tokens，批大小 512，训练 1 epoch</span> | <span class="data-tag">吞吐量约 6090 tokens/秒，主实验约 41 小时</span></div>
+            <div class="sec-formulas"><div class="formula-item">训练时间 ≈ 总token数 × epoch数 / 吞吐量</div></div>
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                与任务专用微调的较量：任务无关反而更划算
+            </h3>
+            <div class="section-content"><p>有读者可能会问：如果我就只想让模型答好某一类问题，为什么不直接针对这个任务微调，非要绕一圈搞什么&quot;任务无关&quot;的合成数据？这一节作者就正面回应了这个问题。</p>
+<p><strong>什么是任务专用微调（QA SFT）。</strong> 作者做了一个直接的对比实验。他们不再让合成模型去生成&quot;关于文章的通用知识&quot;，而是<strong>直接生成问答对</strong>——用一个专门的提示词，让模型把文章改写成一问一答的格式。重复这个过程很多次（温度设为 1.0），最终得到 2800 万 tokens 的合成问答数据。然后用同样的继续预训练流程训练，得到&quot;QA SFT&quot;模型。</p>
+<p><strong>结果对比。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig7.png" alt="Figure 7 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p>从图 7 可以看到，任务专用微调（QA SFT）在问答准确率上有一个<strong>非常陡峭的提升</strong>——这符合以往的经验，针对某个任务微调往往能立竿见影。但作者指出了一个关键点：<strong>EntiGraph 虽然是完全任务无关的，却能达到相近的性能</strong>。换句话说，EntiGraph 没有专门为问答任务优化，却几乎追平了专门为问答优化的模型。</p>
+<p><strong>隐藏在图背后的成本差异。</strong> 图 7 的横轴画的是&quot;训练 token 数&quot;，而不是&quot;生成数据花的钱&quot;。这里藏着一个重要的经济账：QA SFT 每个问答条目一般很短，导致生成时&quot;输入 token 多、输出 token 少&quot;，效率很低。作者发现，<strong>光生成这 2800 万 tokens 的问答数据就花了超过 5000 美元</strong>（按 2024 年 9 月的 OpenAI API 定价）。这个成本让进一步扩展变得极其昂贵。</p>
+<p><strong>本质上的启示：</strong> 如果按&quot;总花费&quot;而不是&quot;token 预算&quot;来公平对比，EntiGraph 的表现其实比图上看起来还要好。任务专用微调虽然见效快，但代价高、还只对单一任务有用；EntiGraph 生成的是可迁移的通用知识，成本更低，适用面更广。</p>
+<p>此外，任务专用微调还有个老问题：它在&quot;训练分布内&quot;表现极好（比如 SQuAD 这类数据集），但一旦超出微调数据的分布，性能就会明显下降。EntiGraph 的任务无关设计恰恰避免了这种脆弱性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EntiGraph 虽然完全任务无关，却能追平专门为问答任务优化的 QA SFT 模型</span> | <span class="highlight-tag">生成 2800 万 tokens 的问答数据花费超过 5000 美元，成本远高于 EntiGraph</span> | <span class="highlight-tag">任务专用微调见效快但脆弱，超出训练分布后性能会明显下降</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">QA SFT 合成数据规模为 28M tokens</span> | <span class="data-tag">生成 28M QA tokens 花费 >$5000（2024年9月 OpenAI 定价）</span> | <span class="data-tag">合成数据生成温度设为 1.0</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                RAG 检索管线的工程细节：两阶段如何搭建
+            </h3>
+            <div class="section-content"><p>在开卷设定中，作者把 EntiGraph 训练出的模型和检索增强生成（RAG）结合起来测试。这一节我们看看这套 RAG 系统具体是怎么搭的。理解这些细节，对想自己复现或搭建类似系统的读者很有价值。</p>
+<p><strong>整体是标准的两阶段管线。</strong> 第一阶段是离线建索引，第二阶段是推理时检索、重排、放进提示词。我们分别来看。</p>
+<p><strong>第一阶段：离线索引。</strong> 目标是给 QuALITY 语料里全部 265 篇文章和书建一个索引。</p>
+<ul class="md-list">
+<li><strong>切块（Chunking）</strong>：先把每篇文档切成若干小块。作者用了 RecursiveCharacterTextSplitter，它会尽量把段落（其次是句子、再次是词）保持在一起，避免语义被切断。块之间不重叠，块大小作为超参数调节。</li>
+<li><strong>加元数据</strong>：因为每篇文档都有标题、作者、年份等信息，作者把这些元数据&quot;贴&quot;在每个块的前面。这就像企业搭建自己的 RAG 系统时，会把文档的标题作者年份一并索引进去。</li>
+<li><strong>嵌入与索引</strong>：用 OpenAI 的 text-embedding-3-large 模型给每个块生成稠密向量，再用 FAISS 向量库把（向量，块）对存起来。</li>
+</ul>
+<p><strong>第二阶段：推理时检索与重排。</strong> 当系统收到一个测试问题时（QuALITY 是四选一的多选题）：</p>
+<ol class="md-list" start="1">
+<li><strong>检索 Top-K</strong>：先把问题也嵌入成向量，用 FAISS 的近似最近邻搜索找出最相关的 K 个块（作者固定 K=128）。</li>
+<li><strong>重排到 Top-k</strong>：光靠检索还不够精准，作者又用了一个重排器（Cohere 的 rerank-english-v3.0）。重排器能显著提升召回率——也就是&quot;真正相关的那篇文章出现在候选里&quot;的概率。事实上这套管线的召回率接近完美。重排后取最相关的 k 个块（k &lt; K）放进提示词。</li>
+<li><strong>提示词格式</strong>：作者发现一个有趣的细节——<strong>把检索到的上下文放在前面、问题和选项放在后面，比反过来效果好得多</strong>。此外还把&quot;块的排序（最佳在前还是最佳在后）&quot;当成超参数来调。</li>
+</ol>
+<p><strong>采样策略。</strong> 和闭卷实验一样，对每个问题生成 64 个回答，过滤掉格式不对的，再从有效答案里随机选一个作为最终答案。</p>
+<p><strong>调参空间。</strong> 作者在验证集上用网格搜索独立调了这些超参数：块大小 ∈ {256, 512, 1024}，重排 top-k ∈ {1, 2, 4, 8, 16}，块的排序 ∈ {最佳在前，最佳在后}，评估温度 ∈ {0.1, 0.3, 0.5, 0.7}。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_img_3.png" alt="一张展示RAG两阶段管线的流程图，左侧是离线索引阶段（文档切块→加元数据→嵌入→FAISS索引），右侧是推理阶段（查询嵌入→检索Top128→重排Top-k→放入few-shot提示词→生成答案），用箭头连接各步骤，风格简洁清晰" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展示RAG两阶段管线的流程图，左侧是离线索引阶段（文档切块→加元数据→嵌入→FAISS索引），右侧是推理阶段（查询嵌入→检索Top128→重排Top-k→放入few-shot提示词→生成答案），用箭头连接各步骤，风格简洁清晰</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">把文档标题、作者、年份等元数据贴在每个块前面，模拟企业实际搭建RAG的做法</span> | <span class="highlight-tag">重排器能显著提升召回率，使整套管线的召回率接近完美</span> | <span class="highlight-tag">把检索上下文放在问题之前，比放在之后效果显著更好</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">语料共 265 篇文章和书</span> | <span class="data-tag">固定检索 K=128 个块</span> | <span class="data-tag">使用 OpenAI text-embedding-3-large 嵌入、Cohere rerank-english-v3.0 重排</span> | <span class="data-tag">每问题生成 64 个回答后随机选取有效答案</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                理论证明：为什么会出现对数线性缩放趋势
+            </h3>
+            <div class="section-content"><p>前面的实验反复展示了一个漂亮的现象：随着合成 token 数增加，问答准确率呈现&quot;混合指数&quot;的缩放趋势——先线性上升，再对数增长，最后趋于饱和。这一节作者从数学上证明了这个趋势的来源。虽然涉及不少概率论，但核心思想其实很直觉。</p>
+<p><strong>先建立一个简化模型。</strong> 作者把知识想象成一张&quot;实体关系图&quot;：每个实体是图上的一个顶点，两个实体之间如果有关系就连一条边。EntiGraph 生成合成数据的过程，本质上就是在这张图上&quot;不断补边&quot;——通过描述实体间的关系，让原本隐含的连接变得显式。模型学到的知识量，可以用图的&quot;边密度&quot;来衡量。</p>
+<p><strong>核心定理（Theorem 1）在证什么。</strong> 作者要计算的核心量是 Acc(Mt)，也就是训练到第 t 步时的准确率，它等于当前图中已建立的边所占的比例。证明的关键在于估计一个概率 qi,j——即某条边 (i,j) 在每一轮生成中被加入的概率。</p>
+<p>作者证明：一条边只有在&quot;j 从 i 可达&quot;时才可能被加入。于是问题转化为分析&quot;可达顶点对&quot;的集合 R 有多大，以及顶点之间最短路径的典型长度。</p>
+<p><strong>借用经典随机图理论。</strong> 这里作者引用了 Karp (1990) 关于有向 Erdős–Rényi 随机图的经典结果。直觉上，这类随机图有个有趣的&quot;相变&quot;现象：从任一顶点出发能到达的顶点集合，要么很小（只有 O(log V) 个），要么很大（占了全图约 (1-ρ(λ))V 个顶点，形成一个&quot;巨型连通分量&quot;）。真正贡献知识增长的，就是这个巨型分量里的边。</p>
+<p><strong>用泊松分支过程近似。</strong> 为了更精确地刻画 Acc(Mt)，作者用&quot;泊松分支过程&quot;来近似图上顶点的&quot;生长过程&quot;。这就像在描述一个种群如何一代代繁衍——每个个体独立地生育服从泊松分布的后代数量。通过这个近似，作者推导出准确率的形式：</p>
+<p>Acc(Mt) ~ p + C(1 - Σ μ(k)(1-ak)^t)</p>
+<p>这就是一个<strong>混合指数（mixture-of-exponential）</strong>的形式——多个不同衰减速率的指数项叠加在一起。</p>
+<p><strong>为什么会呈现三段式的形状？</strong> 作者进一步证明了一个引理（Lemma F.3），指出这个混合指数函数 f(t) 会经历三个阶段：</p>
+<ul class="md-list">
+<li>当 t 很小时（0 ≤ t ≤ t1），f(t) = Θ(p + t)，呈<strong>线性增长</strong>；</li>
+<li>当 t 中等时（t1 ≤ t ≤ t2），f(t) = Θ(log t)，呈<strong>对数增长</strong>；</li>
+<li>当 t 很大时（t ≥ t2），f(t) = Θ(1)，趋于<strong>饱和</strong>。</li>
+</ul>
+<p>如图 4 所示，这个混合指数的函数形式（公式 2）非常贴合 EntiGraph CPT 的实际缩放趋势。这就从理论上解释了：<strong>为什么我们在实验中看到的准确率曲线是&quot;先快后慢再平&quot;的形状</strong>——它本质上是这张知识图上不同&quot;可达速率&quot;的边被逐步填充的结果。</p>
+<p>图 5 进一步用一个具体的玩具例子（V=100，p=0.03）验证了这个混合指数拟合的准确性。</p>
+<p>&gt; 注：本节的核心公式和三段式渐近行为（线性→对数→饱和）均来自论文附录 F 对 Theorem 1 及 Lemma F.3 的证明。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">把知识建模成实体关系图，EntiGraph生成数据本质上是在图上"补边"</span> | <span class="highlight-tag">借用有向随机图的相变现象——存在一个"巨型连通分量"贡献主要的知识增长</span> | <span class="highlight-tag">混合指数函数解释了准确率曲线的三段式形状：线性→对数→饱和</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">准确率等于图中已建立边的比例 Acc(Mt) = E[‖Mt‖1|M0]/V(V-1)</span> | <span class="data-tag">巨型连通分量约占 (1-ρ(λ))V 个顶点</span> | <span class="data-tag">三段式：0≤t≤t1 线性，t1≤t≤t2 对数，t≥t2 饱和</span></div>
+            <div class="sec-formulas"><div class="formula-item">Acc(Mt) ~ p + C(1 - Σ_{k=1}^∞ μ(k)(1-ak)^t)</div><div class="formula-item">f(t) = Θ(p+t) [线性段]; Θ(log t) [对数段]; Θ(1) [饱和段]</div></div>
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                拟合公式与合成数据生成提示词
+            </h3>
+            <div class="section-content"><p>证明了理论形式之后，作者还给出了实际的曲线拟合结果，并公开了生成合成数据的完整提示词。这些内容对理解方法的可复现性非常关键。</p>
+<p><strong>曲线拟合的具体结果。</strong> 为了实际拟合，作者把理论中的无穷求和用三项来近似，拟合的函数形式为：</p>
+<p>y(x) = a - b1·r1^x - b2·r2^x - b3·r3^x</p>
+<p>其中 x 是 EntiGraph token 数（以百万为单位），y(x) 是 QuALITY 问答准确率。用非线性最小二乘法拟合后，作者得到了具体公式：</p>
+<p><strong>y(x) = 64.5456 - 13.8352×(0.9989)^x - 8.4705×(0.8961)^x - 3.932×(0.0546)^x</strong></p>
+<p>这三个指数项分别对应不同的衰减速率：0.0546 衰减最快（对应快速填充的近距离边），0.9989 衰减最慢（对应缓慢填充的远距离边），恰好印证了混合指数的直觉。</p>
+<p>&gt; 注：以上拟合公式的具体数值来自论文附录 F.1。</p>
+<p><strong>EntiGraph 的三步提示词（回顾并展开）。</strong> 作者公开了完整的生成提示词，我们简要看一下：</p>
+<ul class="md-list">
+<li><strong>第一步：实体抽取。</strong> 提示词让模型扮演&quot;知识分析师&quot;，先给文章写一个简洁摘要，再列出所有重要的&quot;名词&quot;或实体——包括人物、地点、物体、概念，并以 JSON 格式返回。目标是尽可能穷举实体。</li>
+<li><strong>第二步：关系分析。</strong> 对每一对实体，提示词让模型做两件事：一是分别从两个实体的角度改写文章内容，二是分析这两个实体在文章语境中如何互动。作者还设计了涉及三个实体的版本，进一步增加组合的多样性。</li>
+</ul>
+<p><strong>Rephrase 基线的提示词。</strong> 作为对照，Rephrase 基线借鉴了 Maini 等 (2024) 的做法，提供了三种改写风格：</p>
+<ul class="md-list">
+<li><strong>简单改写</strong>：用极其简单的词汇和句子，像给幼儿讲故事一样；</li>
+<li><strong>中等改写</strong>：用维基百科式的高质量多样化英语；</li>
+<li><strong>困难改写</strong>：用只有博学学者才懂的晦涩术语。</li>
+</ul>
+<p>所有改写都要求保持文章原意和全部内容不变，包括标题、年份等。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_img_4.png" alt="一张对比图，左侧展示EntiGraph的三步流程（实体抽取→两实体关系分析→三实体关系分析），右侧展示Rephrase的三种改写风格（简单/中等/困难），中间用对比箭头突出EntiGraph通过实体组合产生更丰富的知识连接" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比图，左侧展示EntiGraph的三步流程（实体抽取→两实体关系分析→三实体关系分析），右侧展示Rephrase的三种改写风格（简单/中等/困难），中间用对比箭头突出EntiGraph通过实体组合产生更丰富的知识连接</figcaption>
+</figure></p>
+<p><strong>核心洞察：</strong> EntiGraph 之所以比简单改写更有效，是因为它通过&quot;实体两两、三三组合&quot;的方式，把原文中隐含的知识连接显式地展开出来，产生了更多样、覆盖更广的合成语料——这正好对应了理论中&quot;在图上补边&quot;的过程。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">拟合公式的三个指数项对应不同衰减速率，印证了混合指数的理论直觉</span> | <span class="highlight-tag">EntiGraph 通过实体的两两、三三组合，把隐含知识连接显式展开</span> | <span class="highlight-tag">Rephrase 基线只是换词改写，缺乏 EntiGraph 的实体组合多样性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">拟合公式 y(x) = 64.5456 - 13.8352×(0.9989)^x - 8.4705×(0.8961)^x - 3.932×(0.0546)^x</span> | <span class="data-tag">拟合用三项近似无穷求和，采用非线性最小二乘法</span> | <span class="data-tag">Rephrase 提供简单/中等/困难三种改写风格</span></div>
+            <div class="sec-formulas"><div class="formula-item">y(x) = a - b1·r1^x - b2·r2^x - b3·r3^x</div><div class="formula-item">y(x) = 64.5456 - 13.8352×(0.9989)^x - 8.4705×(0.8961)^x - 3.932×(0.0546)^x</div></div>
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                闭卷摘要评估与控制变量对比
+            </h3>
+            <div class="section-content"><p>除了问答任务，作者还测试了一个更难的任务——<strong>闭卷摘要</strong>，也就是在不给原文的情况下让模型总结一本书。这个任务能更全面地检验模型是否真正&quot;消化&quot;了知识，而不只是记住零碎事实。</p>
+<p><strong>如何自动评估摘要质量？</strong> 直接判断一段摘要好不好很主观，作者设计了一个三阶段的自动评估流程：</p>
+<ol class="md-list" start="1">
+<li><strong>拆解原子声明</strong>：先用 GPT-4 把摘要拆成一个个&quot;原子声明&quot;（最小的事实单元）。</li>
+<li><strong>判断真假与重要性</strong>：把这些声明连同原文一起交给一个&quot;裁判模型&quot;（也是 GPT-4），让它判断每条声明是真是假。如果是真的，再进一步判断它是&quot;关键的&quot;（对理解文章主旨有贡献）还是&quot;装饰性的&quot;（无关紧要的细节）。</li>
+<li><strong>归一化打分</strong>：对每篇摘要，统计它的&quot;假声明数&quot;和&quot;关键声明数&quot;，再用人类摘要的对应数字做归一化。</li>
+</ol>
+<p><strong>一个直观的例子。</strong> 作者展示了几个摘要样例。比如对《Beach Scene》这本书，EntiGraph 训练的模型正确地总结出这是一个关于小男孩 Purnie 能够&quot;暂停时间&quot;的科幻故事；而直接在原始语料上训练的 Raw Instruct 模型却把这本书误认成了一幅&quot;描绘海滩场景的画作&quot;——这生动地说明了 EntiGraph 让模型真正学到了书的内容，而不是望文生义。</p>
+<p><strong>控制变量的公平对比。</strong> 主摘要实验因为不同方法的总 token 数不同，直接对比不太公平。于是作者做了一个更严格的控制实验：<strong>从 4.55 亿 tokens 的 EntiGraph 语料中子采样出 2900 万 tokens</strong>，让它和 Raw、Rephrase 语料的 token 数对齐，得到&quot;EntiGraph-29M&quot;模型。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2e5fbd94_fig8.png" alt="Figure 8 (论文原图, 第45页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第45页)</figcaption>
+</figure></p>
+<p>如图 8 所示（横轴是相对人类的关键声明数，纵轴是相对人类的假声明数——越靠左下角越好），结果很清晰：</p>
+<ul class="md-list">
+<li><strong>EntiGraph 的摘要假声明明显更少</strong>，同时关键声明数与基线相当。也就是说，它说的话更准确，同时不丢失重要信息。</li>
+<li>这个趋势在短摘要和长摘要上都成立，误差棒（error bar）在假声明这一项上有清晰的分离。</li>
+<li><strong>从 2900 万 tokens 扩展到完整的 4.55 亿 tokens，假声明数显著减少</strong>。这说明和问答任务一样，摘要任务也能从更大规模的 EntiGraph 合成数据中持续获益。</li>
+</ul>
+<p><strong>本质上的启示：</strong> 控制 token 数后 EntiGraph 依然优于 Rephrase，说明它的优势不是靠&quot;生成了更多数据&quot;，而是靠&quot;生成了质量和多样性更高的数据&quot;。而随规模持续改善，则再次印证了 EntiGraph 有潜力为各种知识密集型下游任务带来提升。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三阶段自动评估：拆原子声明→判断真假与重要性→用人类摘要归一化</span> | <span class="highlight-tag">Raw模型把《Beach Scene》误认成一幅画，EntiGraph则正确理解了故事内容</span> | <span class="highlight-tag">控制token数后EntiGraph仍优于Rephrase，证明优势来自数据质量而非数量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">从 455M tokens 子采样出 29M tokens 构成 EntiGraph-29M 以对齐基线</span> | <span class="data-tag">评估用 gpt-4-turbo（2024年8月19日版本）</span> | <span class="data-tag">EntiGraph 短摘要假声明显著更少，关键声明数与基线相当</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                总结与整体启示
+            </h3>
+            <div class="section-content"><p>综合本部分的所有实证细节和理论分析，我们可以对&quot;合成继续预训练&quot;和 EntiGraph 方法形成一个完整的判断。</p>
+<p><strong>方法的核心价值再确认。</strong> EntiGraph 通过把一个小规模领域语料转化为大量多样化的合成语料，成功解决了语言模型学习小众知识时的&quot;数据低效&quot;难题。它的三大证据链现在都齐了：</p>
+<ol class="md-list" start="1">
+<li><strong>实验上</strong>：问答准确率随合成 token 数呈对数线性增长，且任务无关的 EntiGraph 能追平任务专用微调，成本还低得多。</li>
+<li><strong>应用上</strong>：EntiGraph 训练出的参数化知识能与 RAG 检索良好互补，两者结合效果更好。</li>
+<li><strong>理论上</strong>：基于随机图上分支过程的混合指数模型，从数学上解释了缩放趋势的三段式形状。</li>
+</ol>
+<p><strong>可复现性做得很扎实。</strong> 作者公开了完整的代码库、4.55 亿 tokens 的 EntiGraph 语料、以及训练好的模型权重。所有关键的提示词、超参数、训练配置都写得很清楚。这在当前研究中是相当负责任的做法。</p>
+<p><strong>成本与效率的权衡值得关注。</strong> 训练一个主实验模型约需 41 小时（单 8×H100 节点），生成 4.55 亿 tokens 的合成语料需要调用大量 API。虽然相比任务专用微调更划算，但对资源有限的团队仍是一笔不小的开销。</p>
+<p><strong>给实践者的启示：</strong> 如果你手上有一批小众的、公网上罕见的领域文档（比如企业内部资料、专业书籍），又希望模型能真正&quot;记住并理解&quot;这些知识而不只是临时检索，那么 EntiGraph 提供了一条可行的路径——先用强模型把这些文档&quot;展开&quot;成实体关系丰富的合成语料，再做继续预训练。这套思路对知识注入类任务有普适的参考价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">实验、应用、理论三条证据链共同支撑了EntiGraph的有效性</span> | <span class="highlight-tag">作者公开代码、语料和模型权重，可复现性做得扎实</span> | <span class="highlight-tag">对拥有小众领域文档、希望模型真正内化知识的团队具有实践参考价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">公开 455M tokens EntiGraph 语料及 Llama-3-8B-entigraph 模型权重</span> | <span class="data-tag">主实验训练约 41 小时（单 8×H100 节点）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                补充摘要实验：token对齐下的公平对比
+            </h3>
+            <div class="section-content"><p>前面几节我们看到EntiGraph在问答任务上表现优异。但一个细心的读者可能会追问：<strong>这些提升到底是因为EntiGraph方法本身更聪明，还是仅仅因为它生成的数据更多？</strong></p>
+<p>这是一个非常关键的公平性问题。因为EntiGraph生成的合成语料高达4.55亿(455M)个token，而基线方法（如Rephrase CPT、Raw CPT）的语料要小得多。数据量不一样，比较起来就不太服气——就像两个学生一个复习了500页资料、一个只复习了30页，考试成绩差异未必能说明学习方法的高下。</p>
+<p>为了排除这个干扰，作者做了一个<strong>受控实验</strong>：从4.55亿token的EntiGraph语料里随机抽取2900万(29M)个token，让它的数据量和Raw、Rephrase语料对齐。这个缩水版模型被称为<strong>EntiGraph-29M</strong>。</p>
+<p>换句话说，现在三个方法都在差不多的数据预算下比拼。这样一来，如果EntiGraph-29M还能赢，那就说明<strong>优势来自方法本身，而不是靠堆数据量取胜</strong>。</p>
+<p>作者在这一节里把之前(§4.3)描述的指令微调流程原样套用到Raw CPT和Rephrase CPT模型上，得到了两个额外的、掌握QuALITY书籍知识的指令微调模型，用于摘要任务的横向对比。</p>
+<p>直觉上，这个设计的巧妙之处在于：它把&quot;数据多&quot;和&quot;方法好&quot;这两个原本纠缠在一起的因素拆开了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">受控实验的核心目的是排除数据量差异带来的干扰，验证EntiGraph方法本身的价值</span> | <span class="highlight-tag">EntiGraph-29M是从455M完整语料中抽取29M token得到的缩水版，用于与基线token对齐</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">完整EntiGraph语料：455M token</span> | <span class="data-tag">缩水对齐版本EntiGraph-29M：29M token</span> | <span class="data-tag">对比基线：Raw CPT、Rephrase CPT</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                摘要任务结果：更少的错误，同样的信息量
+            </h3>
+            <div class="section-content"><p>衡量一个闭卷摘要（也就是模型不看原文、纯靠记忆写摘要）好不好，作者用了两个指标：</p>
+<ol class="md-list" start="1">
+<li><strong>关键声明数量（salient claims）</strong>：摘要里包含了多少条真正重要的信息。越多越好，说明信息量足。</li>
+<li><strong>错误声明数量（false claims）</strong>：摘要里编造了多少条与原文不符的错误信息。越少越好，说明模型没在&quot;胡编乱造&quot;。</li>
+</ol>
+<p>这两个指标都用人类写的摘要作为基准来做归一化。理想的模型应该是<strong>关键声明多、错误声明少</strong>——也就是既说得全，又说得对。</p>
+<p>结果很有意思。在短摘要提示下，<strong>EntiGraph生成的摘要错误声明明显更少，同时关键声明数量与基线相当</strong>。换句话说，EntiGraph在保证信息量不缩水的前提下，大幅减少了&quot;张冠李戴&quot;式的错误。</p>
+<p>这个趋势在长摘要提示下同样成立。作者特别指出，在错误声明这个指标上，EntiGraph和Rephrase基线的误差棒（error bar）出现了<strong>清晰的分离</strong>——统计上这说明差距是真实可信的，不是随机波动。而在关键声明数量上，两者的误差棒有重叠，说明信息量方面大家打了个平手。</p>
+<p>本质上，这说明EntiGraph学到的知识<strong>更准确、更少幻觉</strong>，而不仅仅是记住了更多零碎信息。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EntiGraph在保持信息量的同时显著减少了错误声明（幻觉）</span> | <span class="highlight-tag">错误声明指标上EntiGraph与Rephrase的误差棒清晰分离，说明差距统计显著</span> | <span class="highlight-tag">关键声明数量上两者相当，说明优势主要体现在准确性而非信息量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估指标：关键声明数(salient claims)与错误声明数(false claims)，均以人类摘要归一化</span> | <span class="data-tag">短提示与长提示两种设定下结论一致</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                从29M到455M：规模化持续带来收益
+            </h3>
+            <div class="section-content"><p>既然EntiGraph-29M已经能在token对齐的条件下胜出，那么当我们把数据量放大到完整的455M时，会发生什么？</p>
+<p>答案是：<strong>继续变好</strong>。</p>
+<p>作者对比了EntiGraph-29M和完整EntiGraph模型的摘要表现，发现从29M扩展到完整规模时，无论短提示还是长提示，<strong>错误声明数量都进一步显著下降</strong>。</p>
+<p>这个发现非常重要，因为它和前面问答任务里观察到的对数线性扩展趋势遥相呼应。换句话说，EntiGraph带来的好处<strong>不会随着数据增多而快速见顶</strong>，而是能通过继续扩大合成语料规模，持续渗透到各类知识密集型下游任务中。</p>
+<p>直觉上可以这样理解：EntiGraph通过在实体之间不断建立新的组合关系来生成多样化文本。实体组合的可能性非常丰富，所以只要愿意生成更多合成数据，模型就能从更多角度反复咀嚼同一批知识，把它学得越来越牢、越来越准。</p>
+<p><strong>这为一个很实用的结论提供了支撑</strong>：面对一份珍贵但稀少的领域文档，我们可以通过合成继续预训练，用&quot;生成更多合成数据&quot;来换取&quot;更强的下游任务表现&quot;，而不必去寻找更多的真实原始数据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">从29M扩展到完整455M语料，摘要任务的错误声明进一步显著减少</span> | <span class="highlight-tag">规模化收益与问答任务中的对数线性扩展趋势相互印证</span> | <span class="highlight-tag">验证了'用生成更多合成数据换取更强下游表现'这一实用路径</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">扩展区间：EntiGraph-29M → 完整EntiGraph (455M)</span> | <span class="data-tag">短提示与长提示下错误声明均显著下降</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                指令遵循能力：知识之外的迁移
+            </h3>
+            <div class="section-content"><p>除了摘要和问答，作者还检验了一个更贴近实际应用的问题：<strong>经过合成继续预训练的模型，能不能听懂并执行开放式的指令？</strong></p>
+<p>这里有个隐忧值得警惕。合成继续预训练是在特定领域语料上做的训练，如果训练过头，模型有可能&quot;读书读傻了&quot;——只会背诵领域知识，却丧失了灵活对话和遵循指令的通用能力。</p>
+<p>论文附录里给出了一个具体的例子来展示这种能力。当模型被要求评论作者Plotz的写作风格时，它能够识别出：</p>
+<ul class="md-list">
+<li>在讨论<strong>美国牙科行业</strong>时，Plotz采用的是<strong>严肃、调查性</strong>的语气，会引用统计数据和专家意见来支撑论点，并给读者提供避免不必要牙科手术的实用建议；</li>
+<li>而在讨论电影<strong>《搏击俱乐部》</strong>时，Plotz则转向<strong>讽刺、幽默</strong>的风格，用流行文化梗和机智评论来剖析电影主题，同时对角色动机做批判性分析。</li>
+</ul>
+<p>模型不仅记住了这两段内容的知识，还能<strong>对比、归纳出两种不同的写作风格</strong>，并组织成一段连贯得体的评论。</p>
+<p>这说明合成继续预训练后再做指令微调，模型<strong>既保住了通用的指令遵循与推理能力，又内化了领域知识</strong>，两者能够很好地融合，而不是互相排斥。这对把该方法用到真实产品中是一个积极的信号。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">合成继续预训练后的模型仍能保持通用的指令遵循能力，未因领域训练而退化</span> | <span class="highlight-tag">模型能对比归纳不同主题下的写作风格，展示了知识与推理的融合</span> | <span class="highlight-tag">领域知识内化与通用能力可以共存，对实际部署是积极信号</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">指令遵循示例来自附录，对应正文§4.3的Table 2</span> | <span class="data-tag">示例内容：对比Plotz在牙科行业(严肃调查)与《搏击俱乐部》(讽刺幽默)两种写作风格</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                全文总结与整体评价
+            </h3>
+            <div class="section-content"><p>把整篇论文串起来看，作者要解决的核心难题是：<strong>当我们只有一小份珍贵的领域文档时，如何让语言模型高效地把这些小众知识学进参数里？</strong></p>
+<p>传统预训练的问题在于数据低效——同一个事实往往需要在网络上以各种不同措辞出现成百上千次，模型才能牢固掌握。而小众领域文档天然缺乏这种&quot;重复冗余&quot;，直接拿来继续预训练效果有限。</p>
+<p>作者给出的解法是<strong>合成继续预训练</strong>，核心工具是<strong>EntiGraph算法</strong>：先从源文档里抽取实体，再让语言模型围绕这些实体的各种组合生成大量多样化的合成文本，人为制造出知识的&quot;多角度重复&quot;。</p>
+<p>通过一系列实验，作者证明了这套方法的价值：</p>
+<ul class="md-list">
+<li>在<strong>问答任务</strong>上，EntiGraph的准确率随合成token数量呈<strong>对数线性增长</strong>，且明显优于Raw和Rephrase基线；</li>
+<li>在<strong>摘要任务</strong>上，即便在数据量对齐的公平条件下，EntiGraph也能<strong>减少幻觉、保持信息量</strong>，且随规模扩大持续改善；</li>
+<li>在<strong>开卷(RAG)设定</strong>下，参数化知识与检索增强能够<strong>互补叠加</strong>；</li>
+<li>模型还保留了良好的<strong>指令遵循能力</strong>。</li>
+</ul>
+<p>作者还提供了一个基于<strong>图上随机过程的数学模型</strong>，用混合指数函数解释了为何会出现这种对数线性扩展趋势，让实验现象有了理论支撑。</p>
+<p><strong>一句话概括本文的贡献</strong>：它提供了一条把稀缺领域数据&quot;放大&quot;成可学习知识的可行路径，为语言模型在数据受限场景下的知识获取指明了方向。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心贡献：用EntiGraph把小份源文档扩写成多样化合成语料，实现高数据效率的知识参数化</span> | <span class="highlight-tag">问答、摘要、开卷RAG、指令遵循四类任务全面验证了方法有效性</span> | <span class="highlight-tag">配套的随机图理论模型为对数线性扩展趋势提供了解释</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">合成语料规模：455M token</span> | <span class="data-tag">问答准确率随合成token呈对数线性增长</span> | <span class="data-tag">摘要任务在token对齐下仍减少幻觉</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>语言模型的知识学习效率极低：一个13岁孩子接触不到1亿词即掌握大量世界知识，而顶尖开源模型需要在15万亿词上训练，机器'读书'量约为人类的十几万倍，根本原因在于同一事实需以成百上千种不同表述形式重复出现才能被有效记住。</li>
+<li>论文提出'合成继续预训练'（synthetic CPT）两步范式：先用合成算法将小规模源语料Dsource转化为更大、更易学习的合成语料Dsynth，再在合成语料上进行继续预训练，从而绕过小语料'学不动'的困境。</li>
+<li>核心算法EntiGraph通过提取源文档中的实体并生成实体间关系的多样化组合来扩写语料，本质不是凭空创造新知识，而是把原文中分散的事实（如A-B、B-C）重新排列成一种模型更易学习的布局。</li>
+<li>实验使用GPT-4-turbo将130万词的QuALITY语料扩写为4.55亿词的EntiGraph语料，对Llama 3 8B做继续预训练（混入RedPajama回放防遗忘），并通过冷门书籍构成的阅读理解数据集实现低成本可信评估。</li>
+<li>主要结果显示问答准确率随合成数据量呈对数线性增长，验证了合成数据规模化扩展的有效性。</li>
+<li>在开卷（RAG）场景下，EntiGraph学到的参数化知识与RAG检索到的非参数化知识是互补而非重复关系，二者结合可进一步提升效果。</li>
+<li>论文提供理论分析，用图上随机过程解释扩展规律，从数学上论证了'知识重排'为何能提升学习效率。</li>
+<li>方法存在两大诚实局限：一是幻觉风险（依赖生成模型足够强以忠实生成，否则可能编造原文不存在的虚假关系），二是整体流程高度依赖一个能力强大的生成器模型。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">问题定位精准且有现实价值：直击'小众/低资源领域知识难以通过继续预训练注入'这一痛点，用人类vs模型的学习效率对比构建了极具说服力的动机。</li>
+<li class="strength-item">方法简洁且思路新颖：将'知识重排以改善学习布局'的洞见落地为可操作的EntiGraph实体图算法，逻辑清晰、易于复现和推广。</li>
+<li class="strength-item">评估设计巧妙且低成本：借助现成QuALITY数据集并刻意选取冷门书籍，避免了从头预训练的高昂代价，同时降低了知识泄漏风险，保证了评估的可信度。</li>
+<li class="strength-item">结论具有实践指导意义：明确了参数化知识与RAG的互补关系，为实际部署提供了'两者结合'的清晰方向。</li>
+<li class="strength-item">理论与实证结合：不仅给出对数线性扩展的实验曲线，还用图上随机过程提供理论解释，增强了结论的说服力。</li>
+<li class="strength-item">作者态度诚实：主动披露幻觉风险和生成器依赖等局限，并做了人工抽查验证，学术严谨性较好。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">循环依赖问题突出：方法需要一个'足够强'的生成模型（GPT-4-turbo）来扩写小模型（Llama 3 8B）所需的知识，若目标领域恰是生成模型也不熟悉的真正小众/前沿知识，生成器本身可能无法忠实扩写，方法有效性存疑。</li>
+<li class="weakness-item">幻觉验证不够充分：作者仅靠'手动读几本书、抽查部分合成数据未发现事实错误'来支撑忠实性，缺乏系统化、可量化的幻觉率评估，样本代表性有限。</li>
+<li class="weakness-item">领域泛化性未充分验证：实验主要基于文学/新闻类叙事文本，对逻辑严密、事实密集或专业性强的领域（如医学、法律、代码）是否同样有效尚不明确，作者自己也承认复杂场景下风险更高。</li>
+<li class="weakness-item">成本与收益权衡缺乏讨论：用昂贵的GPT-4-turbo生成4.55亿词合成语料的成本，与直接使用RAG或其他知识注入方式相比是否划算，论文未做经济性分析。</li>
+<li class="weakness-item">'不添加新信息却能提升性能'的边界不清晰：既然信息量守恒，扩展规律的上限（性能天花板）在哪里、何时会饱和，理论与实验都未充分刻画。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为低资源和专有领域的知识注入提供了一条新路径，使企业/机构能将小规模私有语料转化为可被模型参数化吸收的知识。</li>
+<li class="question-item">揭示了'数据布局'而非单纯'数据量'对语言模型学习效率的关键作用，可能启发对预训练数据构造和课程学习的重新思考。</li>
+<li class="question-item">参数化知识与RAG互补的结论，为混合式知识系统（参数化+检索增强）的架构设计提供了实证依据。</li>
+<li class="question-item">合成数据规模化的对数线性扩展规律，为'用合成数据缓解真实数据枯竭'这一大趋势提供了可量化的支撑证据。</li>
+<li class="question-item">推动学界进一步研究如何在弱生成器条件下保证合成数据忠实性，以及如何量化和抑制合成数据中的幻觉，是重要的后续研究方向。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.8 分</span>
+            <span class="iter-summary">报告内容详尽、解读深入且通俗易懂，但存在大量章节冗余（尤其token对齐对比和理论分析被反复拆分讲述）、章节顺序混乱，以及多处数据/公式/例子来源无法从原文验证的准确性隐患，需重点做去重、重排和事实核查。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.2 分</span>
+            <span class="iter-summary">报告清晰度和通俗化表达极为出色，内容覆盖全面，但存在严重的结构冗余（相关工作/理论/补充实验各被拆成2-3节重复）和潜在准确性风险（部分精确数字疑似超出原文范围），需大幅合并章节并核查事实。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">内容完整、动机与方法阐述清晰、批判分析到位，但存在严重的结构性冗余——四个全文总结、两套重复理论、四段重复摘要实验，22个section明显碎片化，需大幅整合并修正个别准确性表述后方能达到优秀水平。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 14:45
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

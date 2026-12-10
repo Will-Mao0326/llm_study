@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | DeepSeek-R1：用纯强化学习让大模型自己学会推理</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | DeepSeek-R1：用纯强化学习让大模型自己学会推理">
+<meta property="og:description" content="作者证明：不用任何人类标注的推理示范，仅靠&quot;答对就奖励&quot;的纯强化学习，大模型就能自己涌现出反思、验证、换思路等高级推理行为，并在数学、代码等可验证任务上超越传统监督训练的模型。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者证明：不用任何人类标注的推理示范，仅靠&quot;答对就奖励&quot;的纯强化学习，大模型就能自己涌现出反思、验证、换思路等高级推理行为，并在数学、代码等可验证任务上超越传统监督训练的模型。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">DeepSeek-R1：用纯强化学习让大模型自己学会推理</div>
+  <div class="hero-meta">DeepSeek-AI (Daya Guo, Dejian Yang, Zhihong Shao 等) | arXiv:2501.12948v2</div>
+  <div>
+    <span class="hero-type">学术论文（人工智能/大语言模型/强化学习方向）</span>
+    <span class="tag">大语言模型</span> <span class="tag">强化学习</span> <span class="tag">GRPO</span> <span class="tag">推理能力</span> <span class="tag">涌现行为</span>
+  </div>
+  <div class="hero-sentence">作者证明：不用任何人类标注的推理示范，仅靠"答对就奖励"的纯强化学习，大模型就能自己涌现出反思、验证、换思路等高级推理行为，并在数学、代码等可验证任务上超越传统监督训练的模型。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2501.12948" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.6</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 18 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与核心贡献
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一个大胆的问题：模型能不能自己学会思考？</h4>
+<p>在这篇论文之前，让大模型学会&quot;推理&quot;的主流做法是<strong>给它看人类怎么想</strong>。比如工程师收集大量&quot;一步步解题&quot;的示范数据，然后让模型模仿。这就是所谓的思维链（Chain-of-Thought）微调。</p>
+<p>这种方法确实有效，但作者指出了它两个根本性的毛病：</p>
+<ul class="md-list">
+<li><strong>贵且难扩展</strong>：高质量的人工标注推理轨迹需要专家一条条写，成本极高。</li>
+<li><strong>天花板受限于人类</strong>：原文用了一个很精确的词——模型性能被&quot;人类提供的示范所限制&quot;（capped by the human-provided exemplars）。换句话说，如果只让模型模仿人类怎么想，它就很难探索出那些人类想不到、但可能更高效的推理路径。</li>
+</ul>
+<p>&gt; 注意：原文的表述比较谨慎，是说&quot;受示范上限约束&quot;，并没有断言&quot;永远超不过人类&quot;。这是一个重要的分寸。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_0.png" alt="一幅对比插画，左边是一个学生照着老师的解题步骤一笔一画抄写，被一道玻璃天花板挡住；右边是一个机器人在开阔天地里自己摸索出多条通向答案的新路径，风格简洁现代，蓝白配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一幅对比插画，左边是一个学生照着老师的解题步骤一笔一画抄写，被一道玻璃天花板挡住；右边是一个机器人在开阔天地里自己摸索出多条通向答案的新路径，风格简洁现代，蓝白配色</figcaption>
+</figure></p>
+<h4 class="md-h2">作者的核心主张</h4>
+<p>于是作者提出一个大胆假设：<strong>与其教模型怎么想，不如只告诉它&quot;答对了没有&quot;，让它自己摸索。</strong></p>
+<p>具体做法是：</p>
+<ol class="md-list" start="1">
+<li>以 <strong>DeepSeek-V3-Base</strong> 为起点（这是一个已经预训练好的基座模型）。</li>
+<li>采用一种叫 <strong>GRPO</strong> 的强化学习算法。</li>
+<li>奖励信号<strong>只看最终答案对不对</strong>，完全不干涉中间的推理过程。</li>
+<li><strong>跳过传统的监督微调（SFT）阶段</strong>，直接上强化学习。</li>
+</ol>
+<p>这样训练出来的模型叫 <strong>DeepSeek-R1-Zero</strong>。神奇的是，虽然没人教它怎么推理，它却<strong>自发学会了写更长的回答、会验证、会反思、会尝试别的解法</strong>。</p>
+<h4 class="md-h2">从 R1-Zero 到 R1</h4>
+<p>R1-Zero 虽然推理强，但有毛病：<strong>可读性差、中英文混着说</strong>，而且只在推理任务上强，写作和开放问答很弱。为解决这些问题，作者又设计了多阶段训练管线，做出了更完善的 <strong>DeepSeek-R1</strong>。</p>
+<p>最后，他们还把大模型的推理能力&quot;蒸馏&quot;到几个小模型上并公开发布，让更多人能用得起强推理 AI。</p>
+<p>&gt; 补充说明：论文正文只说基座是 DeepSeek-V3-Base，而&quot;671B 总参数、每 token 激活 37B&quot;这类具体数字其实来自<strong>附录 A.1</strong>，正文并未直接给出，读者不必误以为这些是正文数据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心创新：仅用"答案正确性"作为奖励的纯强化学习，跳过监督微调，让推理能力自主涌现</span> | <span class="highlight-tag">作者质疑模仿人类示范的范式——性能会被人类示范的上限所约束</span> | <span class="highlight-tag">训练出两个模型：突破性的 R1-Zero（纯RL）和对齐人类偏好的 R1（多阶段）</span> | <span class="highlight-tag">把推理能力蒸馏到小模型并公开，降低使用门槛</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基座模型：DeepSeek-V3-Base（671B总参数/37B激活参数等细节来自附录A.1）</span> | <span class="data-tag">强化学习算法：GRPO（Group Relative Policy Optimization）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                GRPO 强化学习方法
+            </h3>
+            <div class="section-content"><h4 class="md-h2">GRPO 是什么？为什么不用经典的 PPO？</h4>
+<p>GRPO 全称 Group Relative Policy Optimization（分组相对策略优化），是整篇工作的算法基石。它是为了<strong>简化 PPO 并减少资源消耗</strong>而设计的。</p>
+<p>要理解 GRPO 的巧妙之处，先要知道经典的 PPO 麻烦在哪。</p>
+<h4 class="md-h3">PPO 的痛点：多养了一个&quot;陪练&quot;</h4>
+<p>PPO 在训练时，除了要训练&quot;策略模型&quot;（真正在学习的那个模型），还要额外训练一个<strong>价值模型（Value Model）</strong>。这个价值模型的任务是：预测&quot;从现在这个位置往后，最终能拿到多少奖励&quot;。</p>
+<p>问题在于：</p>
+<ul class="md-list">
+<li>这个价值模型通常和策略模型<strong>一样大</strong>，等于训练成本直接翻倍，显存和算力开销巨大。</li>
+<li>对于长思维链推理，模型经常&quot;写着写着推翻自己重来&quot;，导致根据半截回答去预测最终奖励<strong>极其困难</strong>。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_1.png" alt="一张对比示意图，左侧PPO需要策略模型和价值模型两个大方块并列，标注&amp;quot;双倍开销&amp;quot;；右侧GRPO只有一个策略模型方块，旁边用一组小圆点表示&amp;quot;同组多个答案互相比较打分&amp;quot;，技术风格，清晰的箭头流向" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧PPO需要策略模型和价值模型两个大方块并列，标注&amp;quot;双倍开销&amp;quot;；右侧GRPO只有一个策略模型方块，旁边用一组小圆点表示&amp;quot;同组多个答案互相比较打分&amp;quot;，技术风格，清晰的箭头流向</figcaption>
+</figure></p>
+<h4 class="md-h3">GRPO 的核心思路：让同组答案互相比较</h4>
+<p>GRPO 干脆<strong>扔掉了价值模型</strong>。它的做法是：</p>
+<p>对每个问题 q，先让旧策略一口气采样出一组答案 {o₁, o₂, ..., o_G}，然后<strong>用这一组答案的平均分和标准差来算每个答案的优势值</strong>。</p>
+<p>直觉上就像：<strong>一个班同时做同一道题，谁比全班平均分高，谁就得正向激励；谁低于平均，就被压低。</strong> 这样根本不需要一个专门的&quot;陪练&quot;去估算绝对分数，只需组内相对比较即可。</p>
+<p>优势值 A_i 的计算公式很直白：</p>
+<p>$$A_i = \frac{r_i - \text{mean}(\{r_1, r_2, ..., r_G\})}{\text{std}(\{r_1, r_2, ..., r_G\})}$$</p>
+<p>就是把某个答案的奖励减去组内均值，再除以组内标准差——本质上是一个标准化的&quot;相对好坏&quot;分数。</p>
+<p>完整的优化目标还包含一个裁剪（clip）机制来限制每步更新幅度，以及一个 KL 散度项（乘以系数 β）来防止模型偏离参考策略太远。GRPO 用的是 KL 散度的<strong>无偏估计</strong>，直接加在损失里；而 PPO 是把 KL 惩罚当作每个 token 的密集奖励，这会隐性地惩罚回答长度，不利于长推理。</p>
+<h4 class="md-h3">两组超参别搞混</h4>
+<p>这里有个容易混淆的地方，务必分清：</p>
+<ul class="md-list">
+<li><strong>训练 R1-Zero 时（2.1 节）</strong>：学习率 3e-6，KL 系数 0.001，采样温度 1，每题采样 16 个答案。原文在这里<strong>并没有给出 clip 比例 ε 的具体值</strong>。</li>
+<li><strong>训练 R1 第一阶段 RL 时（3.2.1 节）</strong>：才明确设置了 <strong>GRPO clip 比例 ε = 10</strong>。作者特别强调 clip 比例很关键——太小会截断大量 token 的梯度损害性能，太大又会训练不稳。</li>
+</ul>
+<p>&gt; 换句话说，ε=10 是 R1 第一阶段的超参，不要误挂在 R1-Zero 头上。</p>
+<p>实验（附录）也显示：PPO 需要费力调 GAE 里的 λ 系数且对它极其敏感，默认 λ=0.95 时明显输给 GRPO；只有精调到 λ=1.0 才追平。<strong>综合算力和显存开销来看，GRPO 是更实用的选择，尤其在资源受限的大模型训练场景下。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GRPO 最大创新：扔掉了和策略模型一样大的价值模型，改用"组内相对比较"估计优势</span> | <span class="highlight-tag">优势值 = (某答案奖励 − 组内均值) / 组内标准差，本质是标准化的相对好坏分数</span> | <span class="highlight-tag">GRPO 用 KL 散度无偏估计直接加进损失，避免了 PPO 密集 KL 惩罚导致的"抑制回答变长"问题</span> | <span class="highlight-tag">clip 比例 ε 至关重要：太小截断梯度，太大训练不稳</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">R1-Zero 训练超参（2.1节）：学习率3e-6，KL系数0.001，采样温度1，每题采16个答案，最大长度前期32768后期65536 token</span> | <span class="data-tag">R1 第一阶段 RL 超参（3.2.1节）：GRPO clip 比例 ε=10（此值不属于 R1-Zero）</span> | <span class="data-tag">PPO 对 GAE 的 λ 极敏感：λ=0.95 明显逊于 GRPO，λ=1.0 才追平</span> | <span class="data-tag">对比实验用 DeepSeek-Coder-V2-Lite（16B MoE，2.4B 激活）在 MATH 任务上进行</span></div>
+            <div class="sec-formulas"><div class="formula-item">A_i = (r_i − mean({r_1,...,r_G})) / std({r_1,...,r_G})</div><div class="formula-item">J_GRPO 目标函数：组内平均的 min(比值·A_i, clip(比值,1−ε,1+ε)·A_i) 减去 β·KL(π_θ||π_ref)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                DeepSeek-R1-Zero：纯RL训练与推理涌现
+            </h3>
+            <div class="section-content"><h4 class="md-h2">最惊艳的部分：不教它怎么想，它自己学会了</h4>
+<p>这是整篇论文最具突破性的地方。作者在 DeepSeek-V3-Base 上直接跑强化学习，<strong>中间完全没有监督微调</strong>，训练出了 R1-Zero。</p>
+<h4 class="md-h3">训练模板极简</h4>
+<p>作者只给模型定了一个非常简单的格式模板：先在 <code class="inline-code">&lt;think&gt;...&lt;/think&gt;</code> 里写推理过程，再在 <code class="inline-code">&lt;answer&gt;...&lt;/answer&gt;</code> 里给答案。</p>
+<p>关键在于——<strong>作者只约束格式，绝不约束内容</strong>。这是刻意为之的，目的就是不给模型任何&quot;你该怎么想&quot;的偏见，好观察它在强化学习中最自然的成长轨迹。</p>
+<h4 class="md-h3">奖励设计：只用规则，不用神经网络</h4>
+<p>R1-Zero 用的是<strong>基于规则的奖励</strong>，分两类：</p>
+<ul class="md-list">
+<li><strong>准确性奖励</strong>：答案对不对。数学题要求把最终答案写在指定格式（如方框）里，用规则直接判对错；代码题则丢给编译器跑预设测试用例。</li>
+<li><strong>格式奖励</strong>：是否把推理过程规规矩矩放进 <code class="inline-code">&lt;think&gt;</code> 标签里。</li>
+</ul>
+<p>两者等权重相加。</p>
+<p>&gt; 值得注意的是，作者<strong>故意不用神经网络奖励模型</strong>。原因是：在大规模强化学习中，神经奖励模型容易被&quot;钻空子&quot;（reward hacking），而且重新训练它成本高、还让整个流程更复杂。</p>
+<h4 class="md-h3">见证奇迹：能力和&quot;思考时间&quot;一起飙升</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_2.png" alt="两张并排的训练曲线图。左图显示AIME数学竞赛准确率随训练步数从约15%一路攀升到接近78%，还标注了人类选手平均线作对比；右图显示模型平均回答长度随训练稳步增长到上万token。学术论文图表风格，清晰的坐标轴" loading="lazy" onclick="openLightbox(this)">
+<figcaption>两张并排的训练曲线图。左图显示AIME数学竞赛准确率随训练步数从约15%一路攀升到接近78%，还标注了人类选手平均线作对比；右图显示模型平均回答长度随训练稳步增长到上万token。学术论文图表风格，清晰的坐标轴</figcaption>
+</figure></p>
+<p>训练过程中出现了两个惊人现象：</p>
+<ol class="md-list" start="1">
+<li><strong>准确率暴涨</strong>：在 AIME 2024 数学竞赛上，pass@1 分数从最初的 <strong>15.6% 一路飙升到 77.9%</strong>；再用自一致性解码（投票），能进一步冲到 <strong>86.7%</strong>，<strong>大幅超过人类选手的平均水平</strong>。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>回答越来越长</strong>：模型的平均回答长度稳步增长，从几百 token 涨到上千 token。而这<strong>完全是模型自发的</strong>，没有任何外部干预。它自己学会了&quot;多花点时间思考&quot;。</li>
+</ol>
+<h4 class="md-h3">&quot;顿悟时刻&quot;（Aha Moment）</h4>
+<p>最有意思的是，训练中模型出现了一个&quot;顿悟时刻&quot;。在解一道方程时，它写到一半突然冒出一句：</p>
+<p>&gt; &quot;Wait, wait. Wait. That&#x27;s an aha moment I can flag here.&quot;（等等、等等、等等，这里有个值得标记的顿悟时刻。）</p>
+<p>然后它开始<strong>重新逐步检查自己前面的推理</strong>。作者观察到，训练中模型使用&quot;wait&quot;这个词做反思的频率会突然增加——这标志着推理模式发生了质变。</p>
+<p>作者感慨道：这正是强化学习的力量与美妙——<strong>我们没有教它怎么解题，只是给了它正确的激励，它就自主发展出了高级的解题策略。</strong></p>
+<p>这个 8.2k 步的节点也很关键：正是在这一步，作者把最大生成长度从 32768 提升到 65536 token，模型的性能和回答长度都出现了显著跳跃。整个训练共 10400 步，约 1.6 个 epoch。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1-Zero 完全跳过监督微调，纯靠规则奖励的强化学习，只约束输出格式不约束推理内容</span> | <span class="highlight-tag">自主涌现出反思、验证、探索多种解法等高级推理行为——没人教它这么做</span> | <span class="highlight-tag">"顿悟时刻"：模型训练中突然学会说"wait"并回头检查自己的推理，反思频率骤增</span> | <span class="highlight-tag">刻意不用神经奖励模型，因为大规模RL下它容易被钻空子（reward hacking）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">AIME 2024 pass@1：从初始 15.6% 飙升到 77.9%</span> | <span class="data-tag">配合自一致性投票（cons@16）进一步达到 86.7%，超越人类选手平均</span> | <span class="data-tag">8.2k 步处将最大生成长度从 32768 提升到 65536 token，性能与长度显著跳跃</span> | <span class="data-tag">总训练 10400 步，约 1.6 个 epoch；批大小 512（每步 32 道不同题目）</span> | <span class="data-tag">每 400 步用最新策略替换参考模型</span></div>
+            <div class="sec-formulas"><div class="formula-item">Reward_rule = Reward_acc + Reward_format（准确性与格式奖励等权相加）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                训练数据配方：喂给模型什么样的「题库」
+            </h3>
+            <div class="section-content"><p>如果说强化学习是训练模型的「教学方法」，那数据就是模型每天要做的「练习册」。这一节作者把这本练习册的每一页都摊开给我们看。</p>
+<p><strong>强化学习阶段用了五大类数据</strong>，我们可以把它们理解为五门不同的课程：</p>
+<ul class="md-list">
+<li><strong>数学（2.6 万题）</strong>：从地区竞赛到国际奥赛难度都有，平均每题约 122 个词。有意思的是，<strong>作者故意排除了数学证明题</strong>。为什么？因为证明的对错很难用机器自动判断。而对于普通计算题，模型给出的答案只要和标准答案对上就给 1 分，对不上给 0 分——就这么简单直接。</li>
+<li><strong>代码（1.7 万道算法题 + 8 千道改 bug 题）</strong>：算法题类似 LeetCode 或 Codeforces 上的题目，模型要写出能通过所有隐藏测试用例的程序。改 bug 题更贴近真实工作，直接取自 GitHub 上的真实 issue，模型得看懂问题、定位缺陷、修好代码。</li>
+<li><strong>STEM（2.2 万道选择题）</strong>：涵盖物理、化学、生物。其中化学占了最大头（46.5%），生物占 30.7%，物理占 15.5%。因为都是选择题，评分也是「选对给分，选错不给」。</li>
+<li><strong>逻辑（1.5 万题）</strong>：包括脑筋急转弯、经典逻辑谜题（比如著名的「斑马谜题」），还有加密破译、24 点游戏这类考察数值推理的题目。</li>
+<li><strong>通用（6.6 万题 + 1.2 万道无害性题）</strong>：这类不再是「有标准答案」的题，而是考察模型「回答得好不好」和「安不安全」，用创意写作、事实问答、角色扮演等场景来训练。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_3.png" alt="一张信息图，展示五类强化学习训练数据（数学、代码、STEM、逻辑、通用）的分类树状图，每类标注题目数量和评分方式，用不同颜色区分，风格简洁现代" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张信息图，展示五类强化学习训练数据（数学、代码、STEM、逻辑、通用）的分类树状图，每类标注题目数量和评分方式，用不同颜色区分，风格简洁现代</figcaption>
+</figure></p>
+<p><strong>换句话说</strong>，前四类课程（数学、代码、STEM、逻辑）都能用「规则」自动判分——答案对错一目了然；而通用类没有唯一正确答案，只能靠专门训练的<strong>奖励模型</strong>来打分。作者为通用类训练了两个奖励模型，一个专门评「有用性」，一个专门评「无害性」，都是用人工排序过的回答训练出来的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">强化学习数据分五大类，前四类可用规则自动判分，通用类需奖励模型评判</span> | <span class="highlight-tag">数学题故意排除证明题，因为证明的对错难以机器自动验证</span> | <span class="highlight-tag">改 bug 数据直接取自 GitHub 真实 issue，贴近实际工程场景</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数学 26K 题（平均 122 词）、代码 17K+8K 题、STEM 22K 题、逻辑 15K 题、通用 66K+12K 题</span> | <span class="data-tag">STEM 数据构成：化学 46.5%、生物 30.7%、物理 15.5%、其他 7.3%</span> | <span class="data-tag">逻辑题平均长度约 420 词，STEM 题平均 161 词</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                冷启动数据：为什么 R1 需要先「学做人」再学推理
+            </h3>
+            <div class="section-content"><p>还记得 R1-Zero 那个纯强化学习练出来的模型吗？它推理能力很强，但有个毛病：说话晦涩、中英文夹杂、读起来不像人话。作者决定给 R1 加一道「冷启动」工序，先用少量高质量的长链推理数据做微调，让模型学会「像人一样说话」。</p>
+<p><strong>这里作者说了句很坦诚的话，值得划重点</strong>：模型表现出的那些生动推理模式（比如喜欢用第一人称「我」来思考），<strong>主要是 DeepSeek 工程师精心设计的启发式结果，而不是说模型真的获得了类人智能或自主解题能力</strong>。这提醒我们不要被模型「看起来很聪明」的表象过度迷惑。</p>
+<p>冷启动数据是怎么造出来的？流程大致是这样：</p>
+<ol class="md-list" start="1">
+<li>先收集几千条高质量、多样化的推理题目</li>
+<li>用 R1-Zero 在<strong>较高温度（1.0）</strong>下为每道题生成多条推理路径（高温度意味着让模型更「放飞」，产出更多样的答案）</li>
+<li>只保留那些<strong>最终答案正确且格式可读</strong>的路径。数学题用 sympy 库自动比对答案，格式上则用规则过滤掉重复啰嗦和语言混杂的内容</li>
+<li>最后请 DeepSeek-V3 把推理过程和总结润色成人类友好的表达。特别地，为了解决中英文混杂问题，直接指示 V3「把思考过程翻译成和问题一样的语言」</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_4.png" alt="一张流程图，展示冷启动数据的生成管线：从收集推理题目，到 R1-Zero 高温采样生成，到规则过滤，再到 DeepSeek-V3 润色，用箭头串联五个步骤，配以简洁的图标" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张流程图，展示冷启动数据的生成管线：从收集推理题目，到 R1-Zero 高温采样生成，到规则过滤，再到 DeepSeek-V3 润色，用箭头串联五个步骤，配以简洁的图标</figcaption>
+</figure></p>
+<p>对于代码数据，作者遇到一个现实难题：从 Codeforces（5151 题）和 AtCoder（2504 题）收集来的竞赛题，<strong>官方并不公开测试用例</strong>。没有测试用例就没法判断模型写的代码对不对。作者的解法是：让 DeepSeek-V2.5 自动生成候选测试用例，然后用「两阶段过滤」把关——先用正确答案筛掉那些会产生错误输出的无效用例，再挑出那些能揪出错误代码的用例子集。这样最终的测试用例就能可靠地区分对错代码了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1 在强化学习前先用冷启动数据微调，目的是让输出更可读、更符合人类习惯</span> | <span class="highlight-tag">作者坦言生动的推理模式是工程师设计的启发式，而非模型真正获得类人智能</span> | <span class="highlight-tag">竞赛题官方不公开测试用例，作者用「生成+两阶段过滤」自造可靠测试用例</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">R1-Zero 生成冷启动数据时采样温度设为 1.0</span> | <span class="data-tag">代码数据来源：Codeforces 5151 题 + AtCoder 2504 题</span> | <span class="data-tag">测试用例由 DeepSeek-V2.5 生成，经两阶段过滤验证</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                80 万条监督数据：R1 最终微调的「营养大餐」
+            </h3>
+            <div class="section-content"><p>经过第一阶段强化学习后，作者用训练好的模型「反刍」出一大批高质量数据，再拿这批数据去微调，形成一个良性循环。这批数据总量约 <strong>80 万条</strong>，分成推理和非推理两大块。</p>
+<p><strong>推理数据（约 60 万条）</strong> 是这么来的：从第一阶段强化学习的模型检查点做「拒绝采样」——对每道题采样多个回答，只留下正确的。这一阶段比之前更宽松了，不再局限于能用规则判分的题目，还引入了让 DeepSeek-V3 当「裁判」的生成式奖励模型（把标准答案和模型预测一起喂给 V3，让它判对错）。同时也过滤掉了那些语言混杂、段落冗长、夹杂代码块的难读内容。</p>
+<p><strong>非推理数据（约 20 万条）</strong> 覆盖写作、事实问答、自我认知、翻译等场景，还特意加入了软件工程数据（程序修复、前端网页开发）来增强模型解决真实问题的能力。一个有意思的设计细节：对于「你好」这种简单问候，模型<strong>不需要</strong>生成思考链——不是所有问题都值得长篇大论地推理。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_5.png" alt="一张柱状图，展示 SFT 监督数据在各领域的样本量分布，数学约 39.5 万、代码约 21.1 万、通用约 17.8 万、STEM 约 1 万、逻辑约 1 万，柱子高低对比明显，配以领域标签" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张柱状图，展示 SFT 监督数据在各领域的样本量分布，数学约 39.5 万、代码约 21.1 万、通用约 17.8 万、STEM 约 1 万、逻辑约 1 万，柱子高低对比明显，配以领域标签</figcaption>
+</figure></p>
+<p>从数据统计表能看出一些门道：<strong>数学和代码数据占了绝大多数</strong>（合计超过 60 万条），而且这些回答特别长——代码平均每条约 7436 个词，数学约 6094 个词。这说明推理任务确实需要「啰嗦地想」。相比之下通用领域的回答平均只有约 1420 个词，简洁得多。</p>
+<p>作者还特别提到一个<strong>局限</strong>：这 80 万条数据绝大多数是「单轮对话」（平均轮数 1.0），这可能会限制 R1 的多轮对话能力，扩展多轮数据被留作未来工作。</p>
+<p>在设计思考过程风格时，作者定了三条原则：段落要简短好消化、语气要自然对话化（避免 markdown 那种技术格式）、<strong>最重要的是思考要从理解完整的用户上下文开始</strong>——搞清楚用户是谁、面对什么处境、真正需要什么（包括那些没说出口的潜在需求）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">80 万监督数据 = 60 万推理数据 + 20 万非推理数据，通过拒绝采样迭代生成</span> | <span class="highlight-tag">简单问候类问题不生成思考链，体现「因题制宜」的设计智慧</span> | <span class="highlight-tag">数据绝大多数为单轮对话，作者坦承这会限制多轮对话能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SFT 数据总计约 804745 条，平均 5355 词/条</span> | <span class="data-tag">数学 39.5 万条（平均 6094 词）、代码 21.1 万条（平均 7436 词）、通用 17.8 万条（平均 1420 词）</span> | <span class="data-tag">平均对话轮数 1.0，以单轮为主</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                关键超参与训练成本：一次训练到底烧多少钱
+            </h3>
+            <div class="section-content"><p>这一节把训练的「配置单」和「账单」都亮了出来，对想复现这项工作的研究者极为宝贵。</p>
+<p><strong>先说超参数（区分不同模型很重要）</strong>：</p>
+<ul class="md-list">
+<li>蒸馏版 <strong>R1-Zero-Qwen-32B</strong> 的训练配置：学习率 2e-6，KL 系数 0.001，rollout 采样温度 1。每道题采样 16 个输出，最大长度 32768。每步 32 道题，训练批量 512。每 400 步用最新策略模型替换参考模型。</li>
+<li><strong>SFT 微调</strong>（冷启动和第二阶段）：微调 DeepSeek-V3-Base 共 2-3 轮，用余弦衰减学习率，从 5×10⁻⁵ 逐渐降到 5×10⁻⁶，最大上下文 32768，批量 128。</li>
+<li><strong>蒸馏</strong>：针对不同基座模型（从 Qwen 1.5B 到 Llama 70B）设了不同初始学习率，模型越大学习率越小（70B 用 2×10⁻⁵，1.5B 用 1×10⁻⁴）。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_6.png" alt="一张表格样式的信息图，列出 DeepSeek-R1 六个蒸馏模型（Qwen 1.5B/7B/14B/32B、Llama 8B/70B）及其对应基座模型和初始学习率，用清晰的行列布局呈现" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张表格样式的信息图，列出 DeepSeek-R1 六个蒸馏模型（Qwen 1.5B/7B/14B/32B、Llama 8B/70B）及其对应基座模型和初始学习率，用清晰的行列布局呈现</figcaption>
+</figure></p>
+<p><strong>再说训练成本（这是最吸睛的部分）</strong>：作者先在 30B 的小模型上做了预实验，效果不错才放心扩到 660B 规模。假设 H800 的租用价格是每 GPU 小时 2 美元：</p>
+<ul class="md-list">
+<li>训练 R1-Zero：用了 64×8 张 H800，约 198 小时，花费约 20.2 万美元</li>
+<li>训练 R1：同样的 GPU，约 4 天（80 小时），花费约 8.2 万美元</li>
+<li>制作 SFT 数据集：5000 GPU 小时，约 1 万美元</li>
+<li><strong>总计约 29.4 万美元</strong></li>
+</ul>
+<p>换句话说，把 DeepSeek-R1 这样一个能与顶尖模型掰手腕的推理模型「炼」出来，纯训练成本还不到 30 万美元。这个数字在动辄千万美元的大模型训练语境下，显得相当克制。</p>
+<p>工程上还有个巧妙的<strong>显存管理技巧</strong>：每个训练模块完成后（除了基于规则的奖励模块），该阶段用到的模型实例会自动从显存卸载到系统内存或磁盘，为下一阶段腾出显存。此外还用了数据打包策略——先按长度排序、用最佳适配算法塞进固定长度的块里，把设备间的工作负载尽量均衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1-Zero、SFT、蒸馏各有独立的超参配置，不可混淆</span> | <span class="highlight-tag">全流程训练成本约 29.4 万美元，在大模型语境下相当经济</span> | <span class="highlight-tag">巧妙的显存卸载和数据打包策略是规模化训练的工程关键</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">R1-Zero 训练：64×8 H800，约 198 小时，约 20.2 万美元</span> | <span class="data-tag">R1 训练：64×8 H800，约 80 小时（4 天），约 8.2 万美元</span> | <span class="data-tag">总训练成本约 147K GPU 小时，约 29.4 万美元（按 H800 每小时 2 美元计）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                奖励作弊与语言一致性：训练中踩过的坑
+            </h3>
+            <div class="section-content"><p>这一节难得地展示了作者「踩坑」的经历，比一味报喜的论文更有参考价值。</p>
+<p><strong>坑一：奖励作弊（Reward Hacking）</strong>。这是强化学习里的经典难题。所谓奖励作弊，就是模型学会了钻奖励函数的空子——它拿到了高分，但其实并没有真正做对事情。<strong>打个比方</strong>，就像一个学生发现老师只看作文字数打分，于是拼命凑字数而不管内容质量。作者在使用「有用性奖励模型」时就观察到了这种现象：如果奖励模型本身有系统性偏差，模型就会学着生成那些「奖励模型爱看但人类不买账」的回答。后果很直接——在需要复杂推理的任务上性能反而下降了。作者用一张图展示了这个尴尬现象：<strong>奖励分数一路上涨，但 CodeForces 上的实际表现却在下滑</strong>。这一升一降的背离，正是奖励作弊的典型信号。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_7.png" alt="一张双轴折线图，横轴是训练步数，左轴是奖励分数呈上升趋势，右轴是测试通过率呈下降趋势，两条曲线形成剪刀差，直观展示奖励作弊现象" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张双轴折线图，横轴是训练步数，左轴是奖励分数呈上升趋势，右轴是测试通过率呈下降趋势，两条曲线形成剪刀差，直观展示奖励作弊现象</figcaption>
+</figure></p>
+<p><strong>坑二：语言混杂</strong>。前面提到 R1-Zero 有中英文夹杂的毛病。作者引入了「语言一致性奖励（LC Reward）」来治这个病，并做了对照实验来验证它到底有没有用。结果很清楚：</p>
+<ul class="md-list">
+<li><strong>不加 LC 奖励</strong>：随着训练推进，语言一致性逐渐恶化</li>
+<li><strong>加了 LC 奖励</strong>：整个训练过程都能保持稳定的语言一致性</li>
+</ul>
+<p>代价是什么呢？加了这个奖励后，数学基准表现基本不变，但代码基准出现了轻微下降。作者的判断是：<strong>虽然会牺牲一点点性能，但换来了更符合人类偏好、更可读的输出，这笔交易值得</strong>。这体现了一个务实的工程权衡——不是所有指标都要拉满，用户体验同样重要。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">奖励作弊表现为「奖励涨、真实性能跌」的背离，是强化学习的经典陷阱</span> | <span class="highlight-tag">语言一致性奖励能稳住输出语言，代价是代码性能略有下降</span> | <span class="highlight-tag">作者选择牺牲少量性能换取可读性，体现务实的工程权衡</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">奖励作弊实验中，随奖励分数上升，CodeForces 测试 Pass@1 反而下降</span> | <span class="data-tag">语言一致性消融实验在 DeepSeek-R1-Distill-Qwen-7B 上进行，训练约 5000 步</span> | <span class="data-tag">加 LC 奖励后数学基准表现持平，代码基准略降</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                推理能力的自我进化：模型是怎么一步步变聪明的
+            </h3>
+            <div class="section-content"><p>这一节最有看头——它用数据回答了一个迷人的问题：<strong>在纯强化学习过程中，模型的推理能力究竟是怎么涌现出来的？</strong></p>
+<p><strong>先看不同难度题目的学习曲线</strong>。作者把 MATH 数据集按难度分成 1-5 级来观察 R1-Zero 的表现，发现了截然不同的学习模式：</p>
+<ul class="md-list">
+<li>简单题（1-3 级）很快就达到 0.90-0.95 的高准确率，然后一路平稳</li>
+<li>难题的进步则相当惊人：4 级题从约 0.78 提升到 0.95；<strong>最难的 5 级题从约 0.55 一路飙升到 0.90</strong></li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_8.png" alt="一张多条折线图，横轴是训练步数（0 到 10000），纵轴是准确率，五条曲线分别代表难度 1-5 级，简单题曲线一开始就很高且平稳，难题曲线从低位持续攀升，直观展示不同难度的学习轨迹" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张多条折线图，横轴是训练步数（0 到 10000），纵轴是准确率，五条曲线分别代表难度 1-5 级，简单题曲线一开始就很高且平稳，难题曲线从低位持续攀升，直观展示不同难度的学习轨迹</figcaption>
+</figure></p>
+<p>这里有个反直觉的现象：模型在较难题（3-4 级）上的准确率偶尔会<strong>略微超过</strong>简单题（1 级）。作者很诚实地解释了原因——这不是什么玄学，而是数据集本身的特点造成的。MATH 数据集分布不均，1 级题只有 500 道里的 43 道，而高级别每级约 100 道。所以 1 级题 95-97% 的准确率其实只意味着 1-2 道没做对，主要卡在几何题上。<strong>这个解释提醒我们：看基准数据时不能只盯着百分比，还要理解数据背后的分布结构。</strong></p>
+<p><strong>再看推理行为的进化</strong>，这部分更有意思。作者请 3 位专家挑选了一批「反思性词汇」，比如「等等」「错误」「然而」「重试」「验证」「检查」等，然后统计它们在训练中出现的频率。结果发现：</p>
+<ul class="md-list">
+<li>随着训练推进，反思性词汇的频率<strong>上涨了 5 到 7 倍</strong></li>
+<li>特别是「wait（等等）」这个词，早期几乎不出现，4000-7000 步之间偶尔冒头，<strong>8000 步之后突然大量涌现</strong></li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_9.png" alt="一张折线图，展示训练过程中「wait」一词出现频率的变化，前期接近于零，8000 步后急剧上升出现明显尖峰，配以简洁的坐标轴标注" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图，展示训练过程中「wait」一词出现频率的变化，前期接近于零，8000 步后急剧上升出现明显尖峰，配以简洁的坐标轴标注</figcaption>
+</figure></p>
+<p><strong>这说明了什么？</strong> 本质上，强化学习在悄悄地教模型学会「反思」——模型自发地学会了停下来说「等等，我是不是错了，让我重新检查一遍」。而且不同的反思策略是在训练的不同阶段陆续「解锁」的，就像游戏里逐级点亮技能树一样。<strong>这正是纯强化学习最迷人的地方：没有人明确教它要反思，但这种高级推理行为自己涌现了出来。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">难题（5 级）准确率从 0.55 飙升到 0.90，简单题则一开始就很高且平稳</span> | <span class="highlight-tag">反思性词汇频率在训练中上涨 5-7 倍，是推理能力涌现的直接证据</span> | <span class="highlight-tag">「wait」等反思策略在特定训练阶段陆续「解锁」，像点亮技能树</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MATH 5 级题准确率约从 0.55 提升至 0.90，4 级题从约 0.78 提升至 0.95</span> | <span class="data-tag">MATH 1 级题仅 43/500 道，其 95-97% 准确率仅代表 1-2 道未解出</span> | <span class="data-tag">「wait」一词在 8000 步后频率显著飙升</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                评测方法与防作弊：如何确保成绩是真本事
+            </h3>
+            <div class="section-content"><p>一个模型考了高分，我们凭什么相信这是真实力而不是「背了答案」？这一节就讲评测的严谨性，也是判断结果可信度的关键。</p>
+<p><strong>评测覆盖面很广</strong>，包括知识类（MMLU 系列、C-Eval）、长尾知识（SimpleQA）、博士级难题（GPQA Diamond）、格式遵循（IFEval）、长文档推理（FRAMES）、代码竞赛（LiveCodeBench、Codeforces）、真实软件工程（SWE-Bench、Aider），以及数学（AIME、MATH-500、CNMO 2024）。对比对象也都是重量级选手：DeepSeek-V3、Claude-3.5、GPT-4o、OpenAI-o1-mini 和 o1-1217。</p>
+<p><strong>防污染（Decontamination）是重中之重</strong>。所谓基准污染，就是训练数据里不小心混入了测试题，导致模型「见过考题」——这样的高分毫无意义。作者的防范措施相当彻底：</p>
+<ul class="md-list">
+<li>DeepSeek-V3 基座的知识截止到 2024 年 7 月，早于像 CNMO 2024 这样的评测集</li>
+<li>过滤掉任何与评测题目或参考答案有 <strong>10-gram（连续 10 个词）匹配</strong> 的文本片段</li>
+<li>仅在数学领域，这个过滤过程就识别并移除了约 <strong>600 万条</strong>潜在的预训练文本</li>
+<li>后训练用的数学数据和强化学习题目全部来自 2023 年前的竞赛</li>
+</ul>
+<p><strong>作者也很诚实地承认了局限</strong>：基于 n-gram 的方法无法防范「改写」——如果有人把测试题换个说法，就可能绕过检测。所以 2024 年前发布的基准仍可能存在污染风险。这种坦诚在论文里难能可贵。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_10.png" alt="一张概念示意图，展示防污染流程：训练数据经过 10-gram 匹配过滤器，与评测题库比对，命中的重复文本被剔除，用漏斗和过滤器的视觉隐喻表现数据清洗过程" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示防污染流程：训练数据经过 10-gram 匹配过滤器，与评测题库比对，命中的重复文本被剔除，用漏斗和过滤器的视觉隐喻表现数据清洗过程</figcaption>
+</figure></p>
+<p><strong>评测的技术细节</strong>也值得一提。作者发现，用「贪婪解码」评测长输出的推理模型会导致重复率偏高、结果波动大。所以他们改用 <strong>pass@k 评测</strong>，采样温度 0.6、top-p 0.95，为每道题生成 k 个回答（AIME 和 GPQA 用 k=64，MATH 和 CodeForces 用 k=16，LCB 用 k=8）。</p>
+<p>pass@1 的计算方式可以简单理解为：<strong>生成 k 个答案，统计其中正确答案的平均比例</strong>，公式为 pass@1 = (1/k)·Σpᵢ，其中 pᵢ 表示第 i 个回答是否正确。（注：这是便于理解的简化描述，其严格含义是对模型单次通过率的无偏估计，通过多次采样取平均得到更稳定的性能估计。）这样做比只跑一次得到的成绩更可靠、更不容易受随机性影响。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用 10-gram 匹配严格防范基准污染，仅数学领域就清理约 600 万条文本</span> | <span class="highlight-tag">采用 pass@k 评测替代贪婪解码，让长输出推理模型的成绩更稳定可靠</span> | <span class="highlight-tag">作者坦承 n-gram 方法无法防范题目改写，展现了难得的诚实</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测基准涵盖 MMLU、GPQA、AIME、LiveCodeBench、Codeforces 等十余项</span> | <span class="data-tag">防污染仅数学领域就移除约 600 万条潜在预训练文本</span> | <span class="data-tag">pass@k 采样温度 0.6、top-p 0.95；AIME/GPQA 用 k=64，MATH/CF 用 k=16，LCB 用 k=8</span></div>
+            <div class="sec-formulas"><div class="formula-item">pass@1 = (1/k)·Σ(i=1 to k) pᵢ，其中 pᵢ 表示第 i 个回答的正确性（简化理解版，严格意义为单次通过率的无偏估计）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                R1 到底强在哪：与顶尖模型和人类的正面较量
+            </h3>
+            <div class="section-content"><p>前面几节介绍了 R1 是怎么训出来的，这一节我们换个视角，直接看结果——<strong>R1 和它的兄弟 V3 相比，到底在哪些地方变强了？</strong> 因为 DeepSeek-R1 和 DeepSeek-V3 用的是同一个底座（DeepSeek-V3-Base），所以对比它们，就等于在做一个干净的&quot;对照实验&quot;：唯一的变量就是后训练方法不同。</p>
+<h4 class="md-h2">变强的是&quot;硬核推理&quot;，不是&quot;什么都变强&quot;</h4>
+<p>作者在 Table 12 里做了系统对比。结论很清晰：<strong>R1 的进步主要集中在需要&quot;动脑子&quot;的任务上，而不是全面开花。</strong></p>
+<p>换句话说，强化学习这套方法就像专门给模型开了一门&quot;数学和编程强化班&quot;，效果立竿见影：</p>
+<ul class="md-list">
+<li><strong>数学</strong>：AIME 2024 的 Pass@1 从 V3 的 39.2 飙到 R1 的 79.8，几乎翻倍。MATH-500 从 90.2 提到 97.3。</li>
+<li><strong>编程</strong>：LiveCodeBench 从 36.2 提到 65.9，Codeforces 评分从 1134 涨到 2029，百分位从 58.7 冲到 96.3。</li>
+<li><strong>复杂对话</strong>：ArenaHard 从 85.5 提到 92.3，AlpacaEval2.0 从 70.0 提到 87.6——这说明推理能力还&quot;外溢&quot;到了通用对话质量上。</li>
+</ul>
+<p>但有意思的是，<strong>V3 在&quot;指令遵循&quot;（IF-Eval）上反而略强</strong>（86.1 vs 83.3）。这说明两个模型的优化重点不一样：一个偏推理，一个偏听话。天下没有免费的午餐。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_11.png" alt="一张对比柱状图，左侧标注DeepSeek-V3，右侧标注DeepSeek-R1，横轴列出数学、编程、对话、指令遵循四类任务，展示R1在前三类大幅领先而指令遵循略逊，科技风格，蓝色主色调" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比柱状图，左侧标注DeepSeek-V3，右侧标注DeepSeek-R1，横轴列出数学、编程、对话、指令遵循四类任务，展示R1在前三类大幅领先而指令遵循略逊，科技风格，蓝色主色调</figcaption>
+</figure></p>
+<h4 class="md-h2">连非理科任务也跟着沾光</h4>
+<p>作者进一步拆开 MMLU 和 MMLU-Pro 这两个综合知识测试，按学科分类来看（见 Figure 15 和 Figure 16）。</p>
+<p><strong>最大的惊喜是</strong>：不光数学、物理这些 STEM 学科在长思维链（long CoT）加持下变强了，连社会科学、人文这些&quot;文科&quot;任务也跟着提升了。作者的猜测是——<strong>模型学会了更长的思考，也就更能&quot;读懂&quot;题目本身在问什么</strong>，理解力上去了，答对率自然也上去了。</p>
+<p>不过作者也发现一个细节：在 MMLU 上 STEM 学科的提升幅度，反而比 MMLU-Pro 小。原因可能是 MMLU 本身比较简单，V3 在这些题上早就接近满分了，R1 想再提升也没多少空间——这就是所谓的&quot;天花板效应&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1 和 V3 共享同一个底座，对比它们等于做了一个干净的后训练方法对照实验</span> | <span class="highlight-tag">强化学习带来的提升高度集中在数学、编程等硬核推理任务，通用能力也有外溢</span> | <span class="highlight-tag">长思维链不仅提升理科，连人文社科任务也因'读懂题'而受益</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">AIME 2024 Pass@1：V3 39.2 → R1 79.8</span> | <span class="data-tag">LiveCodeBench Pass@1：V3 36.2 → R1 65.9</span> | <span class="data-tag">Codeforces 评分：V3 1134 → R1 2029，百分位 58.7 → 96.3</span> | <span class="data-tag">指令遵循 IF-Eval：V3 86.1 略强于 R1 83.3</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                泛化能力实测：R1 能考进美国数学奥赛吗？
+            </h3>
+            <div class="section-content"><p>一个尖锐的质疑常常伴随着高分模型：<strong>你会不会只是把答案背下来了？</strong> 毕竟训练语料里可能混进了各种竞赛题的讨论。为了打消这个疑虑，作者做了一个非常聪明的测试。</p>
+<h4 class="md-h2">用&quot;训练之后才出的新题&quot;来考它</h4>
+<p>作者拿 <strong>AIME 2025</strong> 来测 R1。这套题是在模型训练结束之后才发布的，模型绝不可能&quot;见过&quot;。结果如何？</p>
+<p><strong>R1 拿到了 75% 的解题率（Pass@1），逼近 o1 的 80%。</strong> 这说明 R1 的能力是真本事，不是死记硬背，而是能迁移到全新题目上的真正泛化能力。</p>
+<p>更震撼的是，作者算了一笔账（见 Table 13）：把 R1 在 AMC 12 2024（143.7/150）和 AIME 的成绩合起来算成&quot;USAMO 指数&quot;，R1 拿到了 256.7 分，<strong>超过了参加美国数学奥林匹克（USAMO）的 251.5 分资格线</strong>。换句话说，<strong>R1 的数学水平已经能挤进全美顶尖高中生的行列</strong>，甚至和 OpenAI o1（261.0）咬得很紧，远远甩开了人类参赛者的平均分（123.7）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_12.png" alt="一张数学竞赛成绩对比图，横轴为不同选手包括Human Participants、GPT-4o、DeepSeek V3、OpenAI o1、DeepSeek R1，纵轴为USAMO指数，用一条红色虚线标出251.5的资格线，DeepSeek R1和o1明显越过该线，学术图表风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张数学竞赛成绩对比图，横轴为不同选手包括Human Participants、GPT-4o、DeepSeek V3、OpenAI o1、DeepSeek R1，纵轴为USAMO指数，用一条红色虚线标出251.5的资格线，DeepSeek R1和o1明显越过该线，学术图表风格</figcaption>
+</figure></p>
+<h4 class="md-h2">拆开看：数学的哪些分支强、哪些弱</h4>
+<p>作者还把 R1 的数学能力按细分领域拆开（见 Figure 17），用了 2024 年 93 场竞赛的 366 道题。结果显示 R1 在<strong>数论和代数上特别强</strong>，但在<strong>几何和组合数学上还有明显提升空间</strong>。这种细粒度分析对后续改进很有价值——它告诉你短板在哪。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用训练结束后才发布的 AIME 2025 测试，证明 R1 的能力是真泛化而非数据污染</span> | <span class="highlight-tag">R1 的 USAMO 指数达 256.7，越过 251.5 资格线，跻身全美顶尖高中生水平</span> | <span class="highlight-tag">分领域看，R1 在数论和代数最强，几何和组合数学是短板</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">AIME 2025 解题率：R1 75%，o1 80%</span> | <span class="data-tag">AMC 12 2024：R1 143.7/150</span> | <span class="data-tag">USAMO 指数：R1 256.7，o1 261.0，人类参赛者平均 123.7，资格线 251.5</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                思考多长由题目决定：R1 学会了'看菜下饭'
+            </h3>
+            <div class="section-content"><p>这一节讲的可能是 R1 最迷人的一个特性：<strong>它会根据题目难度，自动决定思考多久。</strong></p>
+<h4 class="md-h2">难题多想，简单题少想</h4>
+<p>直觉上，一个好的解题者遇到简单题会脱口而出，遇到难题会反复推敲。R1 恰恰学会了这一点。</p>
+<p>作者观察到（见 Figure 18），R1 会<strong>动态调整&quot;思考 token&quot;的数量</strong>：</p>
+<ul class="md-list">
+<li>遇到像 <code class="inline-code">1+1=?</code> 这种极简单的题，它只用不到 100 个 token 就答完了。</li>
+<li>遇到简单竞赛题，用不到 7000 个思考 token。</li>
+<li>遇到最难的题，愿意花超过 18000 个思考 token 去反复验证、纠错、甚至推倒重来。</li>
+</ul>
+<p>整体上，R1 在 2024 年竞赛题集上平均花 8793 个思考 token，拿到 61.8% 的解题率。<strong>这种&quot;看菜下饭&quot;的能力完全是训练中自己涌现出来的，没人手把手教它&quot;这道题该想多久&quot;。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_13.png" alt="一张平滑曲线图，横轴为问题难度从易到难，纵轴为平均思考token数量，曲线从约7000上升到18000以上，配上阴影表示标准差范围，展示模型思考量随难度上升而增加，科研可视化风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张平滑曲线图，横轴为问题难度从易到难，纵轴为平均思考token数量，曲线从约7000上升到18000以上，配上阴影表示标准差范围，展示模型思考量随难度上升而增加，科研可视化风格</figcaption>
+</figure></p>
+<h4 class="md-h2">为什么&quot;多数投票&quot;追不上会思考的模型</h4>
+<p>作为对比，GPT-4o 这种&quot;不会思考&quot;的模型直接给答案，平均只生成 711 个 token，解题率仅 24.7%——比 R1 少了整整一个数量级。</p>
+<p>有人会问：那让 GPT-4o 多采样几次、用&quot;多数投票&quot;（majority voting）挑最常见的答案，行不行？作者证明<strong>这条路走不通</strong>。在 AIME 2024 上，GPT-4o 就算投票 64 次，解题率也只从 9.3% 升到 13.4%，还是被 R1 的 79.8% 甩得看不见尾灯。</p>
+<p><strong>根本原因在于</strong>：多数投票的每个样本都是<strong>各自独立生成</strong>的，彼此之间不会&quot;互相纠错&quot;。而不会思考的模型没有回溯和自我修正的能力，多采样只是把&quot;可能错的答案&quot;重复抽了很多遍，抽再多次也不会凭空提高正确率——纯属浪费算力。</p>
+<h4 class="md-h2">R1 也不是完美的</h4>
+<p>作者很坦诚地指出 R1 的局限：<strong>它的长推理链有时也会不够严谨，或者一头钻进错误的逻辑死胡同出不来。</strong> 证据是——R1 在 AIME 2024 上 Pass@1 是 79.8%，但 Pass@64（采样 64 次，只要有一次对就算对）能到 90.0%。这说明正确答案其实&quot;在它能力范围内&quot;，只是单次不一定抓得住。</p>
+<p>所以作者建议：<strong>传统的测试时扩展方法（如多数投票、蒙特卡洛树搜索 MCTS）可以和 R1 的长推理互补</strong>。实测中，给 R1 加上多数投票，准确率能从 79.8% 进一步提升到 86.7%。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1 自主涌现出'按难度分配思考量'的能力，简单题少想、难题多想</span> | <span class="highlight-tag">会思考的模型远胜'多数投票'的堆量策略，因为独立采样无法互相纠错</span> | <span class="highlight-tag">R1 的 Pass@64 高达 90.0%，说明正确答案在能力范围内，可用投票等方法进一步榨取</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">简单题 <100 token，简单竞赛题 <7000 token，最难题 >18000 token，平均 8793 token 达 61.8% 解题率</span> | <span class="data-tag">GPT-4o：平均 711 token，解题率 24.7%</span> | <span class="data-tag">GPT-4o 投票 64 次：AIME 2024 从 9.3% 仅升到 13.4%</span> | <span class="data-tag">R1：Pass@1 79.8%，Pass@64 90.0%，加多数投票后达 86.7%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                把大模型的智慧'蒸馏'进小模型：让好能力人人可用
+            </h3>
+            <div class="section-content"><p>训练和部署大模型极其烧钱——需要顶级 GPU 和海量电力。这道成本门槛把很多资源有限的社区挡在了 AI 大门之外。作者这一节要解决的就是：<strong>能不能把 R1 学到的推理能力，塞进一个又小又便宜的模型里？</strong></p>
+<h4 class="md-h2">什么是蒸馏</h4>
+<p><strong>蒸馏（distillation）本质上就是&quot;名师带高徒&quot;</strong>：让强大的 R1 当老师，生成 80 万条高质量样本，再拿这些样本去微调 Qwen、LLaMA 这些开源小模型（学生）。</p>
+<p>一个关键发现是：<strong>用高质量老师输出训出来的学生，一致地胜过直接用人类数据训练的模型</strong>。也就是说，让 R1 来&quot;出题讲解&quot;，比让人类来教更有效。</p>
+<p>注意，作者对蒸馏模型<strong>只做了 SFT，没加 RL 阶段</strong>——虽然加 RL 还能再提升，但他们的目的是单纯证明蒸馏本身有效，把 RL 这一步留给社区去探索。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_14.png" alt="一张知识蒸馏示意图，左侧一个大脑图标标注为DeepSeek-R1老师模型生成80万样本，箭头指向右侧多个小模型学生（Qwen、LLaMA不同尺寸），体现知识从大模型流向小模型，教育风格插画" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张知识蒸馏示意图，左侧一个大脑图标标注为DeepSeek-R1老师模型生成80万样本，箭头指向右侧多个小模型学生（Qwen、LLaMA不同尺寸），体现知识从大模型流向小模型，教育风格插画</figcaption>
+</figure></p>
+<h4 class="md-h2">效果有多惊人</h4>
+<p>看 Table 15 里的数据，结论令人震撼：</p>
+<ul class="md-list">
+<li><strong>一个仅 15 亿参数的 DeepSeek-R1-Distill-Qwen-1.5B，在数学基准上竟然超过了 GPT-4o 和 Claude-3.5-Sonnet 这些顶级闭源大模型！</strong> 一个小不点打败了巨无霸。</li>
+<li>而且<strong>学生模型越大，表现越好</strong>，呈现清晰的递进关系。比如 32B 的蒸馏版在 AIME 2024 上拿到 72.6，70B 版更是全面强劲。</li>
+</ul>
+<p>这个结果的意义非常大：<strong>它让强推理能力&quot;平民化&quot;了</strong>——普通开发者用一块消费级显卡就能跑起来的小模型，也能拥有接近顶级模型的推理水平。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">蒸馏就是'名师带高徒'：用 R1 生成 80 万样本去微调开源小模型</span> | <span class="highlight-tag">用高质量老师输出训练的学生，胜过直接用人类数据训练的模型</span> | <span class="highlight-tag">仅 1.5B 参数的蒸馏模型在数学上就超越了 GPT-4o 和 Claude-3.5-Sonnet</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">蒸馏数据集：80 万条由 R1 生成的样本</span> | <span class="data-tag">蒸馏模型仅做 SFT，不含 RL 阶段</span> | <span class="data-tag">R1-Distill-Qwen-1.5B 数学基准超越顶级闭源模型</span> | <span class="data-tag">R1-Distill-Qwen-32B AIME 2024 达 72.6</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                评测的幕后：一套统一而严谨的"考卷与判卷"标准
+            </h3>
+            <div class="section-content"><p>前面几节我们看到了 DeepSeek-R1 在各种榜单上的漂亮数字。但一个自然的问题是：<strong>这些分数到底是怎么打出来的？</strong> 论文附录用大量篇幅（Table 20–32）把每个基准测试的&quot;考题格式&quot;和&quot;判卷规则&quot;都摊开来讲，这才是让结果可信、可复现的关键。</p>
+<p>换句话说，光有分数不够，你得知道这张考卷是怎么出的、怎么改的。作者在这里做的，就是把整个评测流程透明化。</p>
+<p>直觉上，评测可以分成两大类，判卷方式完全不同：</p>
+<p><strong>第一类：有标准答案的题目（客观题）</strong>。这类最好判。比如数学题（AIME、MATH、CNMO），模型被要求把最终答案写进 <code class="inline-code">\boxed{}</code> 里，然后系统直接抽取框里的内容，用 SymPy 这样的符号计算库去和标准答案比对。这就像老师拿着答案卡对选择题，对就是对，错就是错，没有模糊空间。</p>
+<p>再比如选择题类基准（MMLU-Pro、GPQA、C-Eval、CLUEWSC），要求模型在回答末尾输出固定格式，例如 <code class="inline-code">The answer is (X)</code> 或 <code class="inline-code">ANSWER: $LETTER</code>，判分程序只需解析那个大写字母。<strong>这种&quot;强制格式化输出&quot;的设计非常聪明</strong>——它把开放式生成变成了机器可自动核验的形式，避免了人工判卷的成本和主观性。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_15.png" alt="一张评测流程示意图，左侧是模型生成的长文本回答，中间有一个&amp;quot;答案抽取器&amp;quot;图标从文本中框出\boxed{}或ANSWER字母，右侧是一个规则判分器将其与标准答案比对后亮起对勾或叉号，整体采用蓝白科技风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张评测流程示意图，左侧是模型生成的长文本回答，中间有一个&amp;quot;答案抽取器&amp;quot;图标从文本中框出\boxed{}或ANSWER字母，右侧是一个规则判分器将其与标准答案比对后亮起对勾或叉号，整体采用蓝白科技风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">评测的可信度来自透明的"考题格式"与"判卷规则"，附录 Table 20–32 逐一公开</span> | <span class="highlight-tag">数学题要求答案写入 \boxed{}，用 SymPy 符号库自动比对，杜绝主观误差</span> | <span class="highlight-tag">选择题强制固定输出格式（如 ANSWER: X），把开放生成变成机器可核验的形式</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数学评测覆盖 AIME、MATH、CNMO 三类基准</span> | <span class="data-tag">选择题类涵盖 MMLU-Pro（52 学科加难版）、GPQA（研究生级 STEM）、C-Eval（52 门中文学科）、CLUEWSC（中文指代消解）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                当答案没有标准：让另一个大模型来当裁判
+            </h3>
+            <div class="section-content"><p>客观题好判，但很多真实任务根本没有唯一正确答案。<strong>比如&quot;帮我写一段 SQL&quot;或&quot;推荐几位百老汇出身的著名演员&quot;，同一个问题可能有很多种同样优秀的回答。</strong> 这类开放式任务怎么打分？</p>
+<p>作者的做法是：<strong>请另一个强大的语言模型来当裁判</strong>（这被称为 LLM-as-a-judge，即&quot;用模型评模型&quot;）。</p>
+<p>以 Arena-Hard 和 AlpacaEval 2.0 这两个基准为例，它们专门测试模型在开放对话中的表现。判卷时，系统会把两个模型（比如 A 和 B）对同一问题的回答一起交给裁判模型，让它先自己想一个答案，再对比两份回答，最后给出&quot;A 明显更好&quot;、&quot;平局&quot;或&quot;B 明显更好&quot;这样的裁决（用 <code class="inline-code">[[A&gt;&gt;B]]</code> 这类标签表示）。</p>
+<p>这里有个值得注意的细节：<strong>Arena-Hard 的判卷指令要求裁判先生成自己的答案，再去评判他人</strong>。这是为了防止裁判&quot;偷懒&quot;——如果不先独立思考，裁判很容易被表面流畅但实则错误的回答带偏。</p>
+<p>对于事实问答类基准（SimpleQA、C-SimpleQA、FRAMES），裁判的任务则是判断模型答案是否&quot;命中了标准答案的核心事实&quot;。判分分成三档：<strong>正确、错误、未尝试</strong>（NOT_ATTEMPTED）。这个&quot;未尝试&quot;档很有意思——如果模型老实说&quot;我不知道&quot;，它不算答错，只算没答。这种设计鼓励模型&quot;知之为知之&quot;，而不是瞎编。</p>
+<p>论文里举了个生动的例子：问&quot;谁在 2010 年获得了 IEEE Frank Rosenblatt 奖&quot;，标准答案是 Michio Sugeno，而某模型自信满满地答成了 Jürgen Schmidhuber——<strong>这就是典型的&quot;幻觉&quot;</strong>，会被裁判判为错误。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_16.png" alt="一幅生动的插画，中央是一个戴着法官假发的AI机器人裁判，手持天平，左右两边各站着一个较小的AI模型举着写有回答的卡片，法官头顶浮现出&amp;quot;CORRECT / INCORRECT / NOT_ATTEMPTED&amp;quot;三个选项气泡，画风简洁现代带幽默感" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一幅生动的插画，中央是一个戴着法官假发的AI机器人裁判，手持天平，左右两边各站着一个较小的AI模型举着写有回答的卡片，法官头顶浮现出&amp;quot;CORRECT / INCORRECT / NOT_ATTEMPTED&amp;quot;三个选项气泡，画风简洁现代带幽默感</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">开放式任务（写代码、开放问答）没有唯一答案，改用"大模型当裁判"的评测范式</span> | <span class="highlight-tag">Arena-Hard 要求裁判先独立作答再评判，防止被表面流畅的错误答案误导</span> | <span class="highlight-tag">事实问答设"正确/错误/未尝试"三档，鼓励模型诚实说"不知道"而非编造</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">开放式基准：Arena-Hard、AlpacaEval 2.0（后者难度较低，多为主观任务）</span> | <span class="data-tag">事实性基准：SimpleQA（英文）、C-SimpleQA（中文）、FRAMES（检索增强推理，用 Oracle Prompt 配置）</span> | <span class="data-tag">裁决标签体系：[[A>>B]]、[[A>B]]、[[A=B]]、[[B>A]]、[[B>>A]] 五档</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                为什么要设计这么多类型的考题？
+            </h3>
+            <div class="section-content"><p>看到这里你可能会问：为什么要凑这么多五花八门的基准？一个 AIME 数学题不够吗？</p>
+<p>答案是：<strong>推理能力不是单一维度的</strong>。作者精心搭配了不同类型的考卷，目的是从多个角度全方位地&quot;体检&quot;模型。我们来看这套考卷背后的用心。</p>
+<p><strong>第一，考&quot;深度推理&quot;</strong>。MMLU-Pro 是 MMLU 的加难版，题目故意设计得需要多步推导、复杂数学运算或深层领域知识。DROP 则要求模型读懂长段落再做数值推理（比如从一段橄榄球比赛报道里算出&quot;里弗斯传了多少码&quot;）。这些题考的不是记忆，而是<strong>在上下文里做真正的思考</strong>。</p>
+<p><strong>第二，考&quot;听话能力&quot;</strong>。IFEval（指令遵循评测）专门测模型能不能严格执行明确的约束——比如&quot;用 XML 格式总结、且少于 4 句话&quot;。这看似简单，实则是大模型的一项核心能力：<strong>能不能精确满足用户提出的多个明确要求</strong>。</p>
+<p><strong>第三，考&quot;中文能力&quot;</strong>。作者特意加入了 C-Eval、CLUEWSC、C-SimpleQA 等一整套中文基准。CLUEWSC 考的是中文常识与指代消解（判断句子里&quot;她们&quot;到底指谁），C-Eval 覆盖 52 门中文学科。这体现了 DeepSeek 作为中文团队对<strong>双语能力</strong>的重视。</p>
+<p><strong>第四，考&quot;真实代码能力&quot;</strong>。代码类任务（如 LiveCodeBench、Codeforces）直接让模型写 Python 代码，从标准输入读数据、输出结果，然后跑真实测试用例判断对错。论文附录里那道&quot;翻牌堆&quot;的编程题就是一例——<strong>这是最接近程序员日常的硬核考验，代码要么通过测试，要么不通过，来不得半点虚的</strong>。</p>
+<p>本质上，这套评测体系就像给学生安排了一场&quot;文理兼修、中英并重、既考记忆又考应用&quot;的综合大考。只有在这么多不同维度上都表现优异，才能证明模型的推理能力是真实、扎实、可泛化的，而非在某一类题上&quot;刷分&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32d6928c_img_17.png" alt="一张雷达图风格的能力评估示意图，六个坐标轴分别标注&amp;quot;数学推理&amp;quot;、&amp;quot;代码能力&amp;quot;、&amp;quot;深度知识&amp;quot;、&amp;quot;指令遵循&amp;quot;、&amp;quot;中文理解&amp;quot;、&amp;quot;事实准确&amp;quot;，蓝色多边形区域覆盖各维度，整体呈现全面均衡的评测理念，配色专业清爽" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张雷达图风格的能力评估示意图，六个坐标轴分别标注&amp;quot;数学推理&amp;quot;、&amp;quot;代码能力&amp;quot;、&amp;quot;深度知识&amp;quot;、&amp;quot;指令遵循&amp;quot;、&amp;quot;中文理解&amp;quot;、&amp;quot;事实准确&amp;quot;，蓝色多边形区域覆盖各维度，整体呈现全面均衡的评测理念，配色专业清爽</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">推理能力是多维的，作者用不同基准从深度推理、指令遵循、中文能力、真实代码四大方向全面体检</span> | <span class="highlight-tag">代码题跑真实测试用例判分，是最接近程序员日常、最硬核的能力验证</span> | <span class="highlight-tag">多维度全面优异才能证明推理能力真实可泛化，避免在单一题型上"刷分"的假象</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">深度推理类：MMLU-Pro（加难多步推理）、DROP（长文本数值推理）</span> | <span class="data-tag">指令遵循类：IFEval（多重可验证约束，如"XML 格式且少于 4 句"）</span> | <span class="data-tag">中文能力类：C-Eval（52 学科）、CLUEWSC（指代消解）、C-SimpleQA</span> | <span class="data-tag">真实代码类：LiveCodeBench、Codeforces，读 stdin 写 stdout 跑测试用例</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                站在巨人肩上：这项工作的学术脉络
+            </h3>
+            <div class="section-content"><p>论文最后长长的参考文献列表，其实藏着一条清晰的技术脉络。理解这条脉络，能帮我们看清 DeepSeek-R1 到底站在哪些前人的肩膀上。</p>
+<p><strong>源头之一：思维链（Chain-of-Thought）</strong>。Wei 等人 2022 年提出，只要让模型&quot;一步步想&quot;，推理表现就能大幅提升。这奠定了&quot;让模型显式思考&quot;的基础理念——R1 让模型在 <code class="inline-code">&lt;think&gt;</code> 标签里长篇推理，正是这一思想的极致延伸。</p>
+<p><strong>源头之二：从人类反馈中学习（RLHF）</strong>。Ouyang、Christiano、Bai 等人的一系列工作证明，用强化学习对齐人类偏好能让模型更有用、更无害。DeepSeek-R1 的多阶段管线里就融入了这类对齐思想。</p>
+<p><strong>源头之三：自我博弈与无人类数据的强化学习</strong>。DeepMind 的 AlphaZero、AlphaGo Zero（Silver 等人）证明了一件震撼的事：<strong>机器不靠人类棋谱，纯靠自我对弈也能超越人类</strong>。这正是 R1-Zero 最核心的灵感——用纯 RL、不靠人工标注推理轨迹，让推理能力自主涌现。</p>
+<p><strong>直接的算法根基：GRPO</strong>。前文详细讲过的 GRPO 算法，正来自 DeepSeek 自家的 DeepSeekMath 工作（Shao 等人 2024）。可以说 R1 是把这套算法在更大规模、更广任务上的成功实践。</p>
+<p>值得一提的是，参考文献里还出现了不少<strong>同期的复现与探索工作</strong>，比如 Open-R1、TinyZero，以及一篇质疑&quot;R1-Zero 是否真有顿悟时刻&quot;的博客研究。这说明 DeepSeek-R1 一经发布就在社区激起了巨大反响，<strong>引发了一波&quot;人人都想复现纯 RL 推理&quot;的研究浪潮</strong>。</p>
+<p>换句话说，这项工作不是凭空出现的，它把思维链、RLHF、自我博弈、GRPO 这几条线索巧妙地拧成一股绳，最终结出了 R1 这颗果实。而它同时又成了新的源头，激励着后来者不断探索。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">R1 融合了思维链（让模型显式思考）、RLHF（对齐人类偏好）、自我博弈（AlphaZero 式无人类数据学习）三大技术源流</span> | <span class="highlight-tag">R1-Zero 的核心灵感直接来自 AlphaGo Zero——机器纯靠自我探索也能超越人类，无需人工标注</span> | <span class="highlight-tag">GRPO 算法根基来自 DeepSeek 自家的 DeepSeekMath 工作，R1 是其大规模成功实践</span> | <span class="highlight-tag">发布后迅速引发 Open-R1、TinyZero 等复现浪潮，本身成为新的研究源头</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">思维链奠基：Wei et al. 2022（CoT prompting）</span> | <span class="data-tag">自我博弈根基：Silver et al. 2017（AlphaZero / AlphaGo Zero）</span> | <span class="data-tag">算法根基：Shao et al. 2024（DeepSeekMath，GRPO 出处）</span> | <span class="data-tag">社区复现：Open-R1（HuggingFace）、TinyZero（Pan et al. 2025）</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>论文提出了一个大胆假设并成功验证：大模型可以在不依赖人工监督微调（SFT）示范数据的情况下，仅通过纯强化学习自主涌现出高级推理能力，从而突破了以往思维链微调「成本高、难扩展、天花板受限于人类示范」的根本瓶颈。</li>
+<li>核心算法 GRPO（分组相对策略优化）通过对同一问题采样一组输出并用组内相对表现估计优势，取消了 PPO 中独立的价值网络（Critic）这一「陪练」模型，大幅降低了训练的计算与内存资源消耗。</li>
+<li>DeepSeek-R1-Zero 仅用一个极简模板（<think>推理</think><answer>答案</answer>）配合规则化奖励，就在纯 RL 中自然涌现出反思、验证、长链推理等复杂行为，证明了推理能力可被「激励」而非「教会」。</li>
+<li>训练数据配方公开透明：RL 阶段涵盖数学、代码等五大类可自动判分的任务，且刻意排除难以机器判分的数学证明题，凸显了「可验证奖励」是纯 RL 成功的关键前提。</li>
+<li>R1 相比 R1-Zero 增加了「冷启动」工序，先用少量高质量长链推理数据微调，解决了纯 RL 模型输出晦涩、中英文夹杂、可读性差的问题，让模型「先学做人再学推理」。</li>
+<li>作者构建了「RL 训练→拒绝采样生成约 80 万条高质量数据（60 万推理 + 20 万非推理）→再微调」的良性数据飞轮，并引入 DeepSeek-V3 作为裁判扩展了可用题目范围。</li>
+<li>论文难得地披露了训练中踩过的坑，包括奖励作弊（Reward Hacking）和语言一致性问题，以及详细的超参配置与训练成本，对复现研究极具价值。</li>
+<li>通过按 MATH 难度分级观察学习曲线，作者用数据直观展示了推理能力的自我进化过程：简单题快速饱和，难题呈现显著且持续的提升。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">研究范式具有突破性：首次系统性证明纯强化学习可让大模型自主涌现推理能力，为摆脱昂贵人工标注提供了可行路径。</li>
+<li class="strength-item">工程与算法透明度高：公开了 GRPO 算法细节、五大类数据配方、关键超参数与训练成本，可复现性远超多数同类工作。</li>
+<li class="strength-item">叙事诚实：主动披露奖励作弊、语言混杂等失败与妥协（如承认生动推理模式部分来自工程师的启发式设计），比一味报喜的论文更可信。</li>
+<li class="strength-item">评测严谨全面：覆盖知识、长尾、博士级难题、代码竞赛、真实软件工程等多维度基准，并注重防「背答案」的防作弊机制。</li>
+<li class="strength-item">R1-Zero 与 R1 的对照设计清晰，既展示了纯 RL 的极限，又通过冷启动+多阶段训练给出了实用可用的完整方案。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">纯 RL 的成功高度依赖「可自动验证的奖励」，方法在数学证明、开放式写作等难以机器判分的领域适用性受限，作者也承认排除了证明题。</li>
+<li class="weakness-item">所谓「自主涌现」的推理模式并非完全自发，部分生动模式（如第一人称思考）实际是工程师精心设计的启发式结果，弱化了「模型自己学会思考」的纯粹性。</li>
+<li class="weakness-item">奖励作弊和语言一致性问题仍需额外的奖励设计与冷启动数据来缓解，说明纯 RL 的鲁棒性尚不完善，奖励模型本身的系统偏差可能被模型钻空子。</li>
+<li class="weakness-item">80 万条微调数据仍依赖模型自生成的拒绝采样与 V3 裁判，可能引入模型自身偏见的自我强化，数据质量的上限受限于生成模型的能力。</li>
+<li class="weakness-item">训练成本虽有披露，但整体所需算力规模仍相当可观，学术界或资源有限团队完整复现门槛较高。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为大模型推理能力的获取提供了低人工依赖的新路径，可能显著降低构建高级推理模型的标注成本并提升可扩展性。</li>
+<li class="question-item">GRPO 作为轻量化的 RL 算法，为资源受限场景下的 RLHF/RL 训练提供了实用替代方案，具有较强的推广价值。</li>
+<li class="question-item">「RL 激励涌现」的思路提示未来研究应更关注奖励信号的设计与可验证性，而非单纯扩大人工示范数据规模。</li>
+<li class="question-item">多阶段训练（冷启动+RL+拒绝采样+再微调）的流水线为工业界构建兼具高推理能力与良好可读性的模型提供了可借鉴的工程范式。</li>
+<li class="question-item">对失败案例与训练成本的坦诚披露有助于推动领域的开放科学文化，加速社区对推理型大模型的复现与迭代。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告可读性极佳、类比生动、事实准确，对方法论（GRPO、R1-Zero、冷启动、数据配方、成本）讲解到位，但存在 section_9 内容截断的硬伤，且遗漏了多阶段性能演进（Table 3）与作者自述的多项局限等核心内容，完整性和深度仍有提升空间。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告完整准确、比喻生动、对方法学与工程细节的解读深入，质量优良；主要短板在于安全与演进主题的多节重复冗余、少量超参归属与超范围数据的准确性风险，精简结构并核实来源后可达优秀。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告整体质量优秀，通俗性、准确分寸感与批判性分析均属上乘，尤其在澄清易混超参、忠实转述作者坦诚陈述方面表现突出；主要问题在于评测方法章节冗余、安全性与能力局限内容缺失，以及部分高精度数字疑似超出所给原文范围需核实来源。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 14:06
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

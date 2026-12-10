@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="新手速查：FFN、MoE、Router、Aux loss、DP/TP/PP/CP/EP/ETP/SP、MBS/GBS，每个概念一张卡片，对照 gpt.py、moe_gpt.py 与 base.yaml。">
+<title>FFN、MoE 与并行训练 · 新手速查卡片</title>
+<style>
+:root{--ink:#172b3a;--muted:#526776;--paper:#fff;--bg:#eef3f6;--line:#d5e0e7;--blue:#135ca1;--teal:#087f75;--amber:#875600;--tag:#e3eef8}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.8 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--blue);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,pre:focus-visible{outline:3px solid #d48a00;outline-offset:3px}
+.wrap{max-width:1180px;margin:auto;padding:20px}
+.hero{background:#12334a;color:#fff;padding:32px 36px;border-radius:16px}
+.hero h1{margin:0 0 8px;font-size:clamp(26px,4vw,38px);line-height:1.3}
+.hero p{margin:6px 0;color:#dce8ef}.hero a{color:#bce6ff}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;margin-top:22px}
+nav{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:14px}
+nav a{display:block;padding:3px 0;text-decoration:none}nav .sub{padding-left:14px;font-size:13px;color:var(--muted)}
+main{min-width:0}
+section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px;scroll-margin-top:16px}
+section>h2{margin:0 0 6px;font-size:25px;line-height:1.4}
+.lead{color:var(--muted);margin:0 0 16px}
+/* 新手主线导读、黑话速查、本节导语、大白话类比与回顶部 */
+.onboard{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px 24px;margin:16px 0 0}
+.onboard h2{margin:0 0 8px;font-size:20px;color:var(--ink);line-height:1.35}
+.hero-note{background:#eef6fd;border:1px solid #c5dff5;border-radius:9px;padding:11px 15px;font-size:14.5px;margin:10px 0 14px;color:var(--ink)}
+.hero-note b{color:var(--blue)}
+.qmap{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.qcard{background:#f8fbfd;border:1px solid var(--line);border-radius:10px;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+.qcard:hover{border-color:var(--blue);box-shadow:0 2px 10px rgba(19,92,161,.09)}
+.qcard .qnum{font-size:12px;font-weight:700;color:var(--teal);margin-bottom:3px;letter-spacing:.3px}
+.qcard .qtitle{font-size:15.5px;font-weight:700;margin-bottom:5px;color:var(--ink);line-height:1.35}
+.qcard .qdesc{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:8px}
+.qcard .qlinks{font-size:13px}
+.qcard .qlinks a{display:inline-block;margin-right:10px;font-weight:600;text-decoration:none}
+.qcard .qlinks a:hover{text-decoration:underline}
+details.glossary{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 18px;margin:14px 0 0}
+details.glossary summary{cursor:pointer;font-weight:700;font-size:15px;color:var(--ink);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details.glossary summary::-webkit-details-marker{display:none}
+details.glossary summary::after{content:"点击展开 ▾";font-size:13px;font-weight:600;color:var(--blue);white-space:nowrap}
+details.glossary[open] summary::after{content:"收起 ▴"}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #e4ecf2;font-size:13.8px;line-height:1.65}
+.gitem{background:#f8fbfd;border:1px solid #e4ecf2;border-radius:8px;padding:9px 12px}
+.gitem b{color:var(--blue)}
+.sec-guide{background:#f2f8fc;border:1px solid #cfe2f2;border-left:4px solid var(--blue);border-radius:8px;padding:11px 15px;margin:10px 0 18px;font-size:14.5px;color:var(--ink);line-height:1.7}
+.sec-guide b{color:#0b4a80}
+.sec-guide .meta{display:block;margin-top:4px;font-size:13.2px;color:var(--muted)}
+.plain{background:#f3f9f8;border-left:3px solid var(--teal);padding:8px 13px;border-radius:0 7px 7px 0;margin:8px 0 10px;font-size:14.5px;color:var(--ink);line-height:1.7}
+.plain b{color:#065f57}
+.backtop{position:fixed;right:20px;bottom:22px;z-index:50;background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:8px 15px;font-size:13.5px;font-weight:600;color:var(--ink);box-shadow:0 4px 14px rgba(18,51,74,.12);text-decoration:none;transition:border-color .15s,color .15s,transform .15s}
+.backtop:hover{border-color:var(--blue);color:var(--blue);transform:translateY(-1px)}
+.card{border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:10px;padding:18px 22px;margin:18px 0;background:#fbfdfe;scroll-margin-top:16px}
+.card>h3{margin:0 0 4px;font-size:21px}
+.full{margin:0 0 10px}.full b{color:var(--blue)}
+.lbl{display:inline-block;margin:12px 0 2px;padding:1px 10px;border-radius:4px;background:var(--tag);color:#0b4a80;font-size:13px;font-weight:700;letter-spacing:.5px}
+.card p{margin:4px 0}.card ul{margin:4px 0;padding-left:22px}
+.warn{background:#fff7e6;border-left:4px solid #c18a24;padding:10px 16px;margin:14px 0}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;background:#eef3f7;padding:1px 5px;border-radius:4px}
+pre{background:#122b3d;color:#e5f0f7;border-radius:8px;padding:14px 16px;overflow-x:auto;font:13px/1.6 ui-monospace,Consolas,"Courier New",monospace;white-space:pre;margin:8px 0}
+pre code{background:none;color:inherit;padding:0;font:inherit}
+.table{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 10px;border:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:#edf3f8}tbody tr:nth-child(even){background:#fafcfd}
+details{margin:10px 0;border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+summary{cursor:pointer;font-weight:650}
+button,select,input{font:inherit}
+button{border:0;border-radius:6px;background:var(--blue);color:#fff;padding:6px 14px;cursor:pointer}
+.controls{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}.controls label{display:flex;align-items:center;gap:6px}.controls input{width:72px}
+.bar{height:7px;background:#dde8ee;border-radius:4px;margin-top:4px}.bar i{display:block;height:100%;background:var(--teal);border-radius:4px}
+.selected{background:#e4f6ef!important}
+.path{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere;margin:2px 0}
+.src h3{font-size:16px;margin:14px 0 4px}
+footer{text-align:center;color:var(--muted);padding:16px;font-size:13px}
+/* 架构图（复用旧页样式） */
+.arch-card{margin:18px 0 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fafcfe}.arch-card h3{margin:0 0 6px}.arch-card h4{margin:18px 0 6px;font-size:16px}.arch-ascii{line-height:1.45}
+.legend,figcaption{font-size:13px;color:var(--muted)}
+/* MoE 结构图 */
+.mfig{margin:8px 0 16px;display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start}
+.mfig .col{display:flex;flex-direction:column;align-items:stretch}
+.mfig .b{border-radius:9px;border:1px solid #c9dcf9;background:#e8f0ff;text-align:center;padding:9px 8px;font-size:13px;color:#123a63;line-height:1.5}
+.mfig .b small{display:block;color:#4a6b8a;font-size:11.5px}
+.mfig .b.green{background:#e6f6ec;border-color:#c3e6cf;color:#14532d}
+.mfig .b.green small{color:#3f6b50}
+.mfig .b.title{background:#12334a;border-color:#12334a;color:#fff;font-weight:700;font-size:14px}
+.mfig .a{text-align:center;color:#7a8b99;font-size:15px;line-height:1.3;margin:1px 0}
+.mfig .frame{border:1px dashed #9db6cc;border-radius:12px;background:#fafcfe;padding:12px}
+.mfig .frame .ft{text-align:center;font-weight:700;font-size:14px;color:#123a63;margin:0 0 8px}
+.mfig .attn{background:#e8f0ff;border:1px solid #c9dcf9;border-radius:9px;padding:9px}
+.mfig .attn .n{text-align:center;font-weight:700;font-size:13px;color:#123a63;margin:0 0 6px}
+.mfig .heads{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.mfig .heads span{background:#cfe0fb;border:1px solid #b7cff3;border-radius:5px;padding:4px 10px;font-size:12px;color:#123a63}
+.mfig .res{background:#f1f3f5;border:1px solid #dde2e6;border-radius:6px;text-align:center;padding:5px;font-size:12px;color:#3d4f5c;margin:5px 0}
+.mfig .moe{background:#e6f6ec;border:1px solid #c3e6cf;border-radius:9px;padding:9px}
+.mfig .moe .n{text-align:center;font-weight:700;color:#14532d;font-size:13px;margin:0 0 8px}
+.mfig .moe2{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px;align-items:center}
+.mfig .router{background:#f3e8ff;border:1px solid #dcc7f2;border-radius:7px;text-align:center;padding:8px 4px;font-size:12px;color:#4b2568;line-height:1.4}
+.mfig .experts{border:1px dashed #9fc9ae;border-radius:7px;padding:8px 6px}
+.mfig .experts .et{text-align:center;font-size:12px;color:#3f6b50;margin:0 0 6px}
+.mfig .exs{display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+.mfig .exs span{background:#d7f0e0;border:1px solid #b9ded0;border-radius:5px;padding:4px 8px;font-size:12px;color:#14532d}
+.mfig .comb{background:#fff1d6;border:1px solid #f0d9a8;border-radius:6px;text-align:center;padding:5px;font-size:12px;color:#7a4c00;margin-top:7px}
+.mfig .ticks{margin:8px 0 0;padding-left:18px;font-size:12px;color:#3f6b50;line-height:1.7}
+.mfig .ticks li{list-style:none;position:relative;padding-left:2px}
+.mfig .ticks li::before{content:"✓";position:absolute;left:-16px;color:#1a7f37}
+@media(max-width:760px){.mfig{grid-template-columns:1fr}}
+
+/* 方框图（Dense GPT 全景） */
+.afig{margin:8px 0 16px}
+.afig .cap{font-size:13px;color:var(--muted);margin:0 0 10px}
+.afig .gpt{background:#e8f0ff;border:1px solid #c9dcf9;border-radius:10px;text-align:center;padding:12px;font-weight:700;font-size:16px;color:#123a63}
+.afig .arw{text-align:center;color:#7a8b99;font-size:18px;line-height:1.4;margin:2px 0}
+.afig .frame{border:1px solid #d9e2ea;border-radius:12px;background:#fdfefe;padding:14px}
+.afig .ftitle{text-align:center;font-weight:700;margin:0 0 10px}
+.afig .ftitle small{font-weight:400;color:var(--muted)}
+.afig .attn{background:#e8f0ff;border:1px solid #c9dcf9;border-radius:10px;padding:12px 14px}
+.afig .attn .t{text-align:center;font-weight:700;color:#123a63;margin:0 0 10px}
+.afig .heads{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.afig .head{background:#cfe0fb;border:1px solid #b7cff3;border-radius:6px;text-align:center;padding:7px 4px;font-size:13px;color:#123a63}
+.afig .note{text-align:center;color:var(--muted);font-size:13px;margin:10px 0 0}
+.afig .plus{text-align:center;font-size:20px;color:#7a8b99;line-height:1.2;margin:6px 0}
+.afig .ffn{background:#e6f6ec;border:1px solid #c3e6cf;border-radius:10px;text-align:center;padding:12px;font-weight:700;color:#14532d}
+.afig .ffn small{display:block;font-weight:400;color:#3f6b50;font-size:13px;margin-top:2px}
+.afig .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.afig .panel{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fbfdfe}
+.afig .panel .pt{font-weight:700;margin:0 0 8px;font-size:14px}
+.afig .stack{display:flex;flex-direction:column;gap:4px}
+.afig .stack div{background:#eef3f7;border:1px solid #d9e2ea;border-radius:5px;text-align:center;font-size:12px;padding:3px}
+.afig .par{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.afig .par div{background:#cfe0fb;border:1px solid #b7cff3;border-radius:5px;text-align:center;font-size:12px;padding:3px}
+@media(max-width:700px){.afig .two{grid-template-columns:1fr}.afig .heads{grid-template-columns:repeat(2,1fr)}}
+
+@media(max-width:900px){.layout{grid-template-columns:1fr}nav{position:static;max-height:none}.qmap{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.wrap{padding:10px}section,.onboard{padding:16px}.card{padding:14px}.hero{padding:22px}th,td{padding:6px}.qmap{grid-template-columns:1fr}.backtop{right:12px;bottom:14px;padding:6px 12px;font-size:12.5px}}
+@media print{@page{margin:14mm}body{background:#fff;font-size:10pt;color:#000}.wrap{max-width:none;padding:0}.layout{display:block}nav,.no-print,.backtop{display:none!important}.hero{background:#fff;color:#000;padding:0}.hero p{color:#333}.onboard,details.glossary{border:1px solid #ccc;break-inside:avoid}.qmap{grid-template-columns:repeat(2,1fr)}section{border:0;padding:10px 0;margin:0}.card{break-inside:avoid;background:#fff}h2,h3,summary{break-after:avoid}pre{white-space:pre-wrap;background:#f4f4f4;color:#000;font-size:8pt;break-inside:avoid}.table{overflow:visible}a{color:#000}details>:not(summary){display:block!important}details::details-content{display:block;content-visibility:visible}.arch-ascii{white-space:pre;overflow:visible}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero" id="top">
+<h1>FFN、MoE 与并行训练 · 新手速查卡片</h1>
+<p>给刚接触大模型结构与分布式训练的同学：用大白话讲清楚每个核心概念<strong>是什么、为什么这样设计、值不值得用、在真实代码里怎么配</strong>。</p>
+<p>对照教学代码 gpt.py / moe_gpt.py 与 MAI ladder base.yaml。源码核对 2026-11-24。<a href="index.html">返回索引</a></p>
+</header>
+
+<section class="onboard" id="onboard" aria-label="新手主线导读">
+<h2>新同学先看这里：30 秒读懂 FFN → MoE → 并行训练的主线</h2>
+<div class="hero-note">
+  <b>别被一堆英文缩写吓到！</b>整份文档其实只讲一条顺理成章的演进故事：<b>先看懂单卡小 GPT 长什么样 → 再看怎么把 FFN 升级成 MoE 省算力 → 再看模型做大后怎么切分到多张 GPU → 最后落到真实 <code>base.yaml</code> 配置与自测。</b><br>
+  <b>阅读优先级建议：</b>① 第一次入门先扫 <a href="#cheat">第 0 节速查表</a>，精读 <a href="#model">第 1 节</a> + <a href="#moe">第 2 节</a>（强烈建议动手点一点 <a href="#c-router">Router 交互演示</a>）；② 准备改多卡训练配置时重点看 <a href="#parallel">第 3 节</a> + <a href="#batch">第 4 节</a> + <a href="#config">第 5 节</a>；③ 复盘排坑或查源码再翻 <a href="#review">第 6 节</a> 与 <a href="#sources">第 7 节</a>。
+</div>
+<div class="qmap">
+  <div class="qcard">
+    <div class="qnum">第 1 步 · 单机基础结构</div>
+    <div class="qtitle">一台机器上的 GPT 怎么转？</div>
+    <div class="qdesc">字怎么变成 <code>[B,T,C]</code> 向量？为什么每层都有 Attention（互相看）+ FFN（各自想）+ 残差？</div>
+    <div class="qlinks"><a href="#model">1 模型基础 →</a><a href="#dense-architecture">全景图 →</a></div>
+  </div>
+  <div class="qcard">
+    <div class="qnum">第 2 步 · 稀疏扩容 MoE</div>
+    <div class="qtitle">为什么把 FFN 换成 MoE？</div>
+    <div class="qdesc">想把知识容量放大几倍、但不想算力跟着暴涨？拆成多个专家 FFN，用 Router 给每个 token 按需派活。</div>
+    <div class="qlinks"><a href="#moe">2 MoE 详解 →</a><a href="#c-router">交互演示 →</a></div>
+  </div>
+  <div class="qcard">
+    <div class="qnum">第 3 步 · 多维并行与 Batch</div>
+    <div class="qtitle">单卡放不下时怎么拆给多卡？</div>
+    <div class="qdesc">按数据（DP）、权重（TP）、层（PP）、序列（CP）、专家（EP）多维切分，再用 MBS/GBS/梯度累积管显存与更新步。</div>
+    <div class="qlinks"><a href="#parallel">3 多维并行 →</a><a href="#batch">4 Batch →</a></div>
+  </div>
+  <div class="qcard">
+    <div class="qnum">第 4 步 · 配置实战与自测</div>
+    <div class="qtitle">真实 yaml 怎么看、怎么验？</div>
+    <div class="qdesc">把所有概念一一映射到生产配置 <code>base.yaml</code>，避开 10 个高频误区，用 10 道自测题和源码定位收尾。</div>
+    <div class="qlinks"><a href="#config">5 配置对照 →</a><a href="#review">6 自测 →</a></div>
+  </div>
+</div>
+</section>
+
+<details class="glossary" id="glossary">
+  <summary>新手 1 分钟黑话速查（遇到 FFN / SwiGLU / Residual / MoE / DP·TP·PP·CP·EP / MBS·GBS / All-to-All 不熟就点这里）</summary>
+  <div class="ggrid">
+    <div class="gitem"><b>FFN / SwiGLU</b>：Transformer 每层里接在 Attention 后面的“独立思考模块”（两层 MLP）。现代大模型常把 ReLU 换成 <b>SwiGLU</b>（多一条门控支路控制信息开关，共 3 个权重矩阵），效果更好。</div>
+    <div class="gitem"><b>Residual（残差连接）</b>：把子层输入直接加到输出上（<code>x + F(x)</code>）。像给深层网络修一条“信息与梯度高速直通道”，防止层数一多就训不动。</div>
+    <div class="gitem"><b>LM Head</b>：模型最后一道线性层，把内部向量映射回整个词表的打分（logits），用来算交叉熵 loss 或采样下一个词。</div>
+    <div class="gitem"><b>MoE / Router / Top-K / Aux Loss</b>：把 1 个 FFN 换成 E 个“专家”FFN；<b>Router</b> 是导诊台负责打分，<b>Top-K</b> 是每个 token 只挑分数最高的 K 个专家计算，<b>Aux Loss</b> 防止导诊台只偏心少数专家。</div>
+    <div class="gitem"><b>总参数 vs 激活参数</b>：<b>总参数</b>是硬盘/显存里存下的全部权重（决定显存和知识容量）；<b>激活参数</b>是单个 token 前向实际算到的权重（决定计算量和速度）。</div>
+    <div class="gitem"><b>DP / TP / PP / CP</b>：四种基础并行——<b>DP</b> 切样本（每卡完整模型）、<b>TP</b> 切单层权重矩阵、<b>PP</b> 按层分段成流水线、<b>CP</b> 把超长序列分段并跨卡交换 K/V。</div>
+    <div class="gitem"><b>EP / ETP / SP</b>：MoE 与进阶并行——<b>EP</b> 把不同专家放到不同卡；<b>ETP</b> 在单个专家内部再切矩阵；<b>SP</b> 是 TP 的搭档，把 LayerNorm/Dropout 的重复激活按序列切开省显存。</div>
+    <div class="gitem"><b>MBS / GBS / 梯度累积</b>：<b>MBS</b> 是单卡一次前向塞几条序列（受显存限制）；<b>GBS</b> 是一次权重更新看的总序列数（由算法配方定）；显存不够时连续跑多轮 MBS 攒梯度再更新，就是<b>梯度累积</b>。</div>
+    <div class="gitem"><b>All-Reduce / All-to-All</b>：多卡集合通信原语——<b>All-Reduce</b> 把各卡张量汇总求和/平均再发回每卡（DP 同步梯度、TP 合并结果常用）；<b>All-to-All</b> 让每张卡按目的地把不同 token 互相交换给其他卡（EP 路由分发/回传的核心）。</div>
+    <div class="gitem"><b>Token / Logits / Softmax</b>：<b>Token</b> 是文本最小切分单位；<b>Logits</b> 是线性层输出的原始分数（可正可负）；<b>Softmax</b> 把分数转成和为 1 的概率分布。</div>
+    <div class="gitem"><b>Pre-LN（前置层归一化）</b>：进入 Attention/FFN 之前先做 LayerNorm，把数值均值方差拉稳，避免深层训练数值爆炸。</div>
+    <div class="gitem"><b>GQA / kv_channels</b>：分组查询注意力（多个 Q 头共享同一组 K/V 头以省显存）；<code>kv_channels</code> 显式规定每个注意力头的宽度（不一定等于 <code>hidden_size / n_head</code>）。</div>
+  </div>
+</details>
+
+<div class="layout">
+<nav aria-label="章节目录"><strong>目录</strong>
+<a href="#onboard">新手主线导读</a>
+<a href="#glossary">1 分钟黑话速查</a>
+<a href="#cheat">0 30 秒速查表</a>
+<a href="#model">1 模型基础（gpt.py）</a>
+<a class="sub" href="#c-shape">张量形状</a><a class="sub" href="#c-embed">Embedding</a><a class="sub" href="#c-attn">Self-Attention</a><a class="sub" href="#c-mha">Multi-Head</a><a class="sub" href="#c-mlp">MLP</a><a class="sub" href="#c-ffn">FFN</a><a class="sub" href="#c-resid">残差 + Pre-LN</a><a class="sub" href="#c-lmhead">LM Head</a><a class="sub" href="#dense-architecture">Dense 全景图</a>
+<a href="#moe">2 MoE（moe_gpt.py）</a>
+<a class="sub" href="#c-moe">MoE</a><a class="sub" href="#c-router">Router 与 Top-K</a><a class="sub" href="#c-expert">Expert</a><a class="sub" href="#c-combine">加权合并</a><a class="sub" href="#c-aux">Aux loss</a><a class="sub" href="#c-params">总参数 vs 激活参数</a><a class="sub" href="#c-latent">Latent MoE</a><a class="sub" href="#moe-architecture">MoE 全景图</a>
+<a href="#parallel">3 并行</a>
+<a class="sub" href="#c-dp">DP</a><a class="sub" href="#c-tp">TP</a><a class="sub" href="#c-pp">PP</a><a class="sub" href="#c-cp">CP</a><a class="sub" href="#c-ep">EP</a><a class="sub" href="#c-etp">ETP</a><a class="sub" href="#c-sp">SP</a><a class="sub" href="#c-combo">怎么组合</a>
+<a href="#batch">4 Batch</a>
+<a class="sub" href="#c-mbs">MBS</a><a class="sub" href="#c-gbs">GBS</a><a class="sub" href="#c-ga">梯度累积</a><a class="sub" href="#c-gbs-size">GBS 怎么设</a>
+<a href="#config">5 base.yaml 对照表</a>
+<a href="#review">6 误区与自测</a>
+<a href="#sources">7 源码定位</a>
+</nav>
+<main>
+<section id="cheat"><h2>0 · 30 秒速查表</h2>
+<div class="sec-guide"><b>本节导语（为什么要看这一节）：</b>大模型训练里的英文缩写动辄十几个，新人最容易在看配置、听评审时被一连串字母打断思路。这张总表把全篇 16 个高频词压缩成“一句话 + 切什么/管什么”，先花 30 秒建立全局地图，后面忘了哪个随时点缩写直达对应卡片。</div>
+<div class="table"><table><thead><tr><th>缩写</th><th>全称</th><th>一句话</th><th>切什么 / 管什么</th></tr></thead><tbody>
+<tr><td><a href="#c-mlp">MLP</a></td><td>Multi-Layer Perceptron，多层感知机</td><td>线性层 + 激活 + 线性层，逐 token 作用。</td><td>记结构：给模型非线性与大部分参数</td></tr>
+<tr><td><a href="#c-ffn">FFN</a></td><td>Feed-Forward Network，前馈网络</td><td>每个 token 单独过的两层 MLP。</td><td>管 token 内部的通道变换，不混位置</td></tr>
+<tr><td><a href="#c-moe">MoE</a></td><td>Mixture of Experts，混合专家</td><td>把一个 FFN 换成多个 FFN，每个 token 只用几个。</td><td>管“用哪几个 FFN”</td></tr>
+<tr><td><a href="#c-router">Router</a></td><td>路由器 / gate</td><td>一个线性层，给每个专家打分。</td><td>管 token 去哪个专家</td></tr>
+<tr><td><a href="#c-router">Top-K</a></td><td>取前 K 个</td><td>每个 token 选分数最高的 K 个专家。</td><td>管每 token 激活几个专家</td></tr>
+<tr><td><a href="#c-aux">Aux loss</a></td><td>Auxiliary loss，负载均衡辅助损失</td><td>惩罚路由偏心，逼专家负载均匀。</td><td>管专家负载均衡</td></tr>
+<tr><td><a href="#c-dp">DP</a></td><td>Data Parallelism，数据并行</td><td>每卡一份完整模型，各吃不同数据。</td><td>切数据（样本）</td></tr>
+<tr><td><a href="#c-tp">TP</a></td><td>Tensor Parallelism，张量并行</td><td>把一层的权重矩阵切给多卡。</td><td>切单层权重</td></tr>
+<tr><td><a href="#c-pp">PP</a></td><td>Pipeline Parallelism，流水线并行</td><td>把连续层分成几段，放不同卡。</td><td>切层</td></tr>
+<tr><td><a href="#c-cp">CP</a></td><td>Context Parallelism，上下文并行</td><td>把一条长序列切成几段，放不同卡。</td><td>切序列维（输入与激活）</td></tr>
+<tr><td><a href="#c-ep">EP</a></td><td>Expert Parallelism，专家并行</td><td>把不同专家放不同卡。</td><td>切专家集合</td></tr>
+<tr><td><a href="#c-etp">ETP</a></td><td>Expert Tensor Parallelism，专家张量并行</td><td>把单个专家内部矩阵再切。</td><td>切专家内部权重</td></tr>
+<tr><td><a href="#c-sp">SP</a></td><td>Sequence Parallelism，序列并行</td><td>TP 的补充，把 LayerNorm/Dropout 激活按序列切。</td><td>切 TP 组内的部分激活</td></tr>
+<tr><td><a href="#c-mbs">MBS</a></td><td>Micro Batch Size，微批大小</td><td>每个 DP 副本一次前向/反向的序列数。</td><td>管单次显存</td></tr>
+<tr><td><a href="#c-gbs">GBS</a></td><td>Global Batch Size，全局批大小</td><td>一次参数更新的总序列数。</td><td>管优化步长的统计量</td></tr>
+<tr><td><a href="#c-ga">梯度累积</a></td><td>Gradient Accumulation</td><td>多跑几个 micro-batch，梯度攒起来再更新。</td><td>连接 MBS 与 GBS</td></tr>
+</tbody></table></div>
+</section>
+<section id="model"><h2>1 · 模型基础（gpt.py）</h2>
+<div class="sec-guide"><b>本节导语（为什么要懂这一节 / 解决什么痛点）：</b>如果没搞清最基础的单机 Dense GPT 里数据怎么流动，后面看 MoE（到底换掉了哪一块？）和并行切分（到底在切哪个矩阵？）就会一头雾水。这一节用最极简的单卡 GPT，带你走完“文本 ID → 向量 → Attention 互通信息 → FFN 独立消化 → 预测下一个词”的完整链路。<span class="meta">教学代码基准：<code>n_embd=384</code>、<code>n_head=6</code>（每头 64）、<code>n_layer=6</code>、<code>block_size=256</code>、<code>batch=64</code>、<code>dropout=0.2</code>；<code>gpt.py</code> 读 <code>corpus_zh.txt</code>，单设备运行。</span></div>
+
+<article class="card" id="c-shape"><h3>[B,T,C] 是什么意思？</h3>
+<p class="full"><b>[B,T,C] = Batch × Time × Channels，张量形状。</b>读懂它，后面所有图都能看懂。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么必须关心：</b>把 <code>[B,T,C]</code> 想成“同时翻开 <b>B</b> 本书、每本读 <b>T</b> 个字、每个字用 <b>C</b> 个数字画成语义画像”。训练时不管是估算激活显存、排查 <code>shape mismatch</code> 报错，还是分辨并行到底切了哪一维（DP 切 B、CP 切 T、TP 切 C），都靠这三个字母定位。</div>
+<div class="lbl">一句话定义</div><p>B 条序列，每条 T 个 token，每个 token 是 C 维向量。</p>
+<pre tabindex="0"><code>B = 64   条序列（batch_size）
+T = 256  每条最多 256 个 token（block_size）
+C = 384  每个 token 的向量宽度（n_embd）
+
+idx  [B,T]      整数 id
+x    [B,T,C]    向量，贯穿所有 Block
+logits [B,T,V]  每个位置对下一个字符的打分</code></pre>
+<div class="lbl">核心价值</div><p>Attention 沿 T 维混合位置，FFN 沿 C 维变换通道。看清形状就知道每层在做什么。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:21–22、28 定义 B/T/C；gpt.py:63–64 取 x、y；gpt.py:189–194 逐步标注形状。</p>
+<div class="lbl">易错点</div><ul><li>V 是词表大小，由语料决定（<code>len(sorted(set(text)))</code>），不是固定 65。</li><li>一次前向有 N=B×T=16,384 个 token 位置。</li></ul>
+</article>
+
+<article class="card" id="c-embed"><h3>Embedding 是什么意思？</h3>
+<p class="full"><b>Embedding = 嵌入，查表把 id 变成向量。</b>模型的入口。</p>
+<div class="plain"><b>为什么要这样设计：</b>神经网络只会做浮点数矩阵乘，不能直接拿“汉字编号 105 和 106 很接近”当语义来算；Embedding 查表把每个词映射成可学习的 384 维连续坐标，语义相近的词在空间里会自动靠拢。至于为什么还要加位置向量？因为后面的 Attention 本身是“无序集合运算”，没有位置表，模型分不清“猫追狗”和“狗追猫”。</div>
+<div class="lbl">一句话定义</div><p>token 表把字符 id 换成 384 维向量，位置表给每个位置一个向量，两者相加。</p>
+<pre tabindex="0"><code>idx [B,T] --TokenEmbedding(V,384)--> tok [B,T,384]
+arange(T) --PosEmbedding(256,384)--> pos [T,384]
+                                        |
+x = tok + pos   (pos 沿 B 广播)    x [B,T,384]</code></pre>
+<div class="lbl">核心价值</div><p>离散 id 变成可学习的连续向量；位置表让模型知道顺序。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:166、168 建表；gpt.py:189–191 前向相加。</p>
+<div class="lbl">易错点</div><ul><li>输入 embedding 与 lm_head 分别创建，不共享权重。</li><li>位置表只有 256 行，所以生成时要截取最后 256 个 token。</li></ul>
+</article>
+
+<article class="card" id="c-attn"><h3>Self-Attention 是什么意思？</h3>
+<p class="full"><b>Self-Attention = 自注意力。</b>Transformer 里唯一让 token 互相看的地方。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么这样设计：</b>就像写作文时“查前文资料”——当前字举着问题牌（<b>Q</b>）去比对前面每个字的目录标签（<b>K</b>），匹配度越高权重越大，再按权重把它们的内容（<b>V</b>）加权抄过来。<b>为什么要除 <code>√64</code>？</b>防止维度高时点积数值太大，把 softmax 推到极端 0/1 导致梯度消失；<b>为什么加因果 mask？</b>保证第 t 个字只能看前文、不能偷看答案，否则训练时作弊、真正生成时抓瞎。</div>
+<div class="lbl">一句话定义</div><p>每个位置用 Q 和所有 K 打分，经因果 mask 和 softmax 得到权重，再加权求和 V。</p>
+<pre tabindex="0" aria-label="单头 QKV 与注意力运算"><code>u [B,T,384]
+ |
+ +-- Linear(384,64), no bias --&gt; Q [B,T,64]
+ +-- Linear(384,64), no bias --&gt; K [B,T,64]
+ +-- Linear(384,64), no bias --&gt; V [B,T,64]
+
+ Q [B,T,64] @ K.transpose(-2,-1) [B,64,T]
+                        |
+               scores [B,T,T]
+                        |
+                 / sqrt(64)
+                        |
+       causal mask: future scores = -inf
+                        |
+              softmax(dim=-1)
+                        |
+                Dropout(0.2)
+                        |
+              weights [B,T,T]
+                        |
+                weights @ V
+                        |
+                 out [B,T,64]</code></pre>
+<div class="lbl">4×4 因果 mask</div>
+<pre tabindex="0" aria-label="四个位置的因果 mask 示例"><code>tril[:4,:4]                    masked scores
+           key j                         key j
+         0  1  2  3              0     1     2     3
+query 0 [1  0  0  0]       0 [  s00  -inf  -inf  -inf]
+      1 [1  1  0  0]       1 [  s10   s11  -inf  -inf]
+      2 [1  1  1  0]       2 [  s20   s21   s22  -inf]
+      3 [1  1  1  1]       3 [  s30   s31   s32   s33]
+
+1 = visible, 0 = blocked
+softmax(-inf) = 0
+query i can attend to key j only when j &lt;= i</code></pre>
+<div class="lbl">核心价值</div><p>让每个 token 融合历史上下文；因果 mask 保证训练时不偷看未来。</p>
+<div class="lbl">代价</div><p>分数矩阵是 T×T，长序列成本约随 T² 增长。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:83–112（Head）：89–91 QKV 无 bias，93 tril，104 打分并除 √64，106 mask，107 softmax，111 乘 V。</p>
+<div class="lbl">易错点</div><ul><li>mask 是把未来分数置 -inf，不是乘 0，否则 softmax 后未来仍有概率。</li><li>实际 buffer 是 256×256，按当前 T 截取。</li></ul>
+</article>
+<article class="card" id="c-mha"><h3>Multi-Head 是什么意思？</h3>
+<p class="full"><b>Multi-Head Attention = 多头注意力。</b>同时跑几个独立的单头注意力。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么这样设计：</b>与其请 1 位通才读一遍段落，不如请 <b>6 位各有所长的审稿人同时读</b>——有的专门盯主谓宾语法、有的专门找代词指代、有的专门看因果转折，最后把 6 份笔记拼在一起做一次汇总投影。训练大模型时（如 GQA），头数和头宽直接决定 KV Cache 显存和 TP 能不能整除切分。</div>
+<div class="lbl">一句话定义</div><p>6 个头各算一份 64 维输出，拼接成 384 维，再过一个 384→384 投影。</p>
+<pre tabindex="0" aria-label="六个 Attention head 拼接与投影"><code>u = LN1(x) [B,T,384]
+ |
+ +--&gt; Head 0 --&gt; [B,T,64] --+
+ +--&gt; Head 1 --&gt; [B,T,64] --+
+ +--&gt; Head 2 --&gt; [B,T,64] --+
+ +--&gt; Head 3 --&gt; [B,T,64] --+--&gt; concat(dim=-1)
+ +--&gt; Head 4 --&gt; [B,T,64] --+         |
+ +--&gt; Head 5 --&gt; [B,T,64] --+     [B,T,384]
+                                      |
+                             Linear(384,384)
+                                      |
+                               Dropout(0.2)
+                                      |
+                                 [B,T,384]</code></pre>
+<div class="lbl">核心价值</div><p>不同头可以关注不同的关系，表达力比单个 384 维头更丰富。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:114–126：119 建 6 个 Head，120 proj，124 拼接，125 投影 + dropout；gpt.py:149 head_size=384//6=64。</p>
+<div class="lbl">易错点</div><ul><li>每个头读完整 384 维输入，不是先把输入切成 6 份。</li><li>教学代码单设备，多头是模型结构，不是 TP，也不代表 6 张卡。</li><li>base 的头宽看 <code>kv_channels=128</code>，不是 1024/16=64，见<a href="#config">配置表</a>。</li></ul>
+</article>
+
+<article class="card" id="c-mlp"><h3>MLP 是什么意思？</h3>
+<p class="full"><b>MLP = Multi-Layer Perceptron，多层感知机。</b>就是“线性层 → 非线性激活 → 线性层”这样叠起来的结构，Transformer 里的 FFN 就是一个两层 MLP。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么这样设计：</b>可以把“先升维（384→1536）再降维（1536→384）”想成<b>铺开一张 4 倍大的草稿纸</b>——在更宽的高维空间里把复杂特征拆开组合、用激活函数做筛选，再把结论压缩回 384 维主干通道。训练时必须关心它，因为它是整个 Transformer 里参数量和计算量最重的大头。</div>
+<div class="lbl">一句话定义</div><p>对每个 token 的 384 维向量做一次升维、一次激活、一次降维：<code>h = ReLU(xW1 + b1)</code>，<code>y = hW2 + b2</code>。</p>
+<div class="lbl">先看单层线性层是什么</div>
+<pre tabindex="0" aria-label="单层 Linear 的矩阵形状"><code>一层 Linear(384,1536)：
+  x        [B,T,384]
+  xW1 + b1 [B,T,1536]     W1 [1536,384], b1 [1536]
+                    ^     最后一维 384 → 1536，这一层只是乘矩阵加偏置
+
+它不会把两个 token 混在一起：token t 的输出只由 token t 的输入决定。</code></pre>
+<div class="lbl">两层 + 激活才是 MLP</div>
+<pre tabindex="0" aria-label="两层 MLP 的维度变化与参数"><code>x [B,T,384]
+   |
+Linear(384,1536)   W1[1536,384] b1[1536]     参数 384*1536+1536 = 591,360
+   |
+ [B,T,1536]
+   |
+  ReLU             负值清零，制造“弯折”
+   |
+Linear(1536,384)   W2[384,1536] b2[384]      参数 1536*384+384  = 590,208
+   |
+y [B,T,384]                                   合计 1,181,568 ≈ 1.18M</code></pre>
+<div class="lbl">为什么必须有激活</div><p>把两层并起来看：<code>y = (xW1 + b1)W2 + b2 = x(W1W2) + (b1W2 + b2)</code>。没有 ReLU，<code>W1W2</code> 只是一个 384×384 的矩阵，两层等于一层，深度白加。激活函数夹在中间，才让“先升维再降维”表达出比单层更复杂的东西。</p>
+<div class="lbl">核心价值</div><p>给模型非线性，同时承担大部分参数量。按 gpt.py 的配置，一个 Block 里 MLP 约 1.18M 参数，占该 Block（约 1.77M）的 67%；6 层累计约 7.1M，是整个 10M 级小模型里最大的一块。</p>
+<div class="lbl">MLP 和 FFN 是什么关系</div><p>同一个东西的两个说法：<b>MLP</b> 说的是结构（线性层叠起来），<b>FFN</b> 说的是它在 Block 里的角色（Attention 之后那段前馈计算）。所以“FFN 是两层 MLP”和“MLP 就是 FFN”都对，只是一个讲形状、一个讲位置。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py 里的 <code>class FeedFoward</code>：<code>nn.Linear(n_embd, 4*n_embd)</code> → <code>nn.ReLU()</code> → <code>nn.Linear(4*n_embd, n_embd)</code> → <code>nn.Dropout(dropout)</code>，<code>forward</code> 直接返回这串 Sequential。按 n_embd=384 就是 384→1536→384。（不同版本 gpt.py 行号有差异，按类名查找即可。）</p>
+<div class="lbl">易错点</div><ul><li>没有激活的两层，数学上等价于一层，参数量却翻倍——这是初学者最常见的实现错误。</li><li>MLP 只在最后一维（通道）上运算，<b>不混位置</b>；跨 token 的信息交换由 Attention 负责。这也是为什么并行切分时它可以和 Attention 分开处理。</li><li>base 的 FFN 是 SwiGLU（3 个矩阵 + 门控），不是 2 个矩阵 + ReLU；<code>ffn_hidden_size=1024</code> 是门控后的宽度，见<a href="#c-ffn">FFN</a>与<a href="#config">配置表</a>。</li><li>参数量按“矩阵元素个数 + 偏置个数”算，别忘了 bias；关掉 bias 后每个线性层少一个向量。</li></ul>
+</article>
+<article class="card" id="c-ffn"><h3>FFN 是什么意思？</h3>
+<p class="full"><b>FFN = Feed-Forward Network，前馈网络。</b>每个 Block 里负责“计算”的那一半。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么训练时关心它：</b>如果说 Attention 是“开小组讨论会”（让 token 之间互相交换上下文），那 FFN 就是“散会后每个 token 回到工位独立消化、调用记忆做推理”。正是因为它<b>每个 token 独立计算、不跨位置混杂</b>，且占了绝大部分参数，后来才顺理成章成为 <b>MoE 重点改造替换的对象</b>。</div>
+<div class="lbl">一句话定义</div><p>对每个 token 独立做 384→1536→384 的两层线性变换，中间夹 ReLU。</p>
+<pre tabindex="0" aria-label="FFN 的维度变化及参数共享范围"><code>LN2(a) [B,T,384]
+        |
+ Linear(384,1536)      W1 [1536,384], b1 [1536]
+        |
+     [B,T,1536]
+        |
+       ReLU
+        |
+ Linear(1536,384)      W2 [384,1536], b2 [384]
+        |
+  Dropout(0.2)
+        |
+     [B,T,384]
+
+Block k:
+  token 0 --&gt; FFN_k --&gt; output 0
+  token 1 --&gt; FFN_k --&gt; output 1
+  token t --&gt; FFN_k --&gt; output t
+              ^
+     same weights across B and T
+
+Block 0: FFN_0 parameters
+Block 1: FFN_1 parameters (independent)
+   ...
+Block 5: FFN_5 parameters (independent)</code></pre>
+<div class="lbl">核心价值</div><p>提供非线性和大部分参数量；同一层所有 token 共享一套权重。</p>
+<div class="lbl">代价</div><p>计算量随 token 数线性增长；它是 MoE 要替换的部分。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:128–141（FeedFoward），133–138 为 Linear→ReLU→Linear→Dropout。</p>
+<div class="lbl">易错点</div><ul><li>FFN 不混合位置，位置信息已经由 Attention 注入。</li><li>base 用 SwiGLU（3 个矩阵），<code>ffn_hidden_size=1024</code> 是门控后的宽度，MCore 内部对 FC1 翻倍。</li></ul>
+</article>
+
+<article class="card" id="c-resid"><h3>残差 + Pre-LN 是什么意思？</h3>
+<p class="full"><b>Residual + Pre-LayerNorm = 残差连接 + 前置层归一化。</b>深层网络能稳定训练的关键。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么必须有它：</b>残差连接像一条<b>主干高速公路</b>，Attention 和 FFN 只是路边加工车间——每层不必从零重写向量，只需学习“在原向量上微调多少增量”；反向传播时梯度也能沿主干无损直达最底层，几十上百层网络才不会梯度消失。<b>Pre-LN</b> 则像进车间前的“稳压器”，先把每层输入拉回稳定尺度，避免深层训练数值算爆（NaN）。</div>
+<div class="lbl">一句话定义</div><p>先 LN 再进子层，子层输出加回原输入：<code>a = x + Attn(LN1(x))</code>，<code>y = a + FFN(LN2(a))</code>。</p>
+<pre tabindex="0" aria-label="Pre-LN Block 的 Attention 与 FFN 残差"><code>x [B,T,384]
+ |
+ +-------------------------------+
+ |                               |
+ LN1 -&gt; MultiHeadAttention        |
+ |                               |
+ +------------- (+) &lt;------------+
+                |
+          a = x + Attention(LN1(x))
+                |
+ +--------------+----------------+
+ |                               |
+ LN2 -&gt; FFN                      |
+ |                               |
+ +------------- (+) &lt;------------+
+                |
+          y = a + FFN(LN2(a))
+                |
+           [B,T,384]</code></pre>
+<div class="lbl">核心价值</div><p>梯度能沿残差直通底层；LN 让每层输入尺度稳定。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:152–153 两个 LN；gpt.py:157–158 两次残差。</p>
+<div class="lbl">易错点</div><ul><li>第二次相加的基底是 a，不是最初的 x。</li><li>残差取自 LN 之前，未归一化。</li></ul>
+</article>
+
+<article class="card" id="c-lmhead"><h3>LM Head 是什么意思？</h3>
+<p class="full"><b>LM Head = Language Model Head，语言模型输出头。</b>把向量变回词表打分。</p>
+<div class="plain"><b>通俗类比 &amp; 训练时为什么关心：</b>模型在内部一直用 384 维的“隐藏语言”思考，LM Head 是最后一站的<b>翻译官</b>，负责把脑中向量翻译成词表里 V 个候选词的原始打分（logits）。注意生产模型词表 V 动辄十几二十万（如 base 的 200,019），因此 LM Head 的输出 logits 张量 <code>[B,T,V]</code> 往往是单卡显存峰值的大户。</div>
+<div class="lbl">一句话定义</div><p>final LN 后用 Linear(384,V) 得到 logits；训练算交叉熵，生成时采样下一个字符。</p>
+<pre tabindex="0" aria-label="GPT 总模型及训练生成分支"><code>idx [B,T]                 positions arange(T)
+    |                              |
+TokenEmbedding(V,384)     PositionEmbedding(256,384)
+    |                              |
+tok [B,T,384]              pos [T,384]
+    |                              |
+    +---------- (+) &lt;--------------+
+                |       broadcast along B
+           x [B,T,384]
+                |
+        Block 0 -&gt; 1 -&gt; 2 -&gt; 3 -&gt; 4 -&gt; 5
+                |       [B,T,384] at each Block
+        Final LayerNorm(384)
+                |
+        LM head: Linear(384,V)
+                |
+          logits [B,T,V]
+                |
+       +--------+-------------------+
+       |                            |
+    TRAIN                        GENERATE
+       |                            |
+reshape [B*T,V]              logits[:, -1, :]
+targets [B,T]                       [B,V]
+ -&gt; [B*T]                          |
+       |                     softmax over V
+cross_entropy                       |
+       |                     multinomial(1)
+     loss                         [B,1]
+       |                            |
+optimizer.zero_grad()        append to context
+       |                            |
+loss.backward()              crop last 256 tokens
+       |                            |
+optimizer.step()             repeat forward</code></pre>
+<div class="lbl">核心价值</div><p>训练和生成共用同一个前向，只是最后分两路。</p>
+<div class="lbl">在代码里在哪</div><p>gpt.py:171–172 ln_f 与 lm_head；gpt.py:196–204 loss；gpt.py:208–223 generate；gpt.py:234–248 训练循环。</p>
+<div class="lbl">易错点</div><ul><li>targets 是输入右移一位；cross_entropy 直接吃 logits。</li><li>有 targets 时返回的 logits 已被改写为 [B*T,V]。</li></ul>
+</article>
+
+<figure class="arch-card" id="dense-architecture">
+<h3>Dense GPT 全景图（gpt.py）</h3>
+<p class="legend">读图方式：从上往下是数据流，<code>(+)</code> 是残差相加。<code>[TP]</code> <code>[CP]</code> <code>[PP]</code> <code>[EP]</code> <code>[ETP]</code> 标出这些并行切在哪里，只是分布式扩展示意，教学代码本身在单设备上运行。MAI base 实际是 TP1 · PP1 · CP1 · EP8 · ETP1，只启用了 EP。</p>
+<div class="afig">
+  <p class="cap">先看这张方框图：<b>6 个 Block 是纵向的 6 层（串联），每层里的 6 个 Head 是横向的 6 路（并联）</b>。两个 6 只是配置里碰巧相同，含义完全不同。</p>
+  <div class="gpt">GPT 模型</div>
+  <div class="arw">↓</div>
+  <div class="frame">
+    <p class="ftitle">Transformer Block × 6　<small>纵向堆叠 6 层，每层权重独立</small></p>
+    <div class="attn">
+      <p class="t">Multi-Head Attention</p>
+      <div class="heads">
+        <div class="head">Head 1</div><div class="head">Head 2</div><div class="head">Head 3</div>
+        <div class="head">Head 4</div><div class="head">Head 5</div><div class="head">Head 6</div>
+      </div>
+      <p class="note">6 个头读同一份 LN(x)，各算 64 维，拼接回 384 维后投影合并</p>
+    </div>
+    <div class="plus">+</div>
+    <div class="ffn">FFN（FeedForward）<small>逐 token 的两层 MLP：384 → 1536 → 384</small></div>
+  </div>
+  <div class="arw">↓</div>
+  <div class="gpt" style="background:#f4f6f8;border-color:#dfe5ea;font-weight:600;font-size:15px;color:#3d4f5c">输出 [B,T,384] → Final LN → LM Head → logits [B,T,V]</div>
+
+  <div class="two">
+    <div class="panel">
+      <p class="pt">纵向：Block 之间是串联（6 层）</p>
+      <div class="stack"><div>Block 0</div><div>Block 1</div><div>Block 2</div><div>Block 3</div><div>Block 4</div><div>Block 5</div></div>
+      <p class="note" style="margin:8px 0 0">上一层的输出是下一层的输入；删一层模型变浅，改 <code>n_layer</code>。</p>
+    </div>
+    <div class="panel">
+      <p class="pt">横向：Head 之间是并联（每层 6 路）</p>
+      <div class="par"><div>H1</div><div>H2</div><div>H3</div><div>H4</div><div>H5</div><div>H6</div></div>
+      <p class="note" style="margin:8px 0 0">都在同一层、同一输入上并行；改 <code>n_head</code> 只改切分宽度（384/6=64），不改层数。</p>
+    </div>
+  </div>
+</div>
+<h4>① 整体：输入到输出</h4>
+<pre class="arch-ascii" tabindex="0" aria-label="Dense GPT 整体结构"><code>                 idx [B,T]            token ID, T &lt;= 256
+                     |
+          +----------+----------+
+          |                     |
+          v                     v
+   Token Embedding       Position Embedding
+   Embedding(V,384)      Embedding(256,384)
+          |                     |
+      [B,T,384]              [T,384]
+          |                     |
+          +----------+----------+
+                     |
+                    (+)          位置向量沿 B 广播
+                     |
+                 x [B,T,384]     [CP] 沿 T 切成多段
+                     |
+   +-----------------+-----------------+
+   | [PP] stage 0                      |
+   |   Block 0 -&gt; Block 1 -&gt; Block 2   |
+   +-----------------+-----------------+
+                     |               激活向下 / 梯度向上
+   +-----------------+-----------------+
+   | [PP] stage 1                      |
+   |   Block 3 -&gt; Block 4 -&gt; Block 5   |
+   +-----------------+-----------------+
+                     |
+                 [B,T,384]
+                     |
+                     v
+            Final LayerNorm(384)
+                     |
+                     v
+            LM Head Linear(384,V)
+                     |
+                     v
+               logits [B,T,V]
+                     |
+          +----------+----------+
+          |                     |
+          v                     v
+      train                 generate
+   cross_entropy         logits[:, -1, :]
+          |                     |
+          v                     v
+   loss.backward()       softmax -&gt; sample
+          |                     |
+          v                     v
+   optimizer.step()      append next token</code></pre>
+<h4>② 展开一个 Block：两次残差</h4>
+<pre class="arch-ascii" tabindex="0" aria-label="Dense Block 展开"><code>                 x [B,T,384]
+                     |
+          +----------+               残差 1：取自 LN1 之前
+          |          |
+          |          v
+          |     LayerNorm 1
+          |          |
+          |          v
+          |  +---------------------------+
+          |  | Multi-Head Attention      |   [TP] 按 head 切 QKV
+          |  |  6 heads x 64 = 384       |
+          |  |  softmax(QK^T/8 + mask)V  |   [CP] 跨卡交换 K/V
+          |  |  concat -&gt; Linear(384,384)|   [TP] 输出投影按行切
+          |  |  Dropout(0.2)             |
+          |  +---------------------------+
+          |          |
+          +-------&gt; (+)
+                     |
+                 a [B,T,384]
+                     |
+          +----------+               残差 2：取自 LN2 之前
+          |          |
+          |          v
+          |     LayerNorm 2
+          |          |
+          |          v
+          |  +---------------------------+
+          |  | Dense FFN                 |
+          |  |  Linear(384,1536)         |   [TP] 按列切
+          |  |  ReLU                     |
+          |  |  Linear(1536,384)         |   [TP] 按行切
+          |  |  Dropout(0.2)             |
+          |  +---------------------------+
+          |          |
+          +-------&gt; (+)
+                     |
+                 y [B,T,384]     进入下一个 Block
+
+  a = x + Attention(LN1(x))
+  y = a + FFN(LN2(a))</code></pre>
+<figcaption>6 个 Block 结构相同、参数独立；V 为语料决定的字符词表大小。EP 只作用于 MoE 层，不适用于这里的 Dense FFN。</figcaption>
+</figure>
+</section>
+<section id="moe"><h2>2 · MoE（moe_gpt.py）</h2>
+<div class="sec-guide"><b>本节导语（为什么要懂这一节 / 解决什么痛点）：</b>Dense 模型有个天然矛盾：<b>想让模型懂更多知识，就得把参数做大；可参数一大，每个 token 的计算量（算力/电费/延迟）就线性暴涨。</b>MoE 用“稀疏激活”打破了这种死绑定——把每层最重的 FFN 拆成多个专家，每个 token 只请其中少数几个干活。读完这一节，你就能看懂当前主流 MoE 大模型的核心原理与调参关键。<span class="meta">教学代码基准：<code>moe_gpt.py</code> 只改了前馈子层（4 个专家、top-2、<code>aux_loss_coef=0.01</code>，6 层全是 MoE）。它读 <code>input.txt</code>，与 <code>gpt.py</code> 的 <code>corpus_zh.txt</code> 不同，两者 loss 不能直接比。</span></div>
+
+<article class="card" id="c-moe"><h3>MoE 是什么意思？</h3>
+<p class="full"><b>MoE = Mixture of Experts，混合专家。</b>把一个 FFN 换成一组 FFN，按 token 挑着用。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么这样设计：</b>Dense 模型像一位<b>全科医生</b>，不管来看牙疼还是感冒，都得动用 100% 的大脑知识库；MoE 则像一家<b>专科医院</b>，把 FFN 拆成 E 个专科专家，导诊台（Router）按每个 token 的特征只派 K 个对口专家会诊。结果是“医院总藏书量（总参数）”翻倍涨，但“每次看病花的时间（激活算力）”基本可控。</div>
+<div class="lbl">一句话定义</div><p>每层放 E 个专家 FFN 和一个路由器，每个 token 只走分数最高的 K 个专家。</p>
+<pre tabindex="0"><code>Dense:  a -> LN2 -> FFN -----------------------------> (+a)
+MoE:    a -> LN2 -> Router -> top-2 -> E0,E1 -> 加权和 -> (+a)
+                                 (E2,E3 本 token 跳过)</code></pre>
+<div class="lbl">核心价值</div><p>总参数涨 E 倍，每个 token 的计算只涨约 K 倍。</p>
+<div class="lbl">代价</div><p>所有专家都要占显存；需要 aux loss 防止路由偏心；小规模时 Dense 常更好。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:43–45 三个 MoE 超参；moe_gpt.py:176 用 MoEFeedForward 替换 FeedFoward。</p>
+<div class="lbl">易错点</div><ul><li>MoE 只替换 FFN，Attention 每层照常执行。</li><li>MoE 不要求多卡；教学代码单设备也能跑。</li></ul>
+</article>
+
+<article class="card" id="c-router"><h3>Router 与 Top-K 是什么意思？</h3>
+<p class="full"><b>Router = 路由器（代码里叫 gate）；Top-K = 取分数最高的 K 个。</b>决定 token 去哪。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么这样设计：</b>Router 就是医院的<b>导诊台</b>——只用一个极轻量的线性层给各专家打分，几乎不占算力，却决定着整套 MoE 分工好不好。<b>为什么挑完 Top-K 还要重新归一化？</b>把被选中的 K 个权重重新拉回“和为 1”，确保不管选中哪几个专家，合并后的输出尺度都和主干残差匹配，训练才不会剧烈波动。</div>
+<div class="lbl">一句话定义</div><p>无 bias 的 Linear(384,4) 给每个专家打分，对全部 4 个做 softmax，取前 2 个，再把这 2 个权重归一化到和为 1。</p>
+<pre tabindex="0"><code>x [N,384]  (N = B*T，逐 token 路由)
+   |
+gate: Linear(384,4, bias=False)
+   |
+softmax  -> p = [.50, .30, .15, .05]
+   |
+topk(2)  -> 编号 [E0, E1]，原值 [.50, .30]
+   |
+归一化   -> w = [.625, .375]</code></pre>
+<div class="lbl">动手试：改 logits 或 top-k</div>
+<div class="controls no-print" id="router-controls">
+<label>E0 <input aria-label="专家0 logit" type="number" min="-20" max="20" step=".1" value="2"></label>
+<label>E1 <input aria-label="专家1 logit" type="number" min="-20" max="20" step=".1" value="1"></label>
+<label>E2 <input aria-label="专家2 logit" type="number" min="-20" max="20" step=".1" value="0"></label>
+<label>E3 <input aria-label="专家3 logit" type="number" min="-20" max="20" step=".1" value="-1"></label>
+<label>top-k <select id="topk" aria-label="top-k"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></label>
+<button type="button" id="reset-demo">重置</button></div>
+<div class="table"><table><thead><tr><th>专家</th><th>完整 softmax</th><th>是否计算</th><th>归一化权重</th><th>加权贡献</th></tr></thead><tbody id="demo-rows"></tbody></table></div>
+<p id="demo-result" role="status" aria-live="polite"></p>
+<p class="legend">专家输出简化为标量 [10,20,30,40]。默认 logits=[2,1,0,-1]：概率约 [.6439,.2369,.0871,.0321]，top-2 权重约 [.7311,.2689]，输出约 12.6894。</p>
+<noscript><p>JavaScript 已禁用，上一行是默认结果。</p></noscript>
+<div class="lbl">核心价值</div><p>用很小的线性层，按内容把 token 分给不同专家。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:145 gate；151 展平；152 softmax；153 topk；154 重归一化。base：<code>moe_router_topk=8</code>、<code>moe_router_score_function=softmax</code>。</p>
+<div class="lbl">易错点</div><ul><li>top-2 是选 2 个专家，不是 2 张 GPU。</li><li>选编号是离散操作，不可导；梯度经权重 w 和 aux 回到 router。</li><li>top-1 时归一化权重恒为 1，主任务几乎不给 router 梯度。</li></ul>
+</article>
+
+<article class="card" id="c-expert"><h3>Expert 是什么意思？</h3>
+<p class="full"><b>Expert = 专家。</b>就是一个普通 FFN。</p>
+<div class="plain"><b>破除神秘感：</b>别被“专家”这个名字唬住——刚初始化时，这几个专家在代码里没有任何“数学专家/语文专家”的预设标签，只是<b>结构完全一样的普通 FFN 复制了 E 份、随机种子不同</b>。训练过程中随着 Router 不断派活、各自收到不同样本的梯度，它们才慢慢“卷”出不同的专长。</div>
+<div class="lbl">一句话定义</div><p>结构和 gpt.py 的 FeedFoward 一字不差，复制 4 份，各自独立初始化和训练。</p>
+<pre tabindex="0"><code>E0: 384 -> 1536 -> ReLU -> 384   (参数 A)
+E1: 384 -> 1536 -> ReLU -> 384   (参数 B)
+E2: 384 -> 1536 -> ReLU -> 384   (参数 C)
+E3: 384 -> 1536 -> ReLU -> 384   (参数 D)
+结构相同，权重不共享；每层各有自己的 4 个专家</code></pre>
+<div class="lbl">核心价值</div><p>多份 FFN 等于更大的容量，而每个 token 只用其中 2 份。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:123–136（Expert）；moe_gpt.py:147 ModuleList 建 4 个。</p>
+<div class="lbl">易错点</div><ul><li>专家没有预设的“领域分工”，分工是否出现要靠训练和观察。</li></ul>
+</article>
+<article class="card" id="c-combine"><h3>加权合并是什么意思？</h3>
+<p class="full"><b>Combine = 加权合并。</b>把选中专家的输出按权重加起来。</p>
+<div class="plain"><b>为什么要“加权相加”而不是拼接？</b>就像两位会诊专家分别交出 384 维的诊断方案，主治医生按导诊台给的信任度（如 0.73 和 0.27）把方案融合成一份 384 维最终意见。维数保持不变，才能直接加回残差主干 <code>a</code>；同时权重 <code>w</code> 乘在输出上，也让反向传播的梯度能顺着 <code>w</code> 传回 Router，教它下次分得更准。</div>
+<div class="lbl">一句话定义</div><p>输出 = w₀·E0(x) + w₁·E1(x)，结果仍是 384 维，放回 token 原位置。</p>
+<pre tabindex="0"><code>out = zeros [N,384]
+for e in 0..3:
+    tok = 选了专家 e 的 token
+    out[tok] += Expert_e(x[tok]) * w[tok, e]
+out -> reshape [B,T,384] -> 与残差 a 相加</code></pre>
+<div class="lbl">核心价值</div><p>只喂选中的 token 给专家，实现稀疏计算。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:155–161 逐专家循环；moe_gpt.py:168 reshape 返回；moe_gpt.py:183–184 加残差。</p>
+<div class="lbl">易错点</div><ul><li>是加权求和，不是拼接成 768 维。</li><li>生产实现用 token 重排 + grouped GEMM，语义相同。</li></ul>
+</article>
+
+<article class="card" id="c-aux"><h3>Aux loss 是什么意思？</h3>
+<p class="full"><b>Aux loss = Auxiliary load-balancing loss，负载均衡辅助损失。</b>防止路由器只偏爱少数专家。</p>
+<div class="plain"><b>为什么训练 MoE 必须有它（解决路由坍缩痛点）：</b>没有 Aux loss 时，MoE 极易出现<b>“马太效应”</b>——某个专家前期碰巧学得稍好 → Router 更爱派活给它 → 它越练越强、其他专家彻底躺平，最后 4 个专家退化成 1 个。在多卡专家并行（EP）里更致命：所有 token 涌向同一张卡，其余 GPU 全部干等（木桶效应）。Aux loss 相当于给导诊台加“派单均衡 KPI”，谁偏心就扣分。</div>
+<div class="lbl">一句话定义</div><p>aux = E·Σ fₑ·Pₑ。fₑ 是选中专家 e 的 token 比例（硬计数，detach），Pₑ 是专家 e 的平均 softmax 概率（可导）。</p>
+<pre tabindex="0"><code>本代码 E=4, k=2，均匀时：
+  f_e = k/E = 0.5     (每个 token 选 2 个，所以 Σf = 2)
+  P_e = 1/E = 0.25
+  aux = 4 * Σ(0.5 * 0.25) = 4 * 4 * 0.125 = 2   (不是 1)
+
+6 层求和 = 12，乘 aux_loss_coef 0.01 -> 总 loss 多 0.12</code></pre>
+<div class="lbl">核心价值</div><p>负载偏的专家同时 f 和 P 都大，乘积变大，梯度推着 router 把概率分散开。</p>
+<div class="lbl">代价</div><p>系数太大会干扰主任务；打印的总 loss 不再是纯交叉熵。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:165–167 计算；moe_gpt.py:213–216 逐层累加；moe_gpt.py:228 乘 0.01 加进 loss。base：<code>moe_router_load_balancing_type=global_aux_loss</code>、<code>moe_aux_loss_coeff=1e-5</code>。</p>
+<div class="lbl">易错点</div><ul><li>教学版 f 的分母是 token 数 N，所以均匀值是 k=2；MCore 公式分母含 k，均匀值为 1，两者量纲不同。</li><li>estimate_loss 拿到的是 CE + aux 项，比较模型时要单独看 CE。</li></ul>
+</article>
+
+<article class="card" id="c-params"><h3>总参数 vs 激活参数是什么意思？</h3>
+<p class="full"><b>Total vs Active parameters = 总参数与每 token 激活参数。</b>MoE 必须分开算的两个数。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么必须分开看：</b>把<b>总参数</b>想成“图书馆总藏书量”，把<b>激活参数</b>想成“查一个问题实际翻开的几本书”。给训练集群配卡算显存时，必须看<b>总参数</b>（哪怕某专家这步没被翻牌，它的权重、梯度和优化器状态也要稳稳占着显存）；估算训练快慢、单步 FLOPs 和推理延迟时，则要看<b>激活参数</b>。</div>
+<div class="lbl">一句话定义</div><p>总参数是存下来的所有权重；激活参数是一个 token 实际用到的权重。</p>
+<pre tabindex="0"><code>单个 FFN 子层（含 bias）：
+  一个专家 = 2*384*1536 + 1536 + 384 = 1,181,568
+  Dense 总 = 激活 = 1,181,568
+  MoE 总   = 4*1,181,568 + gate 384*4 = 4,727,808
+  MoE 激活 = 2*1,181,568 + 1,536     = 2,364,672</code></pre>
+<div class="lbl">核心价值</div><p>总参数决定显存和容量，激活参数决定每 token 计算量。</p>
+<div class="lbl">代价</div><p>这个 MoE 每 token 专家计算约是同宽 Dense 的 2 倍；省的是相对“4 个专家全算”。</p>
+<div class="lbl">在代码里在哪</div><p>moe_gpt.py:246 打印的是总参数。base 单个 MoE 层：每专家 3×512×768=1,179,648，512 个共 603,979,776，top-8 激活 9,437,184。</p>
+<div class="lbl">易错点</div><ul><li>没被选中的专家也占显存，还有梯度和优化器状态。</li></ul>
+</article>
+
+<article class="card" id="c-latent"><h3>Latent MoE 是什么意思？</h3>
+<p class="full"><b>Latent MoE = 潜空间混合专家。</b>base.yaml 用的 MoE 变体，专家在更窄的空间里算。</p>
+<div class="plain"><b>为什么要多折腾一次“降维→算完→升维”？</b>当专家数高达 512 个、需要跨卡做 EP <code>all-to-all</code> 通信时，直接把 1024 维原向量满世界寄送，通信带宽和每个专家的矩阵乘都会非常贵。Latent MoE 先把每个 token 压缩成 512 维的“浓缩摘要”再派发，相当于<b>打包瘦身后再寄快递</b>，收件专家在更窄的空间算完、寄回原卡后再解压回 1024 维，通信量和专家计算量双双瘦身。</div>
+<div class="lbl">一句话定义</div><p>router 读 1024 维；先降到 512 维再分发，专家在 512 维工作，合并后升回 1024 维。</p>
+<pre tabindex="0"><code>x [.,1024] --+--> router(读 1024) -> softmax -> top-8
+             |
+             +--> fc1 降维 1024 -> 512
+                      |
+                  dispatch (all-to-all, EP=8)
+                      |
+              选中的 8 个专家: SwiGLU 512 -> 768 -> 512
+                      |
+                  combine (回传并加权)
+                      |
+                  升维 512 -> 1024 --> 加回残差</code></pre>
+<div class="lbl">核心价值</div><p>每专家权重与 GEMM 规模减半，dispatch/combine 传的向量也更窄。</p>
+<div class="lbl">代价</div><p>多两次投影；实际提速要实测，不能直接按一半算。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:50 <code>moe_latent_size=512</code>，:51 <code>moe_ffn_hidden_size=768</code>（注释 45–46：MCore 对 SwiGLU 内部翻倍），:48 <code>hidden_size=1024</code>。</p>
+<div class="lbl">易错点</div><ul><li>不是把模型 hidden 改成 512，残差流仍是 1024。</li><li>router 的 512 个分数是专家数，latent 的 512 是特征宽度，数字碰巧相同。</li><li>base 只有一半层是 MoE：<code>moe_layer_freq</code> 交替，6 层 dense + 6 层 MoE。</li></ul>
+</article>
+
+<figure class="arch-card" id="moe-architecture">
+<h3>MoE GPT 全景图（moe_gpt.py）</h3>
+<p class="legend">读图方式：从上往下是数据流，<code>(+)</code> 是残差相加。<code>[TP]</code> <code>[CP]</code> <code>[PP]</code> <code>[EP]</code> <code>[ETP]</code> 标出这些并行切在哪里，只是分布式扩展示意，教学代码本身在单设备上运行。MAI base 实际是 TP1 · PP1 · CP1 · EP8 · ETP1，只启用了 EP。</p>
+<div class="mfig">
+  <div class="col">
+    <div class="b title">MoE 模型：整体数据流</div>
+    <div class="a">↓</div>
+    <div class="b">输入 Token<small>idx [B,T]，如「今天天气很好」</small></div>
+    <div class="a">↓</div>
+    <div class="b">Token Embedding + Position Embedding<small>→ x [B,T,384]</small></div>
+    <div class="a">↓</div>
+    <div class="b">Transformer Block（MoE）× 6<small>教学代码 6 层，每层都是 MoE；真实模型常见 32~80 层</small></div>
+    <div class="a">↓</div>
+    <div class="b">Final LayerNorm + LM Head<small>384 → V</small></div>
+    <div class="a">↓</div>
+    <div class="b green">输出下一个 Token 的概率<small>logits [B,T,V] → softmax</small></div>
+  </div>
+  <div class="col">
+    <div class="b title" style="background:#1f5c8b;border-color:#1f5c8b">一个 MoE Transformer Block（右侧展开）</div>
+    <div class="a">↓</div>
+    <div class="frame">
+      <p class="ft">与 Dense Block 唯一的区别：FFN 换成 MoE FFN</p>
+      <div class="b">LayerNorm 1</div>
+      <div class="a">↓</div>
+      <div class="attn">
+        <p class="n">Multi-Head Attention（6 个头并行）</p>
+        <div class="heads"><span>Head 1</span><span>Head 2</span><span>Head 3</span><span>…</span><span>Head 6</span></div>
+        <p class="cap" style="text-align:center;margin:6px 0 0">让 token 之间交换信息</p>
+      </div>
+      <div class="a">↓</div>
+      <div class="res">残差连接　x + Attention(LN1(x))</div>
+      <div class="a">↓</div>
+      <div class="b">LayerNorm 2</div>
+      <div class="a">↓</div>
+      <div class="moe">
+        <p class="n">MoE 前馈网络（混合专家）</p>
+        <div class="moe2">
+          <div class="router">路由器<br>Router<small style="display:block;font-size:11px;color:#6b4a86">gate: 384→4<br>按 token 选 top-2</small></div>
+          <div>
+            <div class="experts">
+              <p class="et">多个专家 Experts（每个都是一个 FFN：384→1536→384）</p>
+              <div class="exs"><span>专家 1</span><span>专家 2</span><span>专家 3</span><span>专家 4</span></div>
+            </div>
+            <div class="comb">加权组合（只算 top-2 个专家，权重重新归一化）</div>
+          </div>
+        </div>
+        <ul class="ticks">
+          <li>稀疏激活：4 个专家只算 2 个，专家部分的算力是 Dense 的 2 倍，而不是 4 倍</li>
+          <li>容量提升：FFN 参数变 4 倍，整块参数从约 1.77M 涨到 5.32M（约 3 倍）；整个 6 层模型从约 10.8M 涨到约 32M</li>
+          <li>负载均衡：aux loss 系数 0.01，防止路由器只偏爱少数专家</li>
+        </ul>
+      </div>
+      <div class="a">↓</div>
+      <div class="res">残差连接　a + MoE(LN2(a))</div>
+      <div class="a">↓</div>
+      <div class="b">Block 输出 [B,T,384]</div>
+    </div>
+  </div>
+</div>
+<h4>① 一个 MoE Block：只把 FFN 换成 MoE FFN</h4>
+<p>整体主干（Embedding、6 个 Block、Final LayerNorm、LM Head）与上面的 Dense 全景图相同；6 层都是 MoE 层。</p>
+<pre class="arch-ascii" tabindex="0" aria-label="MoE Block 结构"><code>          x [B,T,384]
+               |
+   +-----------+
+   |           v
+   |      LayerNorm 1
+   |           |
+   |           v
+   |   Multi-Head Attention       与 Dense 完全相同
+   |           |
+   +--------&gt; (+)
+               |
+           a [B,T,384]
+               |
+   +-----------+
+   |           v
+   |      LayerNorm 2
+   |           |
+   |           v
+   |   +---------------+
+   |   |    MoE FFN    |-------&gt; aux（每层一个）
+   |   +---------------+
+   |           |
+   +--------&gt; (+)
+               |
+           y [B,T,384]
+
+  loss = cross_entropy + 0.01 * (aux_0 + aux_1 + ... + aux_5)</code></pre>
+<h4>② 展开 MoE FFN：路由、分发、专家、合并</h4>
+<p>示例 token 选中 E0、E1，权重 0.73 / 0.27 与上面 top-k 演示的默认结果一致；E2、E3 对这个 token 不计算。图中 EP=2（每组卡放 2 个专家）只是示例。</p>
+<pre class="arch-ascii" tabindex="0" aria-label="MoE FFN 展开：router、dispatch、experts、combine"><code>               u = LN2(a) [B,T,384]
+                         |
+                  reshape [N,384]          N = B*T，逐 token 路由
+                         |
+          +--------------+---------------+
+          |                              |
+          v                              |
+  +----------------+                     |
+  | Router (gate)  |                     |
+  | Linear(384,4)  |                     |
+  | no bias        |                     |
+  +----------------+                     |
+          |                              |
+          v                              |
+  softmax -&gt; probs [N,4] -----+          |
+          |                   |          |
+          v                   v          |
+  top-2 -&gt; idx, w [N,2]   aux stats      |
+  w = w / sum(w)          (loss only)    |
+          |                              |
+          | example: E0=0.73, E1=0.27    |
+          v                              v
+ ====== dispatch: u -&gt; chosen experts (EP all-to-all) ======
+        |             |             :             :
+        v             v             :             :
+  +-----------+ +-----------+ +...........+ +...........+
+  | Expert 0  | | Expert 1  | : Expert 2  : : Expert 3  :
+  | 384-&gt;1536 | | 384-&gt;1536 | : not used  : : not used  :
+  | ReLU      | | ReLU      | : by this   : : by this   :
+  | 1536-&gt;384 | | 1536-&gt;384 | : token     : : token     :
+  +-----------+ +-----------+ +...........+ +...........+
+  |&lt;-- [EP] rank 0 --------&gt;| |&lt;-- [EP] rank 1 --------&gt;|
+        |             |
+        v             v
+ ====== combine: results -&gt; back to source GPU (all-to-all) =
+                         |
+          out = 0.73 * E0(u) + 0.27 * E1(u)    [N,384]
+                         |
+                 reshape [B,T,384]
+                         |
+          a ----------&gt; (+)           残差 2
+                         |
+                     y [B,T,384]
+
+  [ETP] 每个专家内部的矩阵还可再切；MAI base 的 ETP = 1</code></pre>
+<figcaption>4 个专家结构相同、参数独立。LN2 后的同一个向量 u 既给 router 打分，也送进被选中的专家。MAI base 是 512 专家、top-8、EP8，即每卡每个 MoE 层 64 个专家。</figcaption>
+</figure>
+</section>
+<section id="parallel"><h2>3 · 并行</h2>
+<div class="sec-guide"><b>本节导语（为什么要懂这一节 / 解决什么痛点）：</b>模型变大到几十亿、上千亿参数（或几百个 MoE 专家、几十万长上下文）后，<b>单张 GPU 既装不下显存、也算不过来时间</b>，必须让几十上千张卡协同干活。读这一节只需抓住两个灵魂问题：<b>① 这种并行切的是哪一维（样本 / 矩阵 / 层 / 序列 / 专家）？② 切完之后卡与卡之间要补什么通信？</b><span class="meta">生产配置基线（<code>base.yaml</code>）：<code>TP=1</code>、<code>PP=1</code>、<code>CP=1</code>、<code>EP=8</code>、<code>ETP=1</code>、<code>SP=false</code>。</span></div>
+
+<article class="card" id="c-dp"><h3>DP 是什么意思？</h3>
+<p class="full"><b>DP = Data Parallelism，数据并行。</b>最常用、最先学的并行方式。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么需要它：</b>就像开了 <b>4 条一模一样的工厂流水线</b>，每张卡放一套完整模型、各读不同的训练样本，算完梯度（“本批错题反思”）后大家用 <code>all-reduce</code> 汇总取平均，保证更新后所有卡的参数依然完全同步。当单卡已经能塞下模型、你只想把训练速度提上去时，DP 是通信开销最低、最先考虑的并行方式。</div>
+<div class="lbl">一句话定义</div><p>每张卡放一份完整模型，各自处理不同数据，算完梯度后求平均，再一起更新。</p>
+<pre tabindex="0"><code>global batch:  d0     d1     d2     d3
+               |      |      |      |
+             GPU0   GPU1   GPU2   GPU3    每卡一份完整模型
+               |      |      |      |
+               g0     g1     g2     g3    各自算梯度
+               +------+--+---+------+
+                         |
+                all-reduce 求平均梯度
+                         |
+                每卡同样更新，参数一致</code></pre>
+<div class="lbl">核心价值</div><p>同样时间处理更多数据。理想情况下吞吐接近线性增长，实际受通信限制。</p>
+<div class="lbl">代价</div><p>每卡都要放下整个模型；每次更新都要同步梯度。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml 没有 DP 字段，DP 由总卡数推导（见<a href="#c-combo">组合</a>）。<code>use_distributed_optimizer=true</code>：实际是 reduce-scatter 梯度 + all-gather 参数，优化器状态按 DP 切分；<code>overlap_grad_reduce=true</code>、<code>overlap_param_gather=true</code> 让通信与计算重叠。</p>
+<div class="lbl">易错点</div><ul><li>DP 不切模型，模型放不下时 DP 帮不上。</li><li>开分布式优化器后，并非所有训练状态都完整复制。</li></ul>
+</article>
+
+<article class="card" id="c-tp"><h3>TP 是什么意思？</h3>
+<p class="full"><b>TP = Tensor Parallelism，张量并行。</b>单层太大时，把一层拆给多卡。</p>
+<div class="plain"><b>通俗类比 &amp; 什么时候必须开：</b>当单层权重矩阵大到一张 GPU 根本装不下（或单卡算这一层太慢）时，就像<b>把一张超大的数学卷子从中间撕成两半</b>，两张卡各算一半乘法再立刻拼出完整结果。因为每过一层（Attention 和 FFN 各一次）都要马上做 <code>all-reduce</code> 碰头，对卡间带宽极其敏感，工程上几乎只在<b>同一台机器内的 NVLink 高速互联（常见 TP ≤ 8）</b>里开。</div>
+<div class="lbl">一句话定义</div><p>把一层的权重矩阵按列或按行切开，多张卡合作算同一个样本的同一层。</p>
+<pre tabindex="0"><code>Y = X @ W,  W 按列切:  W = [ W_a | W_b ]
+
+X (两卡都有同一份输入)
+  |-- GPU0: Y_a = X @ W_a
+  |-- GPU1: Y_b = X @ W_b
+
+FFN (TP=2):
+  FC1 列切 -> 每卡算一半中间通道
+  FC2 行切 -> 每卡得部分和 -> all-reduce -> 完整输出</code></pre>
+<div class="lbl">核心价值</div><p>降低每卡的权重和计算，让放不下的层能跑。</p>
+<div class="lbl">代价</div><p>每层都要 all-reduce，通信频繁，通常只在机内 NVLink 上用；不增加样本数。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:57 <code>tensor_model_parallel_size=1</code>（未开启）。全景图里 <code>[TP]</code> 标出 TP 会切的矩阵。</p>
+<div class="lbl">易错点</div><ul><li>多头注意力不等于 TP；教学代码 6 个头都在一张卡上。</li></ul>
+</article>
+
+<article class="card" id="c-pp"><h3>PP 是什么意思？</h3>
+<p class="full"><b>PP = Pipeline Parallelism，流水线并行。</b>按层切，像流水线一样传。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么适合跨机：</b>就像<b>汽车装配车间</b>——GPU0 装底盘（1~3 层）、GPU1 装车架（4~6 层）……每个工位只负责连续几层，交接时只需把当前层的输出点对点传给下一站，通信量远小于 TP，所以非常适合跨机器扩展。代价是刚开工和快收尾时，前后工位会有人干等（<b>流水线气泡 bubble</b>），必须切出足够多的 micro-batch 把流水线填满。</div>
+<div class="lbl">一句话定义</div><p>把连续的层分成几个 stage 放到不同卡，micro-batch 依次流过各 stage。</p>
+<pre tabindex="0"><code>12 层, PP=4:  GPU0: L1-3  GPU1: L4-6  GPU2: L7-9  GPU3: L10-12
+
+时间 ->  t1  t2  t3  t4  t5  t6  t7
+GPU0     m1  m2  m3  m4  .   .   .
+GPU1     .   m1  m2  m3  m4  .   .
+GPU2     .   .   m1  m2  m3  m4  .
+GPU3     .   .   .   m1  m2  m3  m4
+'.' = 空闲 (bubble)，图中只画前向</code></pre>
+<div class="lbl">核心价值</div><p>每卡只存部分层；stage 间只点对点传激活（反向传梯度），通信量小，适合跨机。</p>
+<div class="lbl">代价</div><p>启动和排空有 bubble；stage 不均衡会拖慢整体。micro-batch 越多，bubble 占比越小。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:58 <code>pipeline_model_parallel_size=1</code>（未开启）。全景图里 <code>[PP]</code> stage 0 / 1 为 PP2 示意。</p>
+</article>
+
+<article class="card" id="c-cp"><h3>CP 是什么意思？</h3>
+<p class="full"><b>CP = Context Parallelism，上下文并行。</b>专门对付长序列。</p>
+<div class="plain"><b>通俗类比 &amp; 什么时候必须开：</b>训练 32K、128K 甚至百万长度的文档时，就算模型权重不大，单卡光存“这一条超长句子的中间激活和注意力计算”也会瞬间 OOM。CP 把<b>同一篇超长文章按段落分给多张卡保存</b>，算 Attention 时大家接力把各自的 K/V 传给后续卡（如 Ring Attention），既摊薄了序列显存，又完整保留了前文记忆。</div>
+<div class="lbl">一句话定义</div><p>沿序列维把输入和激活切给多卡；Attention 时跨卡交换 K/V，保留完整的因果上下文。</p>
+<pre tabindex="0"><code>一条序列 T=8:   t0 t1 t2 t3 | t4 t5 t6 t7
+                   GPU0     |    GPU1
+
+GPU0 负责 t0-t3 的 query，GPU1 负责 t4-t7
+GPU1 上的 t5 要看 t0..t5 -> 需要 GPU0 的 K/V
+        GPU0 ---- K/V ----> GPU1   (跨卡交换)</code></pre>
+<div class="lbl">核心价值</div><p>每卡激活随 T/CP 减小，能训更长的序列。</p>
+<div class="lbl">代价</div><p>Attention 需要跨卡传 K/V；还要处理因果、窗口和 packed 序列的边界。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:59 <code>context_parallel_size=1</code>（未开启），:9 <code>seq_length=4096</code>。</p>
+<div class="lbl">易错点</div><ul><li>不是把句子截成两半各算各的，那样会丢上下文。</li></ul>
+</article>
+<article class="card" id="c-ep"><h3>EP 是什么意思？</h3>
+<p class="full"><b>EP = Expert Parallelism，专家并行。</b>MoE 专用的并行方式。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么 MoE 训练离不开它：</b>一个 MoE 层动辄有几百个专家（如 base 的 512 个），单卡根本放不下这么多专家权重。EP 就像<b>按科室分楼层</b>——8 张卡每张只驻留 64 个专家；算到 MoE 层时，各卡按导诊单用 <code>all-to-all</code> 把 token 寄往对应专家所在卡（dispatch），本地算完再寄回原卡合并（combine）。训练时最怕路由偏心导致某张卡堵车。</div>
+<div class="lbl">一句话定义</div><p>把一个 MoE 层的专家分到不同卡；token 按路由结果 all-to-all 发过去，算完再 combine 送回。</p>
+<pre tabindex="0"><code>512 专家, EP=8 (每个 MoE 层):
+  GPU0: E0-63   GPU1: E64-127   ...   GPU7: E448-511
+
+GPU0 上某 token 选了 E5, E70, E300, ...
+  1 dispatch : all-to-all 把 token 送到专家所在卡
+  2 compute  : 各卡只算本地的 64 个专家
+  3 combine  : all-to-all 送回原卡，加权合并</code></pre>
+<div class="lbl">核心价值</div><p>每卡只存 1/EP 的专家，专家数可以做得很大。</p>
+<div class="lbl">代价</div><p>每个 MoE 层两次 all-to-all；专家负载不均时有的卡忙、有的卡等。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:60 <code>expert_model_parallel_size=8</code> → 512/8=64 专家每卡每 MoE 层；:26 <code>moe_token_dispatcher_type=alltoall</code>；:27 <code>moe_enable_deepep=false</code>；:147 <code>overlap_moe_expert_parallel_comm=false</code>（单机实测重叠反而更慢）。</p>
+<div class="lbl">易错点</div><ul><li>EP 只作用于 MoE 层；dense 层和 Attention 不受影响。</li><li>EP 不增加样本数，不乘进 GBS。</li></ul>
+</article>
+
+<article class="card" id="c-etp"><h3>ETP 是什么意思？</h3>
+<p class="full"><b>ETP = Expert Tensor Parallelism，专家张量并行。</b>专家内部的 TP。</p>
+<div class="plain"><b>为什么它和 TP 分开配？</b>EP 已经把“不同专家”分到不同卡了；只有当<b>某一个专家自己的权重矩阵都大到单卡塞不下</b>时，才需要在专家内部再切矩阵（ETP &gt; 1）。现代细粒度 MoE（专家多但单个专家较瘦）通常设为 <code>ETP=1</code>，既能省掉专家内部的 TP 通信，也方便和 Dense 层的 TP 独立调优。</div>
+<div class="lbl">一句话定义</div><p>把单个专家的矩阵再切给多卡，和 dense 部分的 TP 是两个独立开关。</p>
+<pre tabindex="0"><code>EP : 不同专家放不同卡     E0 -> GPU0,  E1 -> GPU1
+ETP: 一个专家的矩阵再切   E0.W = [W_a | W_b] -> GPU0, GPU1
+base: ETP=1，每个专家完整放在一张卡上</code></pre>
+<div class="lbl">核心价值</div><p>单个专家太大时才需要。</p>
+<div class="lbl">代价</div><p>专家内部也要 TP 式通信。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:61 <code>expert_tensor_parallel_size=1</code>。</p>
+</article>
+
+<article class="card" id="c-sp"><h3>SP 是什么意思？</h3>
+<p class="full"><b>SP = Sequence Parallelism，序列并行。</b>TP 的补充，不单独使用。</p>
+<div class="plain"><b>为什么开了 TP 往往顺手开 SP？</b>传统 TP 只切了 Attention/FFN 的大矩阵，但旁边的 LayerNorm、Dropout 激活却在 TP 组内每张卡上各存了一模一样的完整副本，白白浪费显存。SP 顺手把这部分重复激活按序列维切分，并把 <code>all-reduce</code> 拆成等价的 <code>reduce-scatter + all-gather</code>——<b>总通信量几乎不变，却白赚一大块激活显存</b>。</div>
+<div class="lbl">一句话定义</div><p>在 TP 组内，把 LayerNorm、Dropout 等不切权重的区域的激活沿序列维切开。</p>
+<pre tabindex="0"><code>TP=2, 不开 SP:  LN/Dropout 激活 [T,C]，两卡各存一整份
+TP=2, 开 SP:    GPU0 存 [0:T/2, C]，GPU1 存 [T/2:T, C]
+进出 TP 矩阵乘: all-gather / reduce-scatter 代替 all-reduce</code></pre>
+<div class="lbl">核心价值</div><p>省掉 TP 组内重复存的激活显存。</p>
+<div class="lbl">代价</div><p>必须 TP&gt;1 才有意义；通信模式更复杂。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:62 <code>sequence_parallel=false</code>（TP=1，开了也没用）。</p>
+<div class="lbl">易错点</div><ul><li>SP 不等于 CP：CP 切整个序列并交换 K/V，SP 只在 TP 组内切部分激活。</li><li>SP 不是独立的卡数因子。</li></ul>
+</article>
+
+<article class="card" id="c-combo"><h3>它们怎么组合？</h3>
+<p class="full"><b>同一批卡，两套分组视角。</b>dense 部分一套，专家部分一套。</p>
+<div class="plain"><b>新人最容易踩的算卡坑：</b>别以为“开了 EP=8、DP=8 就需要 64 张卡”！<b>同一批 GPU 会在前向过程中动态切换角色</b>——走到 Dense/Attention 层时按 <code>TP×PP×CP×DP</code> 分组协作；走到 MoE 层时还是这批卡，只是改按 <code>ETP×EP×expertDP×PP</code> 重新拉群。记牢这两条公式，算集群卡数、算每卡专家数、算 GBS 永远不会出错。</div>
+<div class="lbl">一句话定义</div><p>Dense 侧 world=TP×PP×CP×DP；专家侧 world=ETP×EP×expertDP×PP。</p>
+<pre tabindex="0"><code>Dense 侧:  world = TP x PP x CP x DP
+专家侧:    world = ETP x EP x expertDP x PP
+
+8 卡 base (TP=PP=CP=1, EP=8, ETP=1):
+  Dense: 8 = 1 x 1 x 1 x DP          -> DP = 8
+  专家:  8 = 1 x 8 x expertDP x 1    -> expertDP = 1
+
+每卡: 相同的 dense/attention 权重 + 每 MoE 层 64 个专家
+GBS 只乘 DP: GBS = MBS x DP x 累积 (EP 不乘)</code></pre>
+<div class="lbl">核心价值</div><p>按瓶颈选并行：模型层太大用 TP，层太多用 PP，序列太长用 CP，专家太多用 EP，剩下的卡做 DP。</p>
+<div class="lbl">易错点</div><ul><li>EP 不是在 Dense 公式后面再乘一次；它和 DP 共用同一批卡。</li><li>TP=PP=CP=1 不代表单卡训练，EP 和 DP 仍在用多卡。</li></ul>
+</article>
+</section>
+<section id="batch"><h2>4 · Batch</h2>
+<div class="sec-guide"><b>本节导语（为什么要懂这一节 / 解决什么痛点）：</b>刚上手跑训练最常遇到的两件怪事：① 一把 batch 调大就爆显存（OOM），调小又怕模型学不稳；② 明明只写了 <code>global_batch_size</code> 和 <code>micro_batch_size</code>，怎么知道梯度累积跑了几轮？这一节讲透 <b>MBS、GBS、梯度累积</b> 的三角关系，让你既不爆显存、又不改坏算法配方。<span class="meta">生产配置基线（<code>base.yaml:108–109</code>）：<code>global_batch_size=4096</code>、<code>micro_batch_size=1</code>，单位都是<b>序列数</b>，不是 token 数。</span></div>
+
+<article class="card" id="c-mbs"><h3>MBS 是什么意思？</h3>
+<p class="full"><b>MBS = Micro Batch Size，微批大小。</b>由显存决定的那个 batch。</p>
+<div class="plain"><b>通俗类比 &amp; 训练时怎么调：</b>MBS 就是<b>每张 GPU 一口能咽下的饭量</b>。调大 MBS 可以让 GPU 矩阵乘吃得更饱（提高算力利用率），但显存占用几乎线性上涨；只要单卡显存吃紧报 OOM，第一时间就是压低 MBS（最低可压到 1），再用梯度累积把总批大小补回来。</div>
+<div class="lbl">一句话定义</div><p>每个数据并行副本一次前向/反向处理的序列数。</p>
+<pre tabindex="0"><code>MBS=1, seq=4096:
+  GPU0: 一次前向/反向吃 1 条 x 4096 token
+  显存里放的激活 ~ MBS x seq_length</code></pre>
+<div class="lbl">核心价值</div><p>控制单次激活显存；放得下时，稍大的 MBS 能让矩阵乘更饱满。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:109 <code>micro_batch_size=1</code>。教学代码没有累积，batch_size=64 就是一次更新的 batch（gpt.py:21）。</p>
+</article>
+
+<article class="card" id="c-gbs"><h3>GBS 是什么意思？</h3>
+<p class="full"><b>GBS = Global Batch Size，全局批大小。</b>由训练配方决定的那个 batch。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么训练时必须守住它：</b>GBS 是模型<b>每次正式修改参数前，总共看过的习题数量</b>（跨越所有 DP 卡和所有累积轮次）。它决定这一步算出来的平均梯度准不准、噪声大不大，和学习率强绑定——换机器、换卡数或调 MBS 时，通常要保持 GBS 不变，才能复现同样的收敛效果。</div>
+<div class="lbl">一句话定义</div><p>一次参数更新用到的总序列数，GBS = MBS × DP × 梯度累积步数。</p>
+<pre tabindex="0"><code>GBS = MBS x DP x 累积
+4096 = 1 x 8 x 512          (8 卡 base 示例)
+
+每次更新 token 数 ~ 4096 x 4096 = 16,777,216 (约 1678 万)
+(假设满长，不计 padding / packing)</code></pre>
+<div class="lbl">核心价值</div><p>决定每步梯度的统计量，和学习率一起决定优化行为。</p>
+<div class="lbl">在代码里在哪</div><p>base.yaml:108 <code>global_batch_size=4096</code>；:107 <code>train_iters=4351</code> 是更新次数。</p>
+<div class="lbl">易错点</div><ul><li>GBS 4096 是 4096 条序列，不是 4096 个 token。</li><li>不要再乘 EP 或 top-8。</li></ul>
+</article>
+
+<article class="card" id="c-ga"><h3>梯度累积是什么意思？</h3>
+<p class="full"><b>Gradient Accumulation = 梯度累积。</b>用时间换显存。</p>
+<div class="plain"><b>通俗类比 &amp; 为什么有效：</b>假设算法配方要求一次看 4096 条数据才更新参数，但 8 张卡每张显存一次只能塞下 1 条（一共才 8 条）。梯度累积就是<b>“少量多次、攒满结算”</b>——每张卡连续跑 512 轮前向+反向，每轮只把梯度累加到同一块 buffer 里、先不改权重，等凑齐 4096 条的梯度后再统一同步并 <code>optimizer.step()</code>。在 Transformer 里，它与一口气跑大 batch 数学上完全等价。</div>
+<div class="lbl">一句话定义</div><p>连续跑多个 micro-batch，只累加梯度不更新，攒够后做一次 optimizer.step。</p>
+<pre tabindex="0"><code>每个 DP rank (8 卡 base 示例):
+  mb1: fwd/bwd -> 梯度累加
+  mb2: fwd/bwd -> 梯度累加
+  ...
+  mb512: fwd/bwd -> 梯度累加
+  -> DP 同步 -> optimizer.step()   (一次更新)
+累积数 = 4096 / (1 x 8) = 512   (假设最终配置未被覆盖)</code></pre>
+<div class="lbl">核心价值</div><p>显存只够 MBS=1，也能达到 GBS=4096 的效果。</p>
+<div class="lbl">代价</div><p>累积越多，每次更新越慢；总计算量不变。</p>
+<div class="lbl">在代码里在哪</div><p>由 GBS / (MBS×DP) 推导，没有单独字段。base.yaml:63 <code>gradient_accumulation_fusion=false</code> 只是关掉融合实现，不是不累积。</p>
+</article>
+
+<article class="card" id="c-gbs-size"><h3>GBS 怎么设？越大越快吗？</h3>
+<p class="full"><b>不一定。</b>GBS 是优化超参，不是速度开关。</p>
+<div class="plain"><b>为什么盲目调大 GBS 反而可能亏掉效果？</b>就像备考总共要做 10 万道题：每做 100 道总结一次（更新 1000 次）vs 每做 10000 道才总结一次（只更新 10 次），总做题量一模一样，但后者复盘次数太少，可能学不透（超过临界批大小 Critical Batch Size 后收益递减）。只有在卡数很多、想减少 DP 梯度同步频率且配套调好学习率时，才会审慎放大 GBS。</div>
+<div class="lbl">一句话定义</div><p>固定 token 预算时，前向/反向总量不变；GBS 大只是更新步数少、每步更大。</p>
+<pre tabindex="0"><code>固定总 token 预算 = GBS x seq x train_iters
+  GBS x2  -> train_iters /2  -> 前向/反向总量不变
+显存限制的是 MBS，不是 GBS
+GBS 太大: 步数少、每 token 收益可能下降
+GBS 太小: 梯度噪声大、通信占比高</code></pre>
+<div class="lbl">核心价值</div><p>按成熟配方和优化效果定 GBS。</p>
+<div class="lbl">易错点</div><ul><li>改 GBS 要同时看 lr（base 3e-4）、warmup（100 步）和 train_iters（4351）。</li><li>吞吐受卡数、MBS 和通信影响，GBS 本身不让单步变快。</li></ul>
+</article>
+</section>
+<section id="config"><h2>5 · base.yaml 关键配置对照表</h2>
+<div class="sec-guide"><b>本节导语（为什么要看这一节 / 解决什么痛点）：</b>学完概念最怕“书上看懂了，打开真实 200 行训练 yaml 还是发懵”。这张表把前面 1~4 节的所有名词逐一映射到生产配置 <code>base.yaml</code> 的真实行号和取值——以后改配置或做 Code Review 时，把它当字典查，点击“用在哪”可直接跳回对应原理解释。<span class="meta">文件：<code>configs/moe_baseline/base.yaml</code>（当前工作区快照）。规模配置或命令行可能覆盖这些值。</span></div>
+<div class="table"><table><thead><tr><th>行</th><th>字段</th><th>值</th><th>用在哪</th></tr></thead><tbody>
+<tr><td>47</td><td>num_layers</td><td>12</td><td><a href="#c-resid">Block 层数</a></td></tr>
+<tr><td>48</td><td>hidden_size</td><td>1024</td><td><a href="#c-shape">残差宽度 C</a></td></tr>
+<tr><td>49</td><td>ffn_hidden_size</td><td>1024</td><td><a href="#c-ffn">dense FFN（SwiGLU，内部 FC1 翻倍）</a></td></tr>
+<tr><td>50</td><td>moe_latent_size</td><td>512</td><td><a href="#c-latent">Latent MoE</a></td></tr>
+<tr><td>51</td><td>moe_ffn_hidden_size</td><td>768</td><td><a href="#c-latent">专家中间宽度</a></td></tr>
+<tr><td>55</td><td>moe_layer_freq</td><td>[0,1,…,0,1]</td><td><a href="#c-latent">6 dense + 6 MoE 交替</a></td></tr>
+<tr><td>25</td><td>num_moe_experts</td><td>512</td><td><a href="#c-expert">每 MoE 层专家数</a></td></tr>
+<tr><td>24</td><td>moe_router_topk</td><td>8</td><td><a href="#c-router">Top-K</a></td></tr>
+<tr><td>22</td><td>moe_router_score_function</td><td>softmax</td><td><a href="#c-router">Router</a></td></tr>
+<tr><td>21</td><td>moe_router_load_balancing_type</td><td>global_aux_loss</td><td><a href="#c-aux">Aux loss</a></td></tr>
+<tr><td>20</td><td>moe_aux_loss_coeff</td><td>1e-5</td><td><a href="#c-aux">Aux loss 系数</a></td></tr>
+<tr><td>23</td><td>moe_router_enable_expert_bias</td><td>false</td><td><a href="#c-router">Router</a></td></tr>
+<tr><td>26</td><td>moe_token_dispatcher_type</td><td>alltoall</td><td><a href="#c-ep">EP dispatch/combine</a></td></tr>
+<tr><td>27</td><td>moe_enable_deepep</td><td>false</td><td><a href="#c-ep">EP 通信后端</a></td></tr>
+<tr><td>28</td><td>moe_shared_expert_intermediate_size</td><td>null</td><td><a href="#c-expert">无共享专家</a></td></tr>
+<tr><td>52</td><td>num_attention_heads</td><td>16</td><td><a href="#c-mha">Q 头数</a></td></tr>
+<tr><td>53</td><td>num_query_groups</td><td>8</td><td><a href="#c-mha">GQA：K/V 8 组，每 2 个 Q 头共享</a></td></tr>
+<tr><td>54</td><td>kv_channels</td><td>128</td><td><a href="#c-mha">头宽 128：Q 宽 2048，K/V 各 1024，输出投影 2048→1024</a></td></tr>
+<tr><td>9</td><td>seq_length</td><td>4096</td><td><a href="#c-cp">序列长度 T</a></td></tr>
+<tr><td>42</td><td>vocab_size</td><td>200019</td><td><a href="#c-lmhead">词表 V</a></td></tr>
+<tr><td>57</td><td>tensor_model_parallel_size</td><td>1</td><td><a href="#c-tp">TP</a></td></tr>
+<tr><td>58</td><td>pipeline_model_parallel_size</td><td>1</td><td><a href="#c-pp">PP</a></td></tr>
+<tr><td>59</td><td>context_parallel_size</td><td>1</td><td><a href="#c-cp">CP</a></td></tr>
+<tr><td>60</td><td>expert_model_parallel_size</td><td>8</td><td><a href="#c-ep">EP，64 专家/卡/MoE 层</a></td></tr>
+<tr><td>61</td><td>expert_tensor_parallel_size</td><td>1</td><td><a href="#c-etp">ETP</a></td></tr>
+<tr><td>62</td><td>sequence_parallel</td><td>false</td><td><a href="#c-sp">SP</a></td></tr>
+<tr><td>108</td><td>global_batch_size</td><td>4096</td><td><a href="#c-gbs">GBS</a></td></tr>
+<tr><td>109</td><td>micro_batch_size</td><td>1</td><td><a href="#c-mbs">MBS</a></td></tr>
+<tr><td>107</td><td>train_iters</td><td>4351</td><td><a href="#c-gbs-size">更新次数</a></td></tr>
+<tr><td>167</td><td>mixed_precision.tag</td><td>bf16-mixed</td><td>BF16 混合精度</td></tr>
+<tr><td>163</td><td>use_distributed_optimizer</td><td>true</td><td><a href="#c-dp">DP：优化器状态按 DP 切分</a></td></tr>
+<tr><td>159–160</td><td>overlap_grad_reduce / overlap_param_gather</td><td>true / true</td><td><a href="#c-dp">DP 通信与计算重叠</a></td></tr>
+<tr><td>147</td><td>overlap_moe_expert_parallel_comm</td><td>false</td><td><a href="#c-ep">EP all-to-all 不重叠</a></td></tr>
+</tbody></table></div>
+<p class="legend">kv_channels=128 显式给出头宽，所以 1024/16=64 在 base 里不适用。</p>
+</section>
+<section id="review"><h2>6 · 常见误区 + 自测题</h2>
+<div class="sec-guide"><b>本节导语（为什么要看这一节 / 解决什么痛点）：</b>很多人以为自己看懂了 MoE 和并行，一算每卡专家数、GBS 或头宽就踩坑（比如把 EP 乘进 GBS、把 4096 条序列误当成 4096 个 token）。先扫一遍下面 10 个高频避坑点，再合上卡片试着口答 10 道自测题——全答对就说明这套知识真正内化了。</div>
+<div class="table"><table><thead><tr><th>误区</th><th>正确说法</th></tr></thead><tbody>
+<tr><td>MoE 替换整个 Transformer</td><td>只替换 FFN；Attention 每层照常执行。</td></tr>
+<tr><td>top-2 意味着两张 GPU</td><td>选 2 个专家，可能在同一张卡。</td></tr>
+<tr><td>4 专家 top-2 比单 FFN 省一半计算</td><td>只比“4 个全算”省；比同宽 Dense 约多一倍。</td></tr>
+<tr><td>512 专家是整模型总数</td><td>每个 MoE 层 512 个；base 有 6 个 MoE 层，互不共享。</td></tr>
+<tr><td>头宽总是 hidden/heads</td><td>先看 kv_channels；base 是 128，教学版才是 64。</td></tr>
+<tr><td>多头注意力就是 TP</td><td>教学代码单设备，多头只是模型结构。</td></tr>
+<tr><td>EP 再乘进 world 或 GBS</td><td>同一批卡分成 dense / 专家两套网格，EP 不乘 GBS。</td></tr>
+<tr><td>GBS 4096 就是 4096 个 token</td><td>是 4096 条序列，满长时约 1678 万 token。</td></tr>
+<tr><td>GBS 越大训练越快</td><td>固定 token 预算时总计算量不变，GBS 是优化超参。</td></tr>
+<tr><td>gpt.py 和 moe_gpt.py 的 loss 可直接比</td><td>两者语料不同（corpus_zh.txt vs input.txt），MoE 的 loss 还含 aux。</td></tr>
+</tbody></table></div>
+<details><summary>1. B=2、T=3、C=384，FFN 升维后是什么形状？会混合三个位置吗？</summary><p>(2,3,1536)。只变最后一维，不混合位置。</p></details>
+<details><summary>2. p=[.5,.3,.15,.05]，top-2 后输出怎样合并？</summary><p>选 E0、E1，w=[.625,.375]，输出 .625·E0(x)+.375·E1(x)，不是拼接。</p></details>
+<details><summary>3. 教学 aux 的 Σf 是多少？6 层均匀时 loss 多多少？</summary><p>Σf=k=2；单层 aux=2；6 层共 12；乘 0.01 得 0.12。</p></details>
+<details><summary>4. base 的 Q、K、V 与输出投影宽度各是多少？</summary><p>Q=16×128=2048，K/V 各 8×128=1024，输出投影 2048→1024。</p></details>
+<details><summary>5. latent 512 和 expert 768 分别是什么？router 读哪个空间？</summary><p>512 是专家的输入/输出宽度，768 是 SwiGLU 中间宽度。router 读原 1024 维；dispatch 前降维，combine 后升维。</p></details>
+<details><summary>6. 8 卡 TP1 PP1 CP1 EP8 ETP1：两种 DP、每卡专家数、累积数？</summary><p>DP=8，expertDP=1；每 MoE 层每卡 64 个专家；GBS 4096 / (MBS 1 × DP 8) = 累积 512。</p></details>
+<details><summary>7. 为什么 CP 不能让两张卡各算半条序列？</summary><p>会丢掉跨分片的上下文。CP 要交换 K/V，保持完整因果 mask。</p></details>
+<details><summary>8. SP 和 CP 有什么区别？</summary><p>SP 是 TP 的补充，只在 TP 组内切 LayerNorm/Dropout 激活，需要 TP&gt;1；CP 切整条序列并交换 K/V。</p></details>
+<details><summary>9. 怎样公平比较两个教学脚本的 Dense / MoE？</summary><p>先统一语料与词表、划分和评估口径；明确按 token、计算还是参数预算比；单独报告 CE 和 aux。</p></details>
+<details><summary>10. “router_fusion=true，所以用了 DeepEP”对吗？</summary><p>不对。router fusion 只优化打分算子；DeepEP 是通信后端，base 里 moe_enable_deepep=false。</p></details>
+<button type="button" id="toggle-answers" class="no-print">展开全部答案</button>
+</section>
+<section id="sources" class="src"><h2>7 · 源码定位</h2>
+<div class="sec-guide"><b>本节导语（为什么要看这一节 / 解决什么痛点）：</b>文档和图示帮你建立直觉，但遇到具体算子细节、公式分母差异或奇怪报错时，最终标准答案一定在源码里。这一节把教学代码和 Megatron-Core 里的核心文件与精确行号都标好了，方便你按图索骥直接跳转阅读。<span class="meta">核对说明：2026-11-24 工作区快照的静态阅读，未运行训练。行号会随代码修改变化。</span></div>
+<div id="src-teaching"><h3>教学代码</h3>
+<p class="path">ng-video-lecture/gpt.py</p>
+<p><code>gpt.py</code>：21–31 超参；39 读 corpus_zh.txt；43–44 词表；58–66 get_batch；83–112 Head；114–126 MHA；128–141 FFN；143–159 Block；161–206 模型与 loss；208–223 generate；226–248 训练。</p>
+<p class="path">ng-video-lecture/moe_gpt.py</p>
+<p><code>moe_gpt.py</code>：43–45 MoE 超参；50 读 input.txt；123–136 Expert；138–168 MoEFeedForward（145 gate，152–154 路由，156–161 合并，165–167 aux）；170–185 Block；194 ModuleList；213–228 aux 累加进 loss。</p></div>
+<div id="src-base"><h3>基线配置</h3>
+<p class="path">configs/moe_baseline/base.yaml</p>
+<p>行号见<a href="#config">配置对照表</a>。</p></div>
+<div id="src-nemo"><h3>Megatron-Core（前缀 Megatron-LM/megatron/core/）</h3>
+<p class="path">Megatron-LM/megatron/core/</p>
+<ul>
+<li><code>transformer/attention.py</code>：334–335 Q/KV 投影宽度（kv_channels × 头数）。</li>
+<li><code>transformer/mlp.py</code>：203–245 GLU 时 FC1 翻倍，latent 只作用于 routed experts。</li>
+<li><code>transformer/moe/moe_layer.py</code>：574–575 latent 降维；587–676 dispatch、专家计算、combine、升维。</li>
+<li><code>transformer/moe/router.py</code>：644–688 global aux loss。</li>
+<li><code>transformer/moe/moe_utils.py</code>：68–162 Switch aux 公式（分母含 top-k）。</li>
+<li><code>models/gpt/gpt_layer_specs.py</code>：633–658 按 moe_layer_freq 选 MoE 或 dense。</li>
+<li><code>parallel_state.py</code>：891 dense DP 推导；929–969 dense 与专家两套 rank 分组。</li>
+<li><code>num_microbatches_calculator.py</code>：367–389 GBS ÷ (MBS×DP) 并检查整除。</li>
+</ul></div>
+<p><a href="#top">回到顶部</a> · <a href="index.html">返回索引</a></p>
+</section>
+</main>
+</div>
+<footer>纯离线页面，无外部依赖。可打印，打印时自动展开全部答案。</footer>
+</div>
+<a class="backtop no-print" href="#top" aria-label="回到顶部">↑ 回顶部</a>
+<script>
+'use strict';
+(function () {
+  const inputs = Array.from(document.querySelectorAll('#router-controls input'));
+  const topk = document.getElementById('topk');
+  const rows = document.getElementById('demo-rows');
+  const result = document.getElementById('demo-result');
+  function renderRouter() {
+    const logits = inputs.map(input => Number(input.value));
+    if (inputs.some(input => input.value.trim() === '' || !input.checkValidity()) ||
+        logits.some(value => !Number.isFinite(value))) {
+      result.textContent = '请输入 -20 到 20 之间的有效 logit。';
+      rows.replaceChildren();
+      return;
+    }
+    const maximum = Math.max(...logits);
+    const exp = logits.map(value => Math.exp(value - maximum));
+    const sum = exp.reduce((a, b) => a + b, 0);
+    const probs = exp.map(value => value / sum);
+    const k = Number(topk.value);
+    const selected = probs.map((p, i) => ({p, i}))
+      .sort((a, b) => b.p - a.p || a.i - b.i).slice(0, k).map(item => item.i);
+    const mass = selected.reduce((total, i) => total + probs[i], 0);
+    let output = 0;
+    rows.replaceChildren();
+    probs.forEach((p, i) => {
+      const active = selected.includes(i);
+      const weight = active ? p / (mass + 1e-9) : 0;
+      const contribution = weight * (i + 1) * 10;
+      output += contribution;
+      const row = document.createElement('tr');
+      if (active) row.className = 'selected';
+      ['E' + i, p.toFixed(4), active ? '选中，计算' : '跳过', weight.toFixed(4),
+        contribution.toFixed(4)].forEach(text => {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.appendChild(cell);
+      });
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      const fill = document.createElement('i');
+      fill.style.width = (p * 100) + '%';
+      bar.appendChild(fill);
+      row.children[1].appendChild(bar);
+      rows.appendChild(row);
+    });
+    result.textContent = '选中 ' + selected.map(i => 'E' + i).join('、') +
+      '；保留原概率质量 ' + mass.toFixed(4) + '；合并输出 ' + output.toFixed(4) +
+      '。同分时按编号优先，PyTorch topk 的同分顺序不保证相同。';
+  }
+  inputs.forEach(input => input.addEventListener('input', renderRouter));
+  topk.addEventListener('change', renderRouter);
+  document.getElementById('reset-demo').addEventListener('click', () => {
+    inputs.forEach((input, i) => { input.value = [2, 1, 0, -1][i]; });
+    topk.value = '2';
+    renderRouter();
+  });
+  const answers = Array.from(document.querySelectorAll('#review details'));
+  const toggle = document.getElementById('toggle-answers');
+  toggle.addEventListener('click', () => {
+    const open = answers.some(answer => !answer.open);
+    answers.forEach(answer => { answer.open = open; });
+    toggle.textContent = open ? '收起全部答案' : '展开全部答案';
+  });
+  answers.forEach(answer => answer.addEventListener('toggle', () => {
+    toggle.textContent = answers.every(item => item.open) ? '收起全部答案' : '展开全部答案';
+  }));
+  let printState = [];
+  window.addEventListener('beforeprint', () => {
+    printState = answers.map(answer => answer.open);
+    answers.forEach(answer => { answer.open = true; });
+  });
+  window.addEventListener('afterprint', () => {
+    answers.forEach((answer, i) => { answer.open = printState[i] || false; });
+  });
+  renderRouter();
+})();
+</script>
+</body>
+</html>

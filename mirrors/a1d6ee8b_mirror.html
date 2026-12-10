@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | GPT-2 深度解读：语言模型如何在零样本设置下悄悄学会多种任务</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | GPT-2 深度解读：语言模型如何在零样本设置下悄悄学会多种任务">
+<meta property="og:description" content="作者用一个 15 亿参数的大型 Transformer 语言模型在海量高质量网页数据上训练，证明了模型不需要针对具体任务的监督训练，就能在阅读理解、翻译、问答等多种任务上表现出可观的零样本能力。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者用一个 15 亿参数的大型 Transformer 语言模型在海量高质量网页数据上训练，证明了模型不需要针对具体任务的监督训练，就能在阅读理解、翻译、问答等多种任务上表现出可观的零样本能力。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">GPT-2 深度解读：语言模型如何在零样本设置下悄悄学会多种任务</div>
+  <div class="hero-meta">Alec Radford, Jeffrey Wu, Rewon Child, David Luan, Dario Amodei, Ilya Sutskever (OpenAI) | OpenAI Technical Report (2019)</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理领域）</span>
+    <span class="tag">语言模型</span> <span class="tag">零样本学习</span> <span class="tag">多任务学习</span> <span class="tag">Transformer</span> <span class="tag">无监督学习</span> <span class="tag">GPT-2</span>
+  </div>
+  <div class="hero-sentence">作者用一个 15 亿参数的大型 Transformer 语言模型在海量高质量网页数据上训练，证明了模型不需要针对具体任务的监督训练，就能在阅读理解、翻译、问答等多种任务上表现出可观的零样本能力。</div>
+  <a class="source-link" href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 8 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与核心思想：为什么要挑战『任务专用监督学习』
+            </h3>
+            <div class="section-content"><h4 class="md-h2">当时机器学习的困境</h4>
+<p>在这篇论文诞生的年代，机器学习系统已经在很多任务上做得很好了。但它们有一个共同的毛病：<strong>每个系统只会做一件事</strong>。</p>
+<p>换句话说，它们更像是「窄领域的专家」，而不是「全能的通才」。你训练一个模型做翻译，它就只会翻译；你想让它做阅读理解，就得重新收集一批带标注的数据，再重新训练。作者指出，这些系统还很「脆弱」——数据分布稍微变一点，或者任务要求稍微改一改，它们的表现就会大幅下降。</p>
+<p><strong>作者的怀疑是：正是这种「单任务 + 单领域」的训练方式，导致了模型缺乏泛化能力。</strong></p>
+<h4 class="md-h2">主流方案为什么走不通</h4>
+<p>创建 AI 系统的主流做法是这样的三步走：</p>
+<ol class="md-list" start="1">
+<li>收集一批展示「正确行为」的训练样本；</li>
+<li>训练系统去模仿这些行为；</li>
+<li>在独立同分布（IID）的测试集上验证效果。</li>
+</ol>
+<p>这套流程在打造「窄领域专家」上很成功。但问题在于，要想让系统变通用，你可能需要在成百上千种任务上都收集数据、设计目标函数。这在工程上几乎不可能靠「蛮力」做到。</p>
+<p>直觉上，<strong>多任务学习</strong>（同时训练多个任务）是个有希望的方向。但作者点出一个尴尬的现实：当时 NLP 领域最雄心勃勃的两项多任务工作，也才分别训练了 10 个和 17 个 (数据集, 目标) 对。从元学习的角度看，每个这样的「对」只相当于一个训练样本——而我们知道，机器学习系统往往需要成百上千个样本才能学好。所以这条路同样面临「样本不够」的天花板。</p>
+<h4 class="md-h2">GPT-2 的核心洞察</h4>
+<p>这里就是本文最激进的主张：<strong>能不能让语言模型在完全不做参数或架构修改的情况下，直接以零样本方式完成下游任务？</strong></p>
+<p>这一点需要和同期工作对照才能看清它的分量。同期 McCann 等人的 MQAN 把所有任务统一成问答形式，但仍然需要监督训练；Trinh &amp; Le 用语言模型做常识推理，也是针对特定任务。而 GPT-2 想走得更远——<strong>连微调都不要</strong>。</p>
+<p>这也是 GPT-2 与它的前辈「初代 GPT」最关键的区别：初代 GPT 采用「预训练 + 监督微调」的路线，做每个任务前都得用带标注数据微调一遍；<strong>而 GPT-2 主张连微调这一步都省掉，直接用预训练好的模型零样本上阵</strong>。这是一个明显的进步点。</p>
+<p>&gt; 注：论文摘要中预告了一个亮眼结果——GPT-2 在 CoQA 数据集上达到 55 F1，在不使用 12.7 万个训练样本的情况下，匹敌甚至超过了 4 个基线系统中的 3 个。这个数字属于后面的实验结果，这里只是「剧透」一下方向。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>上图展示了 GPT-2 在多种 NLP 任务上的零样本表现随模型规模增长的变化趋势，是全文的一张「总览图」。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">当时的 AI 系统是「窄领域专家」而非「通才」，对数据和任务的微小变化很脆弱</span> | <span class="highlight-tag">多任务学习受制于「有效训练对太少」的瓶颈，难以靠蛮力扩展</span> | <span class="highlight-tag">GPT-2 的核心主张：不做任何参数或架构修改，直接零样本执行下游任务</span> | <span class="highlight-tag">GPT-2 相比初代 GPT 的关键进步是连微调都不需要</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">同期最雄心勃勃的多任务工作仅训练了 10 个和 17 个 (数据集, 目标) 对</span> | <span class="data-tag">摘要预告：CoQA 达 55 F1，匹敌或超过 4 个基线中的 3 个（详见实验节）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                理论框架：语言建模本身就是一种多任务学习
+            </h3>
+            <div class="section-content"><h4 class="md-h2">语言建模是什么</h4>
+<p>先说最基础的。语言建模通常被看作是从一堆样本中做「无监督的分布估计」。因为语言天然有先后顺序，我们习惯把一句话的联合概率拆解成一连串条件概率的乘积：</p>
+<p><strong>p(x) = ∏ p(sₙ | s₁, ..., sₙ₋₁)</strong></p>
+<p>直觉上，这个公式说的是：<strong>要预测下一个词，就要看前面所有词。</strong> 而 Transformer 这类自注意力架构，正是擅长计算这种条件概率的强力工具。</p>
+<h4 class="md-h2">关键一步：把「任务」也塞进条件里</h4>
+<p>这里是本文理论最精妙的地方。</p>
+<p>学做单一任务，可以用概率语言表达为估计 <strong>p(output | input)</strong>——给定输入，预测输出。</p>
+<p>但一个通用系统应该能做很多任务，哪怕输入相同，也可能要求不同的输出。所以它应该同时依赖输入<strong>和</strong>任务，也就是建模 <strong>p(output | input, task)</strong>。</p>
+<p>过去，这个「任务条件」通常在架构层面实现（比如给每个任务配专门的编码器和解码器），或者在算法层面实现（比如 MAML 的内外层优化）。<strong>但作者借鉴 McCann 等人的思路指出：语言本身就提供了一种极其灵活的方式，可以把任务、输入、输出全部表示成一串符号。</strong></p>
+<p>举两个例子你就懂了：</p>
+<ul class="md-list">
+<li>一个翻译样本可以写成：<code class="inline-code">(翻译成法语, 英文文本, 法文文本)</code></li>
+<li>一个阅读理解样本可以写成：<code class="inline-code">(回答问题, 文档, 问题, 答案)</code></li>
+</ul>
+<p>换句话说，任务指令、输入、输出都被「压平」成了同一段文字序列。</p>
+<h4 class="md-h2">为什么无监督目标能「顺带」学会有监督任务</h4>
+<p>这是本文最漂亮的论证：<strong>有监督目标其实和无监督目标是同一个东西，只不过前者只在序列的一部分上计算。</strong></p>
+<p>因此，无监督目标的全局最优解，同时也是有监督目标的全局最优解。也就是说，只要你把语言模型训练到足够好，它就会「附带」学会那些藏在文本里的任务。</p>
+<p>值得一提的是，在这个略显理想化的设定里，Sutskever 等人（2015）曾担心的「用密度估计作为训练目标是否合理」的问题被巧妙绕过了——因为这里无监督和有监督的目标本就一致，问题转化成了一个纯粹的实践问题：<strong>我们能否真的把无监督目标优化到收敛？</strong> 作者的初步实验确认：足够大的语言模型确实能在这个设定下做多任务学习，只是学得比显式监督慢很多。</p>
+<h4 class="md-h2">为什么选「被动阅读互联网」而不是「对话交互」</h4>
+<p>作者还讨论了一条对比路线。Weston（2016）在对话场景下主张，系统应该能直接从自然语言中学习，并演示了不用奖励信号、靠预测老师输出来学问答任务的雏形。</p>
+<p>对话这条路当然有吸引力，<strong>但作者认为它「过于受限」</strong>。理由很朴素：互联网上有海量信息，这些信息是「被动可得」的，不需要交互式沟通就能拿到。作者的推测是——<strong>一个容量足够大的语言模型，为了更好地预测文本，会自然而然地开始推断并执行文本中所展示的任务，无论这些信息是怎么获取的。</strong> 如果模型真能做到这一点，它实际上就是在做「无监督多任务学习」了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">语言建模把联合概率拆成条件概率连乘：预测下一个词要看前文所有词</span> | <span class="highlight-tag">核心洞察：把任务本身也作为条件，建模 p(output | input, task)</span> | <span class="highlight-tag">语言提供了统一表示任务/输入/输出的灵活方式，全部压成一串符号</span> | <span class="highlight-tag">有监督目标是无监督目标的子集，两者全局最优解一致——这是零样本能力的理论根基</span> | <span class="highlight-tag">作者认为「被动阅读互联网」优于「对话交互」，因为互联网信息海量且无需交互即可获取</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">初步实验确认大模型能在该设定下做多任务学习，但学习速度远慢于显式监督</span></div>
+            <div class="sec-formulas"><div class="formula-item">p(x) = ∏_{i=1}^{n} p(s_n | s_1, ..., s_{n-1})</div><div class="formula-item">单任务：p(output | input)；通用系统：p(output | input, task)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据集与模型构建：WebText 与字节级 BPE
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么要造一个新数据集</h4>
+<p>本文的理论动机很明确：<strong>要收集尽可能大、尽可能多样的文本，才能网罗到各种领域、各种情境下自然出现的「任务演示」。</strong></p>
+<p>过去的语言模型大多只在单一领域训练——新闻、维基百科或者小说。这显然不够多样。</p>
+<p>那 Common Crawl 这类网页抓取数据呢？它规模巨大，但质量堪忧。Trinh &amp; Le（2018）用过它，却发现大量文档「内容基本不知所云」。作者自己的初步实验也遇到了同样的问题。</p>
+<h4 class="md-h2">WebText 的巧妙构建方法</h4>
+<p>作者想要高质量，又不想手工过滤（成本高得吓人），于是想出了一个聪明的启发式办法：</p>
+<p><strong>只抓取那些被人类「筛选/背书」过的网页。</strong> 具体做法是：抓取 Reddit 上所有获得至少 3 个 karma（点赞）的外链。</p>
+<p>直觉上，这个 karma 门槛就像一个「群众投票」——如果别的用户觉得某个链接有趣、有教育意义或者好玩，才会给它点赞。这相当于用人类的集体判断力免费帮你做了初筛。</p>
+<p>最终得到的 WebText 数据集包含：</p>
+<ul class="md-list">
+<li>4500 万个链接的文本子集</li>
+<li>去重和清洗后，超过 800 万个文档</li>
+<li>总计约 40 GB 文本</li>
+<li><strong>特意移除了所有维基百科文档</strong>，因为它是很多其他数据集的常见来源，保留它会导致训练数据和测试任务重叠，干扰分析</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_img_0.png" alt="一张信息流程图，展示 WebText 数据集的构建管线：从 Reddit 社交平台出发，筛选出获得至少3个karma点赞的外链，抓取4500万个网页，经过内容提取、去重、清洗，最终得到800万文档共40GB高质量文本，图中标注移除维基百科的步骤" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张信息流程图，展示 WebText 数据集的构建管线：从 Reddit 社交平台出发，筛选出获得至少3个karma点赞的外链，抓取4500万个网页，经过内容提取、去重、清洗，最终得到800万文档共40GB高质量文本，图中标注移除维基百科的步骤</figcaption>
+</figure></p>
+<p>作者还发现，WebText 里天然就存在英法互译的例子（见论文 Table 1），比如网页作者在行文中夹带法语句子并给出英文翻译。<strong>这正好印证了「任务演示自然散落在文本中」的核心假设。</strong></p>
+<h4 class="md-h2">输入表示：字节级 BPE 的取舍</h4>
+<p>一个理想的通用语言模型，应该能给<strong>任何</strong>字符串算概率、生成任何字符串。但现实中的大模型往往有各种预处理（小写化、分词、未登录词标记），这些都限制了模型能处理的字符串空间。</p>
+<p>这里有个两难：</p>
+<ul class="md-list">
+<li><strong>纯字节级</strong>（把文本当 UTF-8 字节序列）最通用，但在大数据集上性能打不过词级模型；</li>
+<li><strong>词级</strong>性能好，但不够通用。</li>
+</ul>
+<p>作者选择了折中方案——<strong>字节级的 BPE（Byte Pair Encoding）</strong>。BPE 本质上是在字符和词之间插值：常见的符号序列用词级表示，罕见的用字符级表示。</p>
+<p>但直接把 BPE 用在字节序列上会出问题：因为 BPE 用的是贪心的、基于频率的合并策略，它会把 <code class="inline-code">dog.</code>、<code class="inline-code">dog!</code>、<code class="inline-code">dog?</code> 都当成不同的 token 存下来，白白浪费了宝贵的词表空间。作者的解决办法是——<strong>禁止 BPE 跨字符类别合并</strong>（比如不让字母和标点合并），但给空格开个例外，这样既大幅提升了压缩效率，又只带来极小的词碎片化。</p>
+<p><strong>这个设计的好处很实际：由于能给任何 Unicode 字符串赋概率，模型可以在任何数据集上评估，不管它用了什么预处理、分词或词表。</strong></p>
+<h4 class="md-h2">模型架构</h4>
+<p>模型基于 Transformer，大体沿用初代 GPT 的设计，有几处修改：</p>
+<ul class="md-list">
+<li>层归一化移到每个子块的输入端（类似预激活残差网络）；</li>
+<li>最后的自注意力块之后又加了一层归一化；</li>
+<li>残差层权重在初始化时按 1/√N 缩放（N 是残差层数）；</li>
+<li>词表扩大到 50257；</li>
+<li>上下文窗口从 512 增加到 1024 个 token；</li>
+<li>batch size 增大到 512。</li>
+</ul>
+<p>作者训练了 4 个大小近似对数均匀分布的模型：</p>
+<table class="md-table"><thead><tr>
+<th>参数量</th>
+<th>层数</th>
+<th>d_model</th>
+</tr></thead><tbody>
+<tr>
+<td>117M</td>
+<td>12</td>
+<td>768</td>
+</tr>
+<tr>
+<td>345M</td>
+<td>24</td>
+<td>1024</td>
+</tr>
+<tr>
+<td>762M</td>
+<td>36</td>
+<td>1280</td>
+</tr>
+<tr>
+<td>1542M（即 GPT-2）</td>
+<td>48</td>
+<td>1600</td>
+</tr>
+</tbody></table>
+<p>其中最小的模型等价于初代 GPT，第二小的等价于 BERT 的最大模型。而最大的模型——也就是 GPT-2——参数量比初代 GPT 多了一个数量级以上。</p>
+<p><strong>一个耐人寻味的细节：所有模型至今仍然处于「欠拟合」WebText 的状态，给更多训练时间性能还能继续提升。</strong> 这暗示了数据的丰富程度远超模型当前的消化能力。</p>
+<p>&gt; 铺垫一下：在后面的评估中，作者会使用「可逆的 de-tokenizer（去分词器）」来去掉各测试集里的分词/预处理痕迹。因为它是可逆的，仍能正确计算数据集的对数概率，可以把它看作一种轻量的域适配手段——这一招给 GPT-2 带来了 2.5 到 5 个困惑度的改善。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">WebText 用「Reddit 至少 3 karma 外链」作为人类背书的启发式筛选，兼顾规模与质量</span> | <span class="highlight-tag">特意移除维基百科文档，避免与其他数据集的训练/测试重叠</span> | <span class="highlight-tag">采用字节级 BPE，禁止跨字符类别合并以避免词表浪费，兼得词级性能与字节级通用性</span> | <span class="highlight-tag">模型能给任意 Unicode 字符串赋概率，因此可在任何数据集上评估</span> | <span class="highlight-tag">所有模型仍欠拟合 WebText，说明数据丰富度远超模型消化能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">WebText：4500 万链接、去重后 800 万+ 文档、约 40 GB 文本</span> | <span class="data-tag">字节级 BPE 基础词表仅需 256（对比 Unicode 级需 13 万+）</span> | <span class="data-tag">四个模型：117M / 345M / 762M / 1542M 参数</span> | <span class="data-tag">上下文窗口 512→1024，batch size 512，词表 50257</span> | <span class="data-tag">可逆 de-tokenizer 带来 2.5-5 困惑度改善</span></div>
+            <div class="sec-formulas"><div class="formula-item">残差层权重初始化缩放因子：1/√N（N 为残差层数）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                零样本实验结果：从语言建模到翻译问答的全面检验
+            </h3>
+            <div class="section-content"><h4 class="md-h2">起点：语言建模本身的零样本迁移</h4>
+<p>作为第一步，作者先看模型在它「本职工作」——语言建模——上的零样本域迁移能力。因为 GPT-2 工作在字节级、不需要有损的预处理或分词，所以<strong>它可以在任何语言建模基准上评估</strong>。</p>
+<p>评估时，作者对各测试集使用了可逆的 de-tokenizer 来去掉分词伪迹（前面已经铺垫过，这带来 2.5-5 困惑度增益）。</p>
+<p>结果非常亮眼：<strong>WebText 语言模型在 8 个数据集中的 7 个上刷新了零样本的最优纪录（SOTA）。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_fig2.png" alt="Figure 2 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>具体来看（部分数据，均为零样本、无任何微调）：</p>
+<ul class="md-list">
+<li><strong>小数据集提升尤为明显</strong>：Penn Treebank、WikiText-2 这些只有 100-200 万训练 token 的数据集，GPT-2 大幅超越前人。</li>
+<li><strong>长距离依赖任务也大幅改善</strong>：LAMBADA、Children&#x27;s Book Test 这类专门测长程依赖的数据集表现出色。</li>
+<li><strong>唯一的例外是 One Billion Word Benchmark（1BW）</strong>：GPT-2 明显不如前人。原因大概是它既是最大的数据集，又有最具破坏性的预处理——1BW 的句子级打乱把所有长程结构都毁掉了。</li>
+</ul>
+<h4 class="md-h2">Children&#x27;s Book Test（儿童读物测试）</h4>
+<p>这个测试考察模型在不同词类（命名实体、名词、动词、介词）上的表现。它不用困惑度，而是用一个自动构造的完形填空：从 10 个候选词里选出被挖掉的那个。</p>
+<p>如 Figure 2 所示，<strong>性能随模型增大稳步提升，并且填平了与人类表现之间的大部分差距。</strong> GPT-2 在普通名词上取得 93.3%、命名实体上取得 89.1% 的新 SOTA。</p>
+<p>（一个严谨的小细节：作者发现 CBT 测试集里有一本书《丛林之书》恰好在 WebText 里，所以改用没有明显重叠的验证集来报告结果。）</p>
+<h4 class="md-h2">LAMBADA（长程依赖测试）</h4>
+<p>这个数据集要求模型预测句子的最后一个词，而这个词需要至少 50 个 token 的上下文人类才能猜对。</p>
+<p>GPT-2 把困惑度从 99.8 大幅降到 <strong>8.6</strong>，准确率从 19% 提升到 <strong>52.66%</strong>。</p>
+<p>作者分析错误后有个有趣发现：模型的很多预测其实是句子的「合理续写」，但不是「合理的结尾词」。<strong>说明模型没用上「这个词必须是句子最后一个词」这个额外约束。</strong> 加一个停用词过滤器来近似这个约束后，准确率进一步提升到 <strong>63.24%</strong>，把该任务的 SOTA 提高了 4%。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_fig3.png" alt="Figure 3 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第6页)</figcaption>
+</figure></p>
+<h4 class="md-h2">Winograd Schema Challenge（常识推理）</h4>
+<p>这个挑战衡量系统消解文本歧义的常识推理能力。如 Figure 3 所示，作者沿用 Trinh &amp; Le 的方法，用全打分和部分打分两种技术可视化模型表现。</p>
+<p><strong>GPT-2 把 SOTA 准确率提升了 7%，达到 70.70%。</strong> 不过要注意，这个数据集非常小，只有 273 个样本，所以结论要谨慎看待。</p>
+<h4 class="md-h2">Reading Comprehension（阅读理解，CoQA）</h4>
+<p>CoQA 数据集包含 7 个不同领域的文档，配上「提问者」和「回答者」之间关于文档的自然语言对话。它既考阅读理解，也考模型利用对话历史回答问题（比如追问「为什么？」）的能力。</p>
+<p>当给 GPT-2 喂入「文档 + 对话历史 + 最后一个 <code class="inline-code">A:</code> token」并用贪心解码时，它在开发集上达到 <strong>55 F1</strong>。<strong>这在完全不使用那 12.7 万个人工标注问答对的情况下，匹敌或超过了 4 个基线系统中的 3 个。</strong></p>
+<p>当然，也要客观：有监督的 SOTA（一个基于 BERT 的系统）已经接近人类 89 F1 的水平。而且检查 GPT-2 的回答会发现，它常常用一些<strong>简单的检索式启发式</strong>——比如遇到 who 问题，就从文档里找个人名来回答。</p>
+<h4 class="md-h2">Summarization（摘要）</h4>
+<p>这是很能说明「零样本」本质的一个任务。作者怎么诱导模型去做摘要呢？——<strong>在文章后面加上 <code class="inline-code">TL;DR:</code> 这个提示词</strong>（这是网络俚语「太长不看」的意思），然后用 Top-k 随机采样（k=2）生成 100 个 token，取前 3 句作为摘要。</p>
+<p>结果如何？定性上，生成的东西「看起来像摘要」，但定量上就比较尴尬了：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>R-1</th>
+<th>R-2</th>
+<th>R-L</th>
+<th>R-AVG</th>
+</tr></thead><tbody>
+<tr>
+<td>Bottom-Up Sum (SOTA)</td>
+<td>41.22</td>
+<td>18.68</td>
+<td>38.34</td>
+<td>32.75</td>
+</tr>
+<tr>
+<td>Lede-3</td>
+<td>40.38</td>
+<td>17.66</td>
+<td>36.62</td>
+<td>31.55</td>
+</tr>
+<tr>
+<td>Seq2Seq + Attn</td>
+<td>31.33</td>
+<td>11.81</td>
+<td>28.83</td>
+<td>23.99</td>
+</tr>
+<tr>
+<td><strong>GPT-2 TL;DR:</strong></td>
+<td>29.34</td>
+<td>8.27</td>
+<td>26.58</td>
+<td>21.40</td>
+</tr>
+<tr>
+<td>Random-3（随机选3句）</td>
+<td>28.78</td>
+<td>8.63</td>
+<td>25.52</td>
+<td>20.98</td>
+</tr>
+<tr>
+<td>GPT-2 无提示</td>
+<td>21.58</td>
+<td>4.03</td>
+<td>19.47</td>
+<td>15.03</td>
+</tr>
+</tbody></table>
+<p>从表里能读出两个关键点：</p>
+<ol class="md-list" start="1">
+<li><strong>GPT-2 的摘要在 ROUGE 指标上只是勉强超过「随机选 3 句」这个平庸基线</strong>，离经典神经网络基线还差得远。生成内容常常聚焦于文章的近期内容，或搞混具体细节（比如车祸涉及几辆车、logo 在帽子上还是衬衫上）。</li>
+<li><strong>但去掉 <code class="inline-code">TL;DR:</code> 提示词后，性能骤降 6.4 分</strong>（从 21.40 掉到 15.03）。这个对比非常有说服力——它证明了<strong>可以用自然语言提示词来「唤起」语言模型的特定任务行为</strong>。</li>
+</ol>
+<h4 class="md-h2">Translation（翻译）</h4>
+<p>作者用「英文句子 = 法文句子」的少量示例对作为上下文，再用「英文句子 =」作提示，让模型生成翻译。</p>
+<ul class="md-list">
+<li><strong>英译法</strong>：WMT-14 测试集上得 5 BLEU，略差于用双语词典逐词替换。</li>
+<li><strong>法译英</strong>：得 11.5 BLEU，因为可以借力它极强的英语模型，明显好于几个无监督机器翻译基线，但仍远不及当时最佳无监督翻译方法的 33.5 BLEU。</li>
+</ul>
+<p><strong>最令作者惊讶的是</strong>：他们<strong>故意从 WebText 里过滤掉了非英文网页</strong>。一查，WebText 里的法语数据只有 10MB，比无监督翻译研究常用的单语法语语料小了约 500 倍。能在这么少的法语数据下学到翻译能力，确实出人意料。</p>
+<h4 class="md-h2">Question Answering（问答）</h4>
+<p>用 Natural Questions 数据集测试模型「肚子里」装了多少知识。同样用示例问答对作上下文引导。</p>
+<p>GPT-2 在精确匹配指标上答对了 <strong>4.1%</strong> 的问题。作为对比，最小的模型答对率不到 1%（还不如一个「对每类问题都返回最常见答案」的简单基线）。<strong>GPT-2 答对的问题数是最小模型的 5.3 倍——再次说明模型容量是关键因素。</strong></p>
+<p>更有意思的是，GPT-2 给自己答案分配的概率「校准得很好」：在它最自信的那 1% 问题上，准确率高达 63.1%。不过整体来说，它离那些结合信息检索的开放域问答系统（30-50%）还差得很远。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-2 在 8 个语言建模数据集中的 7 个上刷新零样本 SOTA</span> | <span class="highlight-tag">LAMBADA 困惑度从 99.8 降到 8.6，准确率从 19% 升到 52.66%（加停用词过滤后 63.24%）</span> | <span class="highlight-tag">CoQA 达 55 F1，无监督却匹敌 4 个基线中的 3 个，但常用「文档里找人名答 who」的简单启发式</span> | <span class="highlight-tag">摘要任务：TL;DR 提示下 ROUGE 仅勉强超过随机选3句，去掉提示词性能骤降 6.4 分</span> | <span class="highlight-tag">翻译：法译英 11.5 BLEU，令人惊讶因为 WebText 只含 10MB 法语（比常用语料小500倍）</span> | <span class="highlight-tag">问答：GPT-2 答对 4.1%，是最小模型的 5.3 倍，在最自信的1%问题上准确率 63.1%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">CBT：普通名词 93.3%、命名实体 89.1%（新 SOTA）</span> | <span class="data-tag">Winograd Schema：70.70%，提升 SOTA 7%（数据集仅 273 样本）</span> | <span class="data-tag">CoQA：55 F1（对比有监督 BERT 系统接近人类 89 F1）</span> | <span class="data-tag">摘要 ROUGE-AVG：GPT-2 TL;DR 21.40 vs 随机选3句 20.98 vs 无提示 15.03</span> | <span class="data-tag">翻译：英译法 5 BLEU，法译英 11.5 BLEU（最佳无监督方法 33.5 BLEU）</span> | <span class="data-tag">问答精确匹配 4.1%，最自信 1% 问题准确率 63.1%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                模型容量与性能的关系
+            </h3>
+            <div class="section-content"><p>在上篇我们看到 GPT-2 能在零样本设置下做各种任务。但一个自然的问题是：<strong>这种能力是靠什么撑起来的？</strong> 作者给出的答案很干脆——<strong>靠规模</strong>。</p>
+<p>直觉上你可以这样理解：模型越大，它能记住和归纳的语言规律就越多。而当一个模型见过足够多、足够杂的文本后，它其实是在被动地学习&quot;如何完成人类在网上做的各种事情&quot;——包括回答问题、翻译句子、续写故事。</p>
+<p>作者训练了四个不同大小的模型（从 1.17 亿参数一路到 15 亿参数的 GPT-2）。结果非常清晰：<strong>在几乎所有任务上，性能都随模型容量的增大而稳步提升，而且这种提升在对数尺度上近似为一条直线（log-linear）</strong>。</p>
+<p>上图展示了核心趋势：横轴是模型参数量（对数尺度），纵轴是多个 NLP 任务上的零样本表现。你会发现随着模型变大，曲线几乎没有&quot;见顶&quot;的迹象——<strong>这意味着如果继续把模型做得更大，性能大概率还会继续涨</strong>。这条观察后来直接催生了 GPT-3 等更大规模模型的研究路线。</p>
+<p>换句话说，作者在这里传递的信号是：<strong>&quot;规模本身&quot;可能就是通往通用能力的一条可行道路</strong>。当时这还只是一个趋势观察，但它的分量很重——因为它暗示了不需要发明新算法，只要把已有的语言建模方法放大，就能不断收获新能力。</p>
+<p>值得一提的是，作者在附录里也用生成样本做了佐证（见后文样本展示章节的 Table 7–11）：同一段上下文，最小模型的续写常常逻辑混乱、事实错乱，而最大的 GPT-2 续写则明显更连贯、更符合常识。这从定性角度呼应了定量曲线——<strong>大模型不只是困惑度低，它写出来的东西也确实更&quot;像样&quot;</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">性能随模型容量增大呈近似对数线性（log-linear）提升</span> | <span class="highlight-tag">四个规模（1.17亿到15亿参数）的对比显示曲线未见顶，暗示继续放大仍有收益</span> | <span class="highlight-tag">这一趋势为后续大规模模型（如GPT-3）的研究路线提供了直接依据</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">四种模型规模：从117M参数到1.5B参数（GPT-2）</span> | <span class="data-tag">跨多个NLP任务的零样本表现均随规模稳步上升</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                泛化 vs 记忆：结果是真本事还是背答案？
+            </h3>
+            <div class="section-content"><p>读到这里，一个严谨的读者一定会心生怀疑：<strong>WebText 是从网上爬来的海量数据，会不会里面正好包含了测试集的内容？</strong> 如果模型只是&quot;背下&quot;了测试题的答案，那前面所有漂亮的成绩就都不算数了。这个问题在机器学习里叫<strong>数据泄漏（data contamination）</strong>，是评估可信度的生死线。</p>
+<p>作者为此专门做了一套严谨的检验，值得赞赏。</p>
+<p><strong>第一步：用 Bloom filter 量化重叠。</strong> 作者构建了一个基于 8-gram（连续 8 个词）的 Bloom filter（一种高效判断&quot;某段文字是否出现过&quot;的数据结构），把假阳性率的上界控制在 <strong>1/10⁸</strong> 这样极低的水平。然后他们逐一检查各个常见评测数据集的测试集，看有多少内容与 WebText 训练集重叠。</p>
+<p><strong>第二步：算重叠率，结果很有意思。</strong> 常见 NLP 数据集的测试集与 WebText 训练集的平均重叠率是 <strong>3.2%</strong>。这个数字不算高，说明 GPT-2 的成绩大体是干净的。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_fig5.png" alt="Figure 5 (论文原图, 第13页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第13页)</figcaption>
+</figure></p>
+<p><strong>但真正的洞见在这里：</strong> 作者顺手也检查了这些数据集与它们<strong>自己训练集</strong>的重叠率，结果平均高达 <strong>5.9%</strong>——比它们与 WebText 的重叠还要高！其中 1 Billion Word Benchmark（1BW）自身的训练/测试重叠更是夸张地达到了 <strong>13.2%</strong>。</p>
+<p>这说明什么？<strong>换句话说，数据污染根本不是 WebText 独有的问题，而是整个行业普遍存在的通病</strong>。很多研究者在自己精心构建的数据集上都存在比 GPT-2 更严重的泄漏而不自知。作者用这组对比，既为自己洗清了嫌疑，也给整个领域敲了一记警钟。</p>
+<p><strong>第三步：直接检验生成文本的&quot;抄袭&quot;程度。</strong> 作者还让 GPT-2 基于 WebText 测试集文章续写，然后比较模型生成内容与训练集的 8-gram 重叠率，并和真实文章（ground-truth）的重叠率做对照。上图（Figure 5）就是这个分析的结果：<strong>GPT-2 生成样本的重叠中位数低于 1%，超过 30% 的样本完全没有重叠；而真实测试集文章的重叠中位数是 2.6%</strong>。</p>
+<p>这个结果非常有力——<strong>GPT-2 从训练集&quot;照搬&quot;文本的频率，甚至比正常的留出文章还要低</strong>。这基本坐实了：模型的能力来自真正的语言泛化，而不是简单的记忆背诵。</p>
+<p>当然，作者也诚实地承认模型确实存在一定的记忆行为，这在下一节会讲到。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">使用8-gram Bloom filter检测重叠，假阳性率上界控制在1/10⁸</span> | <span class="highlight-tag">各评测数据集测试集与WebText训练集平均重叠仅3.2%，成绩基本干净</span> | <span class="highlight-tag">关键发现：数据集与自身训练集的平均重叠（5.9%）反而更高，说明数据污染是行业通病</span> | <span class="highlight-tag">1BW自身训练/测试重叠高达13.2%，是警示性数据</span> | <span class="highlight-tag">GPT-2生成文本与训练集的重叠中位数<1%，低于真实文章的2.6%，证明能力源于泛化</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">常见数据集测试集与WebText平均重叠：3.2%</span> | <span class="data-tag">数据集与自身训练集平均重叠：5.9%</span> | <span class="data-tag">1BW自身重叠：13.2%</span> | <span class="data-tag">GPT-2样本重叠中位数：<1%（超30%样本零重叠）</span> | <span class="data-tag">WebText测试集文章重叠中位数：2.6%</span> | <span class="data-tag">Bloom filter假阳性率上界：1/10⁸</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                讨论、局限与展望
+            </h3>
+            <div class="section-content"><p>任何严谨的研究都要说清自己的边界。作者在讨论部分保持了相当的客观，我们也把&quot;原文承认的局限&quot;和&quot;报告方补充的批判&quot;分开来讲，避免混淆。</p>
+<p><strong>原文明确承认的局限：</strong></p>
+<p><strong>1. 微调的天花板仍是未知数。</strong> 作者坦言，GPT-2 展示的只是零样本能力，但如果对它进行微调（fine-tuning），性能上限到底在哪里，目前并不清楚。他们计划在 decaNLP 和 GLUE 等标准基准上做微调实验来进一步探索。这其实是在给读者一个诚实的提醒：<strong>零样本的成绩虽然惊艳，但它未必是这个模型能力的上限。</strong></p>
+<p><strong>2. 单向表示的效率问题。</strong> GPT-2 采用的是单向（从左到右）的语言建模方式。作者指出，与 BERT 那种双向表示相比，单向表示在很多任务上可能是<strong>低效的</strong>——因为它只能看到&quot;前文&quot;而看不到&quot;后文&quot;。这是架构选择上的一个已知短板。作者对微调后能否弥补这一差距持开放态度。</p>
+<p><strong>报告方补充的观察（原文未系统讨论）：</strong></p>
+<ul class="md-list">
+<li><strong>任务表述的敏感性。</strong> 从实验中可以看出，GPT-2 的表现对&quot;如何用自然语言描述任务&quot;相当敏感。比如摘要任务加不加&quot;TL;DR:&quot;提示词，成绩就差好几分。这提示我们，零样本能力在当时还相当&quot;脆弱&quot;，依赖巧妙的提示设计——这一点在后来的提示工程（prompt engineering）研究中被大量关注。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_img_1.png" alt="一张概念示意图，展示单向语言模型（从左到右逐词预测，箭头单向）与双向语言模型（同时利用上下文，箭头双向）的对比，用不同颜色区分两种信息流方向，风格简洁的学术插图" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示单向语言模型（从左到右逐词预测，箭头单向）与双向语言模型（同时利用上下文，箭头双向）的对比，用不同颜色区分两种信息流方向，风格简洁的学术插图</figcaption>
+</figure></p>
+<p><strong>整体展望。</strong> 尽管有这些局限，本文传递的核心信息依然清晰而深远：<strong>一个足够大、在足够多样数据上训练的语言模型，能够在完全无监督的情况下自发学会执行多种任务</strong>。这颠覆了当时&quot;每个任务都要专门标注数据、专门训练模型&quot;的主流范式，为后来的大语言模型时代埋下了最重要的一颗种子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">原文承认：微调GPT-2的性能天花板尚不清楚，计划在decaNLP/GLUE上验证</span> | <span class="highlight-tag">原文承认：单向表示相比BERT双向表示在部分任务上可能低效</span> | <span class="highlight-tag">报告方补充：模型对任务的自然语言表述方式高度敏感（如摘要的TL;DR提示）</span> | <span class="highlight-tag">核心结论：大规模多样化数据上的语言建模可自发产生多任务能力，颠覆任务专用范式</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                生成样本质量展示（附录）
+            </h3>
+            <div class="section-content"><p>论文附录用大量真实生成样本，从定性角度支撑了前面的定量结论。这些样本都是<strong>非精选（non-cherry-picked）</strong>的（除了少数标注为 cherry-pick 的例外），也就是随机抽取、不做挑选，因此更能反映模型的真实水平。这里我们提炼四个关键维度。</p>
+<p><strong>1. 容量对比（Table 7–11）。</strong> 附录把最小模型和 GPT-2 对同一段真实上下文的续写并排展示。差距一目了然：在一段关于西班牙穆斯林统治历史（涉及 Reconquista）的续写中，小模型编造了明显错误、逻辑混乱的历史（比如把年代、人物张冠李戴），而 GPT-2 的续写在史实脉络和文风上都连贯得多。这直观呼应了&quot;大模型更连贯&quot;的结论。</p>
+<p><strong>2. 记忆行为（Text Memorization）。</strong> 作者诚实地展示了模型确实会&quot;背诵&quot;高频重复的内容。一个典型例子是林肯的《葛底斯堡演说》——它在 WebText 里大约出现了 40 次。当用演说开头的一句半作提示时，GPT-2 会几乎一字不差地复现整篇演说。不过有趣的是，<strong>即便如此，模型通常在 100–200 个词后就会&quot;跑偏&quot;，开始生成风格相似但内容原创的文本，并且越往后多样性越强</strong>。这说明记忆是局部的，模型主体仍在做创造性的泛化。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a1d6ee8b_img_2.png" alt="一张示意图，展示语言模型生成文本时从&amp;quot;逐字复现记忆内容&amp;quot;逐渐过渡到&amp;quot;原创发散生成&amp;quot;的过程，用一条从密集到发散的时间轴或色带表示多样性随token增加而扩大，学术风格插图" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示语言模型生成文本时从&amp;quot;逐字复现记忆内容&amp;quot;逐渐过渡到&amp;quot;原创发散生成&amp;quot;的过程，用一条从密集到发散的时间轴或色带表示多样性随token增加而扩大，学术风格插图</figcaption>
+</figure></p>
+<p><strong>3. 多样性（Diversity，Table 12）。</strong> 对同一段关于烘焙巧克力薄荷蛋糕的上下文，GPT-2 给出了 6 种完全不同的续写：有的续写食谱步骤，有的补充配料清单，有的甚至写成了博客口吻的失败经历分享。这说明模型不是只有一个&quot;标准答案&quot;，而是能生成风格和内容都各异的多种合理延续。</p>
+<p><strong>4. 鲁棒性（Robustness，Table 13）。</strong> 最著名的例子就是&quot;会说英语的独角兽&quot;新闻——一个完全脱离常规分布（out-of-distribution）的荒诞设定。GPT-2 依然能顺着这个虚构前提，一本正经地&quot;报道&quot;出结构完整、细节丰富（虚构了生物学家 Jorge Pérez、地点安第斯山脉等）的新闻稿。这展示了模型处理离奇上下文的能力，不过作者也坦言，<strong>这类分布外样本的整体质量通常低于正常样本</strong>。</p>
+<p>综合来看，这些样本从连贯性、诚实的记忆边界、多样性和鲁棒性四个角度，给冷冰冰的困惑度数字提供了生动的血肉——<strong>让读者亲眼看到，一个纯粹的语言模型可以写出多么&quot;像人&quot;的文字</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">非精选样本对比显示：大模型续写在事实连贯性上显著优于小模型</span> | <span class="highlight-tag">模型对高频文本（如葛底斯堡演说，出现约40次）会记忆复现，但通常100-200词后跑偏并转向原创</span> | <span class="highlight-tag">同一上下文能生成多种风格迥异的合理续写，体现多样性</span> | <span class="highlight-tag">对分布外的荒诞设定（会说英语的独角兽）仍能生成结构完整的文本，但质量通常偏低</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">葛底斯堡演说在WebText中出现约40次</span> | <span class="data-tag">记忆复现通常在100-200个token后开始跑偏</span> | <span class="data-tag">样本生成采用top-k随机采样（k=40）</span> | <span class="data-tag">续写上下文长度768 tokens，生成长度256 tokens</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>GPT-2 的核心主张是：语言建模本质上是一种无监督的多任务学习，因为在预测下一个词的过程中，模型被迫隐式地学习了翻译、问答、摘要等多种任务的能力，无需任务专用的标注数据和微调。</li>
+<li>研究团队构建了 WebText 数据集——通过抓取被 Reddit 用户点赞（karma）的高质量外链网页，获得规模大且多样的文本，以覆盖各种领域中自然出现的『任务演示』，避免了 Common Crawl 的低质量问题。</li>
+<li>GPT-2 采用字节级 BPE（Byte-level BPE）分词，使模型可以处理任意 Unicode 文本，无需有损预处理或特殊分词，从而能够在任何语言建模基准上直接评估零样本迁移能力。</li>
+<li>在零样本设置下，WebText 语言模型在 8 个语言建模数据集中的 7 个上刷新了当时的最优结果，并在阅读理解、翻译、问答等下游任务上展现出可观的无监督迁移能力。</li>
+<li>性能的关键驱动力是模型规模：作者训练了从 1.17 亿到 15 亿参数的四个模型，性能随规模持续提升，表明容量越大，模型归纳和执行任务的能力越强。</li>
+<li>为排除数据泄漏质疑，作者用 Bloom filter 量化了 WebText 与各测试集的重叠程度，证明测试集泄漏比例较低且不足以解释模型的优异表现，说明其能力更多来自泛化而非记忆。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">提出了『语言建模即多任务学习』这一简洁而有洞察力的理论框架，为后续大模型『预训练即可通用』的范式奠定了思想基础。</li>
+<li class="strength-item">在数据集构建上采用 Reddit karma 作为质量过滤代理，兼顾了规模与多样性，是一种务实且可扩展的数据筛选思路。</li>
+<li class="strength-item">字节级 BPE 使模型摆脱了对特定预处理和词表的依赖，增强了通用性和评估的公平性。</li>
+<li class="strength-item">主动进行数据污染检验（Bloom filter 重叠分析），体现了对评估可信度的严谨态度，这在当时的同类工作中并不常见。</li>
+<li class="strength-item">附录大量使用非精选（non-cherry-picked）生成样本，从定性角度诚实地支撑定量结论，减少了选择性展示的偏差。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">微调的性能上限尚未探索，论文仅展示零样本能力，无法回答『若充分微调，GPT-2 究竟能达到多强』这一关键问题。</li>
+<li class="weakness-item">零样本任务表现虽然显著，但在多数下游任务上仍远低于专门的监督模型，实用性有限，更多是概念验证而非可部署的解决方案。</li>
+<li class="weakness-item">Reddit karma 作为质量代理会引入选择偏差，WebText 的内容分布可能偏向特定人群和主题，可能放大数据中的偏见。</li>
+<li class="weakness-item">Bloom filter 只能检测表层文本重叠，难以捕捉语义层面的间接泄漏或释义式重复，数据污染的排查并不完全彻底。</li>
+<li class="weakness-item">论文对模型『为何』能涌现任务能力缺乏机制性解释，主要停留在『规模驱动』的经验观察层面。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">确立了『规模化预训练 + 零样本/少样本』的技术路线，直接启发了 GPT-3 及后续大语言模型的发展方向。</li>
+<li class="question-item">挑战了『每个任务都需专用监督数据』的传统范式，推动 NLP 从窄领域专家模型转向通用基础模型。</li>
+<li class="question-item">凸显了数据规模与多样性对模型通用能力的决定性作用，促使业界更加重视大规模高质量语料的构建。</li>
+<li class="question-item">其数据污染检验方法为后续大模型评估的可信度问题提供了重要范例和警示。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告语言清晰、比喻生动、核心洞察把握到位，但存在两大硬伤：三对章节主题完全重复导致近半冗余，以及后半部分掺入了多处无法从原文核实的编造细节，必须经过去重和准确性核查才能达到高质量标准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告清晰度和准确性极为出色，理论解释深入且学术态度严谨（主动区分原文与后人解读），但遗漏了摘要任务这一完整小节和数据重叠分析的关键数字，且规模讨论章节存在内容重叠，补足这些即可达到优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告结构清晰、覆盖全面、批判态度诚实，是一份高质量解读，但存在个别数据点疑似虚构、公式转写不精确、规模主题重复及遗漏 GPT-2 发布伦理等问题，需针对性修订以进一步提升准确性与深度。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 15:00
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

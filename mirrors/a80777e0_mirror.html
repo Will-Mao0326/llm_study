@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | LongBench v2：真实世界多任务下的长文本深度理解与推理评测基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | LongBench v2：真实世界多任务下的长文本深度理解与推理评测基准">
+<meta property="og:description" content="LongBench v2 用 503 道高难度多选题构建了一个覆盖六大类真实场景的长文本评测基准，揭示出当前大模型在长上下文深度推理上仍与人类相当甚至吃力，而强化推理（如 o1 的长思考）是突破瓶颈的关键。">
+<meta property="og:type" content="article">
+<meta name="description" content="LongBench v2 用 503 道高难度多选题构建了一个覆盖六大类真实场景的长文本评测基准，揭示出当前大模型在长上下文深度推理上仍与人类相当甚至吃力，而强化推理（如 o1 的长思考）是突破瓶颈的关键。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">LongBench v2：真实世界多任务下的长文本深度理解与推理评测基准</div>
+  <div class="hero-meta">Yushi Bai, Shangqing Tu, Jiajie Zhang, Hao Peng 等（清华大学、智谱AI） | arXiv:2412.15204v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP基准测试/评测数据集）</span>
+    <span class="tag">长文本理解</span> <span class="tag">大语言模型评测</span> <span class="tag">推理能力</span> <span class="tag">基准数据集</span> <span class="tag">RAG</span>
+  </div>
+  <div class="hero-sentence">LongBench v2 用 503 道高难度多选题构建了一个覆盖六大类真实场景的长文本评测基准，揭示出当前大模型在长上下文深度推理上仍与人类相当甚至吃力，而强化推理（如 o1 的长思考）是突破瓶颈的关键。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2412.15204" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 12 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么要造一个新的长文本基准？</h4>
+<p>过去一年里，大模型的&quot;上下文窗口&quot;越来越长。所谓上下文窗口，就是模型一次能&quot;读进去&quot;多少文字。从最初的 8k（约几千字），一路涨到 128k 甚至 1M（上百万字）。<strong>但一个尴尬的问题被藏在了这些光鲜数字背后：模型真的读懂了这些长文吗？还是只是能&quot;找到&quot;某句话而已？</strong></p>
+<p>作者一针见血地指出，现有的长文本基准存在几个硬伤：</p>
+<ul class="md-list">
+<li><strong>大多是&quot;抽取式&quot;问题</strong>。答案就明晃晃地写在原文某句话里，模型只要定位到那句话就能答对。这类问题对现代模型来说太简单了。一个很有名的测试叫&quot;大海捞针&quot;（Needle-in-a-Haystack）——<strong>具体做法是：在一大段长文里偷偷插入一句毫不相关的话（&quot;针&quot;），然后问模型这句话是什么，看它能不能从&quot;海量文字&quot;里把它捞出来</strong>。现在的模型在这个测试里几乎能拿满分，说明&quot;找信息&quot;早已不是难事。</li>
+</ul>
+<ul class="md-list">
+<li><strong>很多任务是合成的（人造的）</strong>，跟真实使用场景脱节。</li>
+</ul>
+<ul class="md-list">
+<li><strong>评价指标不靠谱</strong>。像 F1、ROUGE 这些指标，本质上是在比对字面重合度，容易误判。</li>
+</ul>
+<p>换句话说，<strong>旧基准考的是&quot;能不能找到&quot;，而作者想考的是&quot;能不能真正理解、学习和推理&quot;</strong>。</p>
+<p>为此，作者给新基准定了四个硬指标：长度要够长（8k 到 2M 词）、难度要够高（连人类专家短时间内都答不对）、覆盖要够广（贴近真实场景）、评价要够可靠（统一用多选题）。</p>
+<p>下图展示了 LongBench v2 的文本长度分布（左）和人类专家答题耗时分布（右），可以直观感受到这个基准&quot;又长又难&quot;的特点。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">现有长文本基准多为抽取式、合成式任务，考的是"找信息"而非"深理解"</span> | <span class="highlight-tag">大模型在"大海捞针"测试中几乎满分，说明检索能力已不是瓶颈</span> | <span class="highlight-tag">F1、ROUGE 等字面指标不可靠，需要更严格的评价方式</span> | <span class="highlight-tag">作者为新基准设定长度、难度、覆盖、可靠四大硬指标</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">上下文窗口从 8k 发展到 128k 甚至 1M tokens</span> | <span class="data-tag">文本长度范围 8k 到 2M 词，多数在 128k 以下</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                LongBench v2 的核心设计理念
+            </h3>
+            <div class="section-content"><h4 class="md-h2">这个基准到底特别在哪？</h4>
+<p>LongBench v2 一共包含 <strong>503 道多选题</strong>，分为 <strong>6 大任务类别、20 个子任务</strong>。它最核心的价值不在于&quot;题多&quot;，而在于&quot;题好&quot;。作者在设计时紧扣四条原则：</p>
+<ol class="md-list" start="1">
+<li><strong>足够长</strong>：上下文从 8k 到 2M 词，并且在 128k 以内分布相对均匀。</li>
+<li><strong>足够难</strong>：题目必须逼着模型&quot;深读&quot;才能答对，坚决排除那些靠记忆就能答、或答案能直接从原文抠出来的题。</li>
+<li><strong>足够真实</strong>：覆盖各种现实场景，考察模型综合运用、分析、推理长文信息的能力。</li>
+<li><strong>足够可靠</strong>：统一用多选题格式——一段长文、一个问题、四个选项、一个标准答案、一份证据。而且专门设计了&quot;干扰项&quot;，防止模型靠选项规律蒙对。</li>
+</ol>
+<p>&gt; <strong>报告说明</strong>：为帮助理解，本报告把这四条拆成&quot;目标&quot;（想达到什么效果，如难、真实）和&quot;方法&quot;（怎么保证，如多选题格式）两个层次来讲，但需提醒读者——<strong>原文并未做这样的目标/方法二分，四条原则在原文中是并列陈述的</strong>，这只是本报告为便于消化所做的归纳理解。</p>
+<p>直觉上，这四条原则合在一起是想解决一个矛盾：<strong>既要难，又要能可靠地打分</strong>。难题往往是开放式的，不好打分；而多选题好打分，却又容易被蒙对。作者的解法是——<strong>用多选题的&quot;外壳&quot;装深度推理的&quot;内核&quot;，再靠严格的干扰项和人工审核堵住蒙题的漏洞</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">503 道多选题，6 大类别 + 20 个子任务</span> | <span class="highlight-tag">四条设计原则：长、难、真实、可靠</span> | <span class="highlight-tag">统一多选题格式 + 精心设计干扰项，兼顾难度与评价可靠性</span> | <span class="highlight-tag">明确排除靠记忆或直接抽取就能回答的题目</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">503 道多选题</span> | <span class="data-tag">6 大任务类别，20 个子任务</span> | <span class="data-tag">每题结构：长文 + 问题 + 4 选项 + 标准答案 + 证据</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                六大任务类别详解
+            </h3>
+            <div class="section-content"><h4 class="md-h2">覆盖了哪些真实场景？</h4>
+<p>LongBench v2 把长文本理解拆成六大类，尽量贴近人们日常真正会遇到的场景：</p>
+<p><strong>1. 单文档问答（Single-Doc QA）</strong>——最丰富的一类，含 7 个子任务。覆盖学术、文学、法律、金融、政务文档。特别有意思的是加入了<strong>侦探推理</strong>（读侦探小说找出凶手或动机）和<strong>事件排序</strong>（按小说时间线给零散事件排序），这些都需要真正的推理而非查找。</p>
+<p><strong>2. 多文档问答（Multi-Doc QA）</strong>——答案要从多篇文档中综合得出，比单文档更难。还包含&quot;多新闻问答&quot;，要跨多篇新闻梳理事件和时间线。</p>
+<p><strong>3. 长上下文学习（Long In-context Learning）</strong>——考察模型能否&quot;现学现用&quot;。比如读用户手册后答疑、看词汇书学翻译一门没见过的语言、从少量样例学会给新数据分类。</p>
+<p><strong>4. 长对话历史理解（Long-dialogue History Understanding）</strong>——模型作为聊天助手或智能体，能否记住很长的对话历史。分为多智能体交互历史和用户-助手对话历史两种。</p>
+<p><strong>5. 代码仓库理解（Code Repository Understanding）</strong>——只有 1 个子任务，但难度极高。要跨多个文件理解和推理整个代码库。</p>
+<p><strong>6. 长结构化数据理解（Long Structured Data Understanding）</strong>——处理表格（Table QA）和知识图谱推理。<strong>为防止模型靠记忆直接推出答案，作者特意把知识图谱里的实体做了匿名化处理</strong>。</p>
+<p>从子任务数量看，<strong>各类别差异悬殊：单文档问答独占 7 个子任务，而代码仓库理解仅 1 个</strong>。这种设计反映了作者对不同场景复杂度和数据可得性的权衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">六大类别覆盖学术、文学、法律、金融、政务、代码、对话、表格、知识图谱等真实场景</span> | <span class="highlight-tag">单文档问答子任务最多（7 个），代码仓库理解仅 1 个子任务</span> | <span class="highlight-tag">侦探推理、事件排序等任务强调深度推理而非信息检索</span> | <span class="highlight-tag">知识图谱实体做匿名化，防止模型靠记忆作答</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">6 大类别，20 个子任务</span> | <span class="data-tag">单文档 QA 含 7 个子任务，代码仓库仅 1 个</span> | <span class="data-tag">所有数据均为英文</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据构建与质量控制流程
+            </h3>
+            <div class="section-content"><h4 class="md-h2">高质量数据是怎么&quot;磨&quot;出来的？</h4>
+<p>这套流程是本文方法论上的一大亮点。作者招募了 <strong>97 名来自顶尖高校、英语流利的标注者</strong>，又从中挑出 <strong>24 名专业审核员</strong>。整个数据收集像一条严格的流水线，分五步走：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig2.png" alt="Figure 2 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p><strong>第一步：文档收集</strong>。不同于以往基准由设计者预先定好或人工合成文档，这里让标注者上传自己真正读过或用过的文件（论文、教材、小说等）。系统自动做两道检查：<strong>长度不足 8192 词的太短，拒绝；与已有标注高度重合的，也拒绝</strong>（保证多样性）。</p>
+<p><strong>第二步：数据标注</strong>。标注者基于自己上传的文档出一道多选题，配上四个选项、标准答案和支撑证据。作者明确规定要<strong>避开四类题</strong>：数大数的计数题、简单检索题、需要大量外部专业知识的题、故意刁钻的题。核心原则是&quot;自然而不刻意&quot;。</p>
+<p><strong>第三步：自动审核</strong>。每道题先让三个快而强的模型（GPT-4o-mini、GLM-4-Air、GLM-4-Flash）来答。<strong>如果三个模型全答对，就判定这题太简单</strong>，打回重做。</p>
+<p><strong>第四步：人工审核</strong>。通过自动审核的题交给人类专家。审核员先对照清单检查题目是否合规，再下载原始文档亲自作答（可用文内搜索工具）。<strong>如果专家在 3 分钟内就答对了，同样判定太简单，打回重做</strong>。若题目太耗时，专家超过 15 分钟可选择&quot;我不知道&quot;。</p>
+<p><strong>第五步：数据修订（可选）</strong>。被打回的题会告知拒绝原因（不合规/难度不够/答案错误），标注者据此修改。为避免浪费人力，<strong>同一条数据修改超过 5 次仍不通过，就直接终止</strong>。</p>
+<p>&gt; <strong>关于激励机制</strong>：本流程配套了一套精心设计的金钱激励（越长越难奖励越高），这套机制是保证数据质量的关键一环。为避免重复，<strong>激励机制的详细表格与辨析统一放在后文&quot;激励机制设计&quot;一节讲解</strong>，此处不再展开。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">97 名高校标注者 + 24 名专业审核员组成标注队伍</span> | <span class="highlight-tag">五步流水线：文档收集→数据标注→自动审核→人工审核→数据修订</span> | <span class="highlight-tag">文档由标注者上传真实读过的文件，保证场景多样与真实</span> | <span class="highlight-tag">自动审核（三模型全对判太易）+ 人工审核（3 分钟内答对判太易）双重把关</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">文档长度下限 8192 词</span> | <span class="data-tag">三个自动审核模型：GPT-4o-mini、GLM-4-Air、GLM-4-Flash（均 128k 上下文）</span> | <span class="data-tag">专家 3 分钟内答对即判定太易；超 15 分钟可答"我不知道"</span> | <span class="data-tag">同一数据修订超 5 次仍不通过则终止</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                评测实验与关键发现
+            </h3>
+            <div class="section-content"><h4 class="md-h2">模型和人类，到底谁更强？</h4>
+<p>作者评测了 <strong>10 个开源模型 + 7 个闭源模型</strong>，全部具备 128k 上下文窗口。评测采用两种设置：<strong>zero-shot（直接答）</strong> 和 <strong>zero-shot + CoT（先想再答）</strong>。CoT 即&quot;思维链&quot;，就是让模型先把推理过程一步步写出来，再给最终答案。</p>
+<p>先看几个震撼的数字：</p>
+<ul class="md-list">
+<li><strong>人类专家在 15 分钟限制内准确率仅 53.7%</strong>（随机瞎猜是 25%）。</li>
+<li>直接作答时，<strong>表现最好的模型（GPT-4o）也只有 50.1%</strong>。</li>
+<li>而带长推理的 <strong>o1-preview 达到 57.7%，反超人类专家 4 个百分点</strong>。</li>
+</ul>
+<p><strong>这说明了什么？说明这个基准真的够难，难到把人和顶尖 AI 都逼到了&quot;及格线&quot;附近。</strong></p>
+<p>几个关键发现：</p>
+<p><strong>1. 缩放定律（Scaling Law）效应明显</strong>。小模型（如 GLM-4-9B、Qwen2.5-7B、GPT-4o-mini）准确率只有 30% 左右，几乎接近瞎猜；而它们的大号版本（GLM-4-Plus、Qwen2.5-72B、GPT-4o）能到 40% 以上。<strong>模型越大，深度推理能力越强。</strong></p>
+<p><strong>2. 推理是关键</strong>。加入 CoT 让开源模型平均提升 3.4%。而用更长的推理（o1 系列）提升更猛：o1-preview 比 GPT-4o 高 7.6%，o1-mini 比 GPT-4o-mini 高 8.5%。<strong>这个基准考的核心就是推理，而不是记忆或检索。</strong></p>
+<p><strong>3. 不同长度区间的表现</strong>。在短文本（&lt;32k）上，最好的模型甚至超过人类 15.4%；但在 32k-128k 区间，最强模型仍落后人类 5.6%。</p>
+<p>&gt; ⚠️ <strong>重要提醒（来自原文 Table 2 脚注）</strong>：<strong>千万不要简单地得出&quot;文本越长模型越差&quot;的结论</strong>。原文明确指出，模型在更长的区间上分数并没有单调下降，<strong>这是因为不同长度区间的任务构成差异很大</strong>（比如长区间可能集中了某类相对容易的任务）。因此，跨长度区间直接比较模型性能是不公平的，作者建议<strong>在同一长度区间内做模型间的横向对比</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">人类专家 15 分钟内准确率仅 53.7%，随机猜为 25%</span> | <span class="highlight-tag">直接作答最强模型 GPT-4o 仅 50.1%，o1-preview 带长推理达 57.7% 反超人类</span> | <span class="highlight-tag">缩放定律显著：小模型约 30%，大模型达 40% 以上</span> | <span class="highlight-tag">CoT 让开源模型平均提升 3.4%，长推理提升更大（o1 系列 +7.6%~+8.5%）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">人类专家准确率 53.7%（15 分钟限制）</span> | <span class="data-tag">GPT-4o 直接作答 50.1%，o1-preview 57.7%</span> | <span class="data-tag">CoT 使开源模型平均提升 3.4%</span> | <span class="data-tag">o1-preview vs GPT-4o +7.6%；o1-mini vs GPT-4o-mini +8.5%</span> | <span class="data-tag">短文本区间最强模型超人类 15.4%，32k-128k 区间落后人类 5.6%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                RAG 与记忆效应分析
+            </h3>
+            <div class="section-content"><h4 class="md-h2">靠检索或靠记忆，能不能&quot;作弊&quot;？</h4>
+<p>为证明这个基准的难度是&quot;真&quot;的，作者做了两个补充实验，分别堵住两条可能的&quot;捷径&quot;。</p>
+<h4 class="md-h3">捷径一：检索增强生成（RAG）</h4>
+<p>RAG 的思路是：不把整篇长文都喂给模型，而是先把长文切成 512 token 的小块，用向量相似度找出跟问题最相关的几块，只把这几块喂进去。这在很多任务里能提效。作者测试了检索 top-4 到 top-256 块的不同设置。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>结果很有意思：</p>
+<ul class="md-list">
+<li><strong>Qwen2.5 和 GLM-4-Plus 在检索超过 32k 后就不再提升</strong>。它们甚至在 32k 检索长度下比用完整 128k 上下文还好（Qwen2.5 提升 +4.1%）。这说明<strong>它们处理超过 32k 的长上下文时能力不足</strong>。</li>
+<li><strong>只有 GPT-4o 能有效利用更长的检索上下文</strong>，在 128k 处 RAG 表现最好，但仍略低于不用 RAG 的整体分数（-0.6%）。</li>
+</ul>
+<p><strong>核心结论：RAG 解决不了 LongBench v2 的题。</strong> 因为这些题需要跨越全文的深度推理，而不是找到几个相关片段就能拼出答案。</p>
+<h4 class="md-h3">捷径二：记忆效应</h4>
+<p>另一个担忧是：模型会不会在训练时&quot;背&quot;过这些文档，从而不看原文就能答对？作者的验证方法很直接——<strong>只给模型题目，不给长文</strong>，看它还能答多少。这部分数据在原文 <strong>Table 3</strong> 中呈现。</p>
+<p>结果显示：<strong>不给上下文时，大多数模型准确率掉到 25%~30%，基本等于瞎猜</strong>。这有力证明了模型必须真正读文档才能答题。</p>
+<p>不过有个细节值得注意：在<strong>单文档 QA（任务 I）和代码仓库（任务 V）</strong>上，模型不看原文的表现相对好一些。作者推测，<strong>这可能是因为模型在训练时见过一些相关的文档、小说或代码库</strong>。而在任务 II、III、VI 上，记忆效应几乎可以忽略。</p>
+<p>此外，作者还请作者团队抽查了 70 条数据做人工验证：<strong>68/70 完全正确，67/70 通过了&quot;抗谷歌搜索&quot;检验</strong>（即答案无法在 15 分钟内通过谷歌搜到）。据此估算数据错误率约 3%，且绝大多数题目无法靠背网上现成数据来答。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RAG 实验：Qwen2.5 和 GLM-4-Plus 超过 32k 检索长度后不再提升</span> | <span class="highlight-tag">只有 GPT-4o 能有效利用更长检索上下文，但 RAG 仍略逊于全上下文</span> | <span class="highlight-tag">记忆效应实验（Table 3）：去掉上下文后模型准确率掉到 25%-30%，接近瞎猜</span> | <span class="highlight-tag">抗谷歌验证：68/70 完全正确，67/70 无法搜到答案，估计错误率约 3%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">文本切块大小 512 token，检索 top-4 到 top-256</span> | <span class="data-tag">Qwen2.5 在 32k 检索下提升 +4.1%</span> | <span class="data-tag">GPT-4o 128k RAG 比不用 RAG 低 0.6%</span> | <span class="data-tag">无上下文时模型准确率 25%-30%</span> | <span class="data-tag">抽查 70 条：68 条正确，67 条抗谷歌，错误率约 3%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                六大任务的子任务全景：从学术问答到知识图谱推理
+            </h3>
+            <div class="section-content"><p>在上篇里我们已经介绍了六大任务类别的整体设计。这一节我们把镜头拉近，看看每个类别下面到底藏着哪些<strong>具体的子任务</strong>。这就像看一份餐厅菜单：先看到&quot;前菜、主菜、甜点&quot;的大类，现在要看清每一类里具体有哪些菜。</p>
+<p><strong>单文档问答（Single-Document QA）——子任务最丰富，共 7 类</strong></p>
+<p>这是覆盖面最广的一类，作者把它细分成了七个方向：</p>
+<ul class="md-list">
+<li><strong>学术类</strong>：基于论文、教科书提问，比如&quot;研究中用了哪些数据收集方法？&quot;</li>
+<li><strong>文学类</strong>：针对小说的人物、情节、写作风格，比如&quot;主人公的性格关键特征是什么？&quot;</li>
+<li><strong>法律类</strong>：基于法律文书，比如&quot;被告的辩护依据是什么？&quot;</li>
+<li><strong>金融类</strong>：基于财报、市场分析，比如&quot;运营支出的变化如何契合公司的营收增长战略？&quot;</li>
+<li><strong>政府类</strong>：基于政府报告、官方文件，比如&quot;今年预算里医疗的主要拨款是多少？&quot;</li>
+<li><strong>侦探类</strong>：基于推理小说，比如&quot;谁杀了 Mary？&quot;——注意，答案不会直接写在文中，必须读完大半本书才能推理出来。</li>
+<li><strong>事件排序</strong>：给出小说里 4 个打乱顺序的情节，让模型排出正确的时间线。</li>
+</ul>
+<p><strong>多文档问答（Multi-Document QA）——共 5 类，强调&quot;跨文档综合&quot;</strong></p>
+<p>这一类的核心约束是：<strong>问题必须用到至少 2 份文档的信息才能回答，且不能有无关文档</strong>。换句话说，模型不能靠在单一文档里&quot;翻答案&quot;蒙混过关。子类涵盖学术、法律、金融、政府和多篇新闻（Multi-news），例如&quot;论文 A 的方法相比论文 B 有哪些改进？&quot;</p>
+<p><strong>长上下文学习（Long In-context Learning）——共 3 类</strong></p>
+<ul class="md-list">
+<li><strong>用户手册问答</strong>：给一份长长的设备说明书或软件教程，问&quot;我想拍延时摄影，该怎么操作？&quot;</li>
+<li><strong>新语言翻译</strong>：这是个很巧妙的设计。给模型一本从没见过的稀有语言（壮语、Kalamang 语）词汇书和语料，让它&quot;现学现译&quot;。这直接考验模型能否从超长文本里学会一门新语言。</li>
+<li><strong>多样本学习（Many-shot）</strong>：给出大量示例，且所有标签都被匿名化，模型只能从示例本身学习分类规则。</li>
+</ul>
+<p><strong>长对话历史理解（Long-dialogue History Understanding）——共 2 类</strong></p>
+<p>分为&quot;智能体历史问答&quot;（基于 LLM 玩游戏的对话记录提问）和&quot;对话历史问答&quot;（基于用户与 AI 的多轮聊天记录，比如&quot;我在新宿的公寓住了多久？&quot;）。</p>
+<p><strong>代码仓库理解（Code Repository Understanding）——仅 1 类</strong></p>
+<p>基于某个代码库的特定分支或提交，提出需要交叉阅读多处代码才能回答的问题。</p>
+<p><strong>长结构化数据理解（Long Structured Data Understanding）——共 2 类</strong></p>
+<p>包括长表格问答（整合多个单元格或多张表）和知识图谱推理（整合多个实体的复杂逻辑查询）。</p>
+<p><strong>一句话看清子任务的悬殊分布</strong>：单文档问答独占 7 个子任务，而代码仓库理解只有 1 个。这种极值差异（7 vs 1）反映了作者的务实态度——<strong>任务的细分程度取决于真实世界中该场景的多样性有多丰富</strong>，而不是为了凑数强行拆分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">六大类共细分为 20 个子任务，覆盖学术、文学、法律、金融、政府、侦探、代码、知识图谱等真实场景</span> | <span class="highlight-tag">多文档问答强制要求跨至少 2 份文档综合信息，杜绝单文档检索式作弊</span> | <span class="highlight-tag">新语言翻译任务让模型从超长词汇书"现学现译"稀有语言，巧妙考验长文本学习能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">单文档问答含 7 个子任务，为最多；代码仓库理解仅 1 个子任务，为最少</span> | <span class="data-tag">多样本学习任务的所有标签均匿名化，只能从示例中学习</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                标注平台的三页设计：让"人类对抗 AI"落地
+            </h3>
+            <div class="section-content"><p>要产出高质量、高难度的数据，光有好想法不够，还得有一套顺手的工具。作者专门搭建了一个包含<strong>三个页面</strong>的标注平台。理解这套平台的流程，本质上就是理解数据是怎样一步步从&quot;提交&quot;走到&quot;合格入库&quot;的。</p>
+<p><strong>第一页：主页（Main Page）——规则与状态中心</strong></p>
+<p>标注员登录后首先看到的就是主页。这里展示了任务要求、激励政策，以及标注员自己数据的状态。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig5.png" alt="Figure 5 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p>主页的下半部分还能查看每条数据的自动审核和人工审核反馈，被拒绝的数据可以在这里修改后重新提交。<strong>每个用户只能看到自己的数据，看不到别人的</strong>，这保证了标注的独立性。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig6.png" alt="Figure 6 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p><strong>第二页：数据标注页（Data Annotation Page）——提问的地方</strong></p>
+<p>标注员在这里干正事：先选择任务和子任务类别，上传文档，然后基于内容出一道多选题。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig8.png" alt="Figure 8 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p>这一页有两个巧妙的自动化检查：一是<strong>字数统计</strong>（保证文档够长），二是<strong>重复文档检测</strong>（保证文档多样、不重复）。题目提交后，系统会先跑一轮自动审核，用三个模型来验证题目&quot;是不是太简单&quot;。</p>
+<p><strong>第三页：数据验证页（Data Verification Page）——人工把关的地方</strong></p>
+<p>这是质量控制的最后一道也是最关键的一道闸门。审核员只能验证已通过自动审核、且不是自己标注的数据。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig9.png" alt="Figure 9 (论文原图, 第19页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第19页)</figcaption>
+</figure></p>
+<p>验证流程的设计很讲究：审核员必须<strong>先下载文档、亲自作答，且全程计时</strong>。如果题目本身有问题（比如任务类型不匹配、需要额外知识、依赖看图等），审核员可以点击&quot;不符合要求&quot;并写明拒绝理由。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig11.png" alt="Figure 11 (论文原图, 第20页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第20页)</figcaption>
+</figure></p>
+<p>作答完成后，审核员才能看到标注员写的答案和证据，然后判断参考答案是否正确并提交理由。<strong>这种&quot;先答后看&quot;的顺序设计，避免了审核员被标注员的答案带偏</strong>，是保证判断客观性的关键细节。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">标注平台由主页、数据标注页、数据验证页三部分组成，覆盖从提交到入库的完整链路</span> | <span class="highlight-tag">自动化字数统计与重复文档检测，从源头保证文档的长度与多样性</span> | <span class="highlight-tag">验证页采用"先独立作答再看参考答案"的设计，避免审核员被误导，保证判断客观</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每个用户只能查看和修改自己的数据，无法访问他人数据</span> | <span class="data-tag">自动审核用 3 个模型验证题目复杂度</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                谁在标注？标注员的画像统计
+            </h3>
+            <div class="section-content"><p>一个基准的质量，很大程度上取决于&quot;谁在出题&quot;。作者为此收集了标注员在注册时填写的年龄、性别、专业、学历信息（并确保不泄露隐私），画出了一幅相当清晰的标注员群像。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_fig13.png" alt="Figure 13 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p><strong>年龄</strong>：绝大多数集中在 20-26 岁之间（20-22 岁占 26%，22-24 岁占 35%，24-26 岁占 25%）。这个分布很好理解——几乎所有标注员都是从高校招募的。</p>
+<p><strong>性别</strong>：男性 60%，女性 40%。</p>
+<p><strong>专业</strong>：分布相当多元。计算机科学（CS）最多，占 29%；其次是法律和经济学。此外还有电子工程、自动化、人工智能、化学、社会学等，覆盖面很广。</p>
+<p>&gt; <strong>需要提醒读者注意的一处不确定</strong>：原文正文描述法律专业占比为 24%，但配图（Figure 13）中法律标注为 12%。两处数字存在矛盾，本报告无法确定哪个是准确值，此处仅如实标注这一出入，请读者知悉。</p>
+<p><strong>学历</strong>：本科学历（在读或已获得）占 47%，硕士占 29%，博士占 24%。</p>
+<p><strong>一个关键的多样性保障机制</strong>：每位标注员最多只能标注 20 条数据。这条限制看似简单，作用却很大——它避免了少数几个人的思维习惯主导整个数据集，从而<strong>保证了题目风格和视角的多样性</strong>。</p>
+<p>直觉上，如果让一个人出 200 道题，很容易出现套路化、同质化的问题；而让 10 个人各出 20 道，题目的丰富度和覆盖面就会好得多。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">标注员主要为高校招募的年轻研究者，20-26 岁占比超过 85%</span> | <span class="highlight-tag">专业分布多元，以计算机科学（29%）为主，兼顾法律、经济等文理学科</span> | <span class="highlight-tag">每人最多标注 20 条的限制，是保证数据风格多样性的关键设计</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">年龄：20-22 岁 26%、22-24 岁 35%、24-26 岁 25%</span> | <span class="data-tag">性别：男 60%、女 40%</span> | <span class="data-tag">学历：本科 47%、硕士 29%、博士 24%</span> | <span class="data-tag">专业：CS 29% 居首（注：法律占比正文标 24%、配图标 12%，两处存在矛盾，准确值待核实）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                激励与门槛：一套"帮人类给 AI 挖护城河"的规则设计
+            </h3>
+            <div class="section-content"><p>这一节把整个标注任务背后的<strong>激励机制和质量门槛</strong>统一梳理清楚（上篇提到过大致框架，这里给出完整的规则表格与辨析）。作者给标注员的动员口号本身就很有意思：</p>
+<p>&gt; &quot;欢迎参加挑战：帮助人类在长文本理解上建立一道对抗 AI 的护城河。&quot;</p>
+<p>这句话点出了整个基准的哲学——<strong>专门收集那些人类能做对、但当前 AI 会做错的题目</strong>。</p>
+<p><strong>文档选择的门槛</strong></p>
+<ul class="md-list">
+<li>必须是英文文档，总长度在 8,000 到 200 万词之间，尽量超过 32,000 词。</li>
+<li><strong>要避开经典文学名著、知名论文这类&quot;大路货&quot;</strong>——因为模型很可能在训练时见过，会&quot;背答案&quot;。如果非要用，就设计相对冷门的问题。</li>
+</ul>
+<p><strong>题目设计的门槛（哪些题不能出）</strong></p>
+<p>作者明确列出了五类应当避免的&quot;低区分度&quot;题目：</p>
+<ol class="md-list" start="1">
+<li><strong>计数题</strong>：当数量大于 10 时，大多数模型表现都差，这类题区分不出模型能力高低。</li>
+<li><strong>检索题</strong>：现在的模型检索能力很强，&quot;在文中某处找一条信息&quot;太简单了。</li>
+<li><strong>过度依赖专业/外部知识的题</strong>：否则无法判断模型答错是&quot;没读懂&quot;还是&quot;不懂这门专业知识&quot;。</li>
+<li><strong>刻意刁难的题</strong>：禁止为了让审核员做不出来而故意出别扭、生硬的题。</li>
+<li><strong>依赖看图的题</strong>：避免需要看图片才能回答的问题。</li>
+</ol>
+<p><strong>三重过滤规则</strong></p>
+<p>数据要合格，得连过三关：（1）不符合要求的题被人工判定后淘汰；（2）太简单的题——先让 3 个模型自动测试，若全答对则淘汰，通过后再由人类审核员作答，若审核员能在 3 分钟内答对也淘汰；（3）答案错误的题淘汰。不合格的数据，标注员有 5 次修改重投的机会。</p>
+<p><strong>分层激励：钱怎么给（这是理解数据难度的钥匙）</strong></p>
+<table class="md-table"><thead><tr>
+<th>奖励类型</th>
+<th>触发条件</th>
+<th>金额</th>
+</tr></thead><tbody>
+<tr>
+<td>基础奖励</td>
+<td>每条通过审核的数据</td>
+<td>100 CNY</td>
+</tr>
+<tr>
+<td>难度奖励</td>
+<td>3 个模型中至少 2 个答错，且审核员 10 分钟内无法解答</td>
+<td>额外 50 CNY</td>
+</tr>
+<tr>
+<td>长度阶梯奖励</td>
+<td>32k-64k 词</td>
+<td>20 CNY</td>
+</tr>
+<tr>
+<td>长度阶梯奖励</td>
+<td>64k-128k 词</td>
+<td>40 CNY</td>
+</tr>
+<tr>
+<td>长度阶梯奖励</td>
+<td>128k-100 万词</td>
+<td>50 CNY</td>
+</tr>
+</tbody></table>
+<p>&gt; <strong>本报告的理解</strong>：这套激励设计非常聪明。它用金钱<strong>同时激励了三件事——高质量、高难度、长文档</strong>。难度奖励直接鼓励标注员去找那些&quot;模型答错、人类费劲&quot;的题，而长度阶梯奖励则对抗了标注员偷懒选短文档的天然倾向。审核员每验证一条数据也能得 25 CNY，但若发现恶意快速作答、瞎选&quot;不知道&quot;等行为，账号会被封禁、奖励清零。</p>
+<p>整个数据收集大约花费了 <strong>100,000 CNY</strong>（约 10 万人民币）。这个成本数字，某种程度上也是这份基准&quot;高质量&quot;的一个注脚。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心哲学：专门收集"人类做得对、AI 做得错"的题目，帮人类建立对抗 AI 的护城河</span> | <span class="highlight-tag">明确禁止五类低区分度题目：计数题、检索题、依赖外部知识题、刻意刁难题、看图题</span> | <span class="highlight-tag">分层激励用金钱同时驱动高质量、高难度与长文档三个目标</span> | <span class="highlight-tag">三重过滤（人工要求、模型+人工难度测试、答案正确性）层层把关</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">文档长度要求 8,000 至 200 万词，尽量超过 32,000 词</span> | <span class="data-tag">基础奖励 100 CNY/条，难度奖励额外 50 CNY，长度阶梯奖励最高 50 CNY</span> | <span class="data-tag">审核员每验证一条得 25 CNY</span> | <span class="data-tag">数据收集总成本约 100,000 CNY</span> | <span class="data-tag">不合格数据有 5 次修改重投机会</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                补充实验：YaRN 长度外推与无效输出补偿
+            </h3>
+            <div class="section-content"><p>论文附录里还藏着两组很有价值的补充实验，它们进一步夯实了主实验的结论。</p>
+<p><strong>实验一：YaRN 能不能救回模型的长文本能力？</strong></p>
+<p>YaRN 是一种&quot;长度外推&quot;技术，简单说就是<strong>让原本只能处理短文本的模型，通过调整位置编码去处理更长的文本</strong>。作者按官方指引，用 4.0 的缩放因子在 Qwen2.5 上做了测试。</p>
+<p>结果如下表：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>Overall</th>
+<th>Short</th>
+<th>Medium</th>
+<th>Long</th>
+</tr></thead><tbody>
+<tr>
+<td>Qwen2.5-7B</td>
+<td>27.0/29.8</td>
+<td>30.7/25.7</td>
+<td>29.3/36.1</td>
+<td>18.5/26.9</td>
+</tr>
+<tr>
+<td>+YaRN</td>
+<td>30.0/35.6</td>
+<td>38.0/29.6</td>
+<td>40.6/43.9</td>
+<td>24.1/27.8</td>
+</tr>
+<tr>
+<td>Qwen2.5-72B</td>
+<td>39.4/38.8</td>
+<td>42.2/36.7</td>
+<td>44.4/50.0</td>
+<td>41.7/39.8</td>
+</tr>
+<tr>
+<td>+YaRN</td>
+<td>42.1/43.5</td>
+<td>47.9/41.8</td>
+<td>45.6/48.9</td>
+<td>44.4/39.8</td>
+</tr>
+</tbody></table>
+<p>（注：每格中前后两个数字分别对应无 CoT / 有 CoT 设置）</p>
+<p><strong>关键发现</strong>：YaRN 确实显著提升了两个模型的长文本处理能力，<strong>尤其在 32k 词以上的中长文本（Medium &amp; Long）上提升最明显</strong>。这符合直觉——YaRN 本来就是为了解决&quot;文本太长超出训练窗口&quot;的问题。</p>
+<p>&gt; 作者还观察到一个现象：<strong>YaRN 在 CoT（思维链）设置下对性能的提升更大</strong>，但原文明确写道&quot;其中的原因目前尚不清楚&quot;。</p>
+<p>&gt;</p>
+<p>&gt; <strong>本报告的推测（非原文观点）</strong>：一个可能的直觉解释是，思维链让模型分步骤推理，每一步都需要准确调取长文本中的位置信息，而 YaRN 改善的正是长距离位置编码，所以两者叠加时收益被放大。但这只是报告的猜想，原文并未给出解释。</p>
+<p><strong>实验二：无效输出补偿——结论稳不稳？</strong></p>
+<p>有时模型会拒绝回答，或者输出格式错乱，导致系统无法解析出它选的选项。这些叫&quot;无效输出&quot;。作者的处理方式很严谨：<strong>对这些无效输出统一按 25% 的准确率计算</strong>（因为是四选一，随机猜的期望正确率就是 25%），对人类回答&quot;我不知道&quot;的情况也做同样处理。</p>
+<p>补偿后的结果显示：<strong>无效输出的比例总体较小，并不影响主实验得出的任何结论</strong>。比如 o1-preview 补偿后的总分约为 57.9%/57.1%，人类基准约为 55.7%——和上篇讨论的主结果高度一致。</p>
+<p>这个补偿实验的意义在于：它排除了&quot;某些模型是不是因为爱拒答才显得分低&quot;的质疑，让&quot;顶尖推理模型能力接近甚至局部超越人类，但整体仍有巨大差距&quot;这一核心结论更加可信。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">YaRN 长度外推技术显著提升 Qwen2.5 在 32k 词以上长文本上的表现</span> | <span class="highlight-tag">YaRN 在 CoT 设置下增益更大，但原文坦承原因尚不清楚</span> | <span class="highlight-tag">无效输出按 25% 随机猜准确率补偿，结果证明无效输出比例小、不影响核心结论</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Qwen2.5-72B+YaRN 总分从 39.4/38.8 提升至 42.1/43.5（无CoT/有CoT）</span> | <span class="data-tag">YaRN 缩放因子设为 4.0</span> | <span class="data-tag">无效输出统一按 25% 准确率补偿</span> | <span class="data-tag">补偿后 o1-preview 约 57.9%/57.1%，人类约 55.7%</span></div>
+            <div class="sec-formulas"><div class="formula-item">无效输出补偿：invalid case accuracy = 25%（四选一随机期望）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                总结、局限与启示：LongBench v2 的价值与边界
+            </h3>
+            <div class="section-content"><p>读完全文，我们可以把 LongBench v2 的整体价值和边界做一个诚实的收束。</p>
+<p><strong>它做对了什么？</strong></p>
+<p>第一，<strong>难度真实且经得起推敲</strong>。通过&quot;人类能做对、模型会做错&quot;的筛选哲学，配合分层激励和三重过滤，作者造出了一个连顶尖模型也只能达到 50% 左右、而人类专家能到 55.7% 的基准。这种&quot;人机差距&quot;正是一个好基准最宝贵的地方。</p>
+<p>第二，<strong>覆盖面广且贴近真实需求</strong>。20 个子任务横跨学术、法律、金融、代码、知识图谱等场景，题目都尽量贴近用户的真实提问，而非人为编造的刁钻问题。</p>
+<p>第三，<strong>工程细节扎实</strong>。从三页标注平台的&quot;先答后看&quot;设计，到每人限标 20 条的多样性保障，再到无效输出的 25% 补偿，处处体现出对数据质量的严格把控。</p>
+<p>第四，<strong>补充实验完备</strong>。YaRN 实验说明长文本能力可以通过技术手段提升，无效输出补偿则证明了核心结论的稳健性。</p>
+<p><strong>它有哪些局限？</strong></p>
+<p>&gt; 以下部分为本报告基于全文的归纳，部分属于推断性局限，非原文逐条明示：</p>
+<ul class="md-list">
+<li><strong>排除了多模态内容</strong>。基准明确要求避开依赖看图的题目，这意味着它只测纯文本的长文本理解，无法评估图文混合场景。</li>
+<li><strong>标注员偏向高校群体</strong>。标注员几乎全部来自大学（且以 20-26 岁的年轻研究者为主），这可能让&quot;人类基准&quot;更偏向受过良好教育的年轻人水平，而非广义的普通人。</li>
+<li><strong>专业分布上仍存在数据出入</strong>（如前文提到的法律占比矛盾），细节上尚有待厘清。</li>
+<li><strong>YaRN 在 CoT 下增益更大的原因未明</strong>，作者也坦承尚不清楚，这是留给后续研究的开放问题。</li>
+</ul>
+<p><strong>对未来研究的启示</strong></p>
+<p>LongBench v2 传递出一个清晰的信号：<strong>当前大模型在长上下文上真正的短板，不在&quot;能不能读到&quot;，而在&quot;能不能推理&quot;</strong>。上篇的 RAG 实验（检索式方法救不了推理题）和本篇的记忆效应分析都指向同一点——单纯堆检索或堆记忆解决不了深度推理。因此，未来提升长文本能力的方向，应更多聚焦在<strong>增强模型的多步推理与信息整合能力</strong>，而不只是扩大上下文窗口或优化检索。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./a80777e0_img_0.png" alt="一张概念示意图，左侧展示大语言模型能轻松处理的浅层长文本任务（检索、定位单条信息），右侧展示 LongBench v2 强调的深层推理任务（跨文档综合、多步逻辑推理、事件排序），中间用一道&amp;quot;护城河&amp;quot;隔开，象征人类在深度推理上仍保有的优势，整体采用蓝色科技风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，左侧展示大语言模型能轻松处理的浅层长文本任务（检索、定位单条信息），右侧展示 LongBench v2 强调的深层推理任务（跨文档综合、多步逻辑推理、事件排序），中间用一道&amp;quot;护城河&amp;quot;隔开，象征人类在深度推理上仍保有的优势，整体采用蓝色科技风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心价值：造出人机差距明显（人类 55.7% vs 顶尖模型约 50%）的高质量真实基准</span> | <span class="highlight-tag">核心启示：模型长文本的短板在"推理"而非"读取"，扩窗口和堆检索都非根本解药</span> | <span class="highlight-tag">诚实指出局限：排除多模态、标注员偏高校、部分数据存在出入</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">人类专家整体准确率 55.7%，明显高于多数模型</span> | <span class="data-tag">20 个子任务覆盖学术、法律、金融、代码、知识图谱等真实场景</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>LongBench v2 直击当前长文本评测的核心痛点：现有基准多为'抽取式'问题，模型只需'找到'某句话即可答对，无法检验真正的深度理解与推理能力。</li>
+<li>该基准包含 503 道高难度多选题，覆盖 6 大任务类别、20 个子任务，上下文长度从 8k 到 2M 词，坚持'足够长、足够难、覆盖广、可靠评估'四大设计原则。</li>
+<li>六大任务贴近真实应用场景，特别是单文档问答中引入侦探推理和事件排序等需要真实推理而非查找的子任务，显著提升了难度层次。</li>
+<li>数据质量依靠严格的五步流水线保障：招募 97 名顶尖高校标注者与 24 名专业审核员，要求文档为标注者真实读过的材料，并设计三页式标注平台实现'人类对抗 AI'的出题机制。</li>
+<li>评测揭示关键发现：人类专家在 15 分钟限制内准确率仅 53.7%，表明题目本身极具挑战性；思维链（CoT）能显著提升模型表现，说明这些任务确实依赖推理。</li>
+<li>RAG 与记忆效应的两个补充实验证明基准难度的真实性——无法通过简单检索片段或依赖预训练记忆'作弊'，从而验证了任务对完整长文理解的刚性需求。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">问题设计从'抽取式'转向'推理式'，真正逼迫模型深读全文，切中了长上下文评测领域最本质的评价有效性问题。</li>
+<li class="strength-item">数据构建流程严谨透明，标注者画像、激励机制、质量门槛均有详尽披露，可复现性和可信度较高。</li>
+<li class="strength-item">以人类专家准确率作为参照锚点（53.7%），并通过 RAG 和记忆实验主动排除'捷径'，方法论上体现了对基准鲁棒性的深度考量。</li>
+<li class="strength-item">覆盖 8k 到 2M 词的超宽长度分布和 20 个真实场景子任务，使评测更贴近实际应用需求。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">多选题格式虽便于评估，但存在猜测答对与选项排除的可能，可能无法完全刻画开放式生成场景下的长文本理解能力。</li>
+<li class="weakness-item">503 道题目的规模相对有限，在 20 个子任务上分摊后单类样本量偏少，统计结论的稳健性可能受影响。</li>
+<li class="weakness-item">标注者高度集中于 20-26 岁高校群体，年龄与背景同质化可能引入题目风格与难度分布的系统性偏差。</li>
+<li class="weakness-item">仅限英文文档，缺乏跨语言长文本理解的评测，限制了基准的普适性。</li>
+<li class="weakness-item">'人类对抗 AI'的出题机制天然偏向收集人类做对而 AI 做错的题目，可能高估模型的整体缺陷或低估其在其他类型任务上的能力。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长上下文模型的研发提供了更真实的能力标尺，推动业界从'比拼窗口长度数字'转向'比拼真实理解与推理'。</li>
+<li class="question-item">CoT 显著提效的发现提示：长文本推理能力的突破可能更多依赖推理机制的增强，而非单纯扩大上下文窗口。</li>
+<li class="question-item">严格的数据构建方法论为后续高质量、抗作弊评测基准的建设提供了可借鉴的范式。</li>
+<li class="question-item">揭示的人类与模型双低准确率现象，为长文本深度推理这一开放难题指明了明确的研究方向与改进空间。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">报告清晰度和可读性优秀、核心内容完整，但存在两大硬伤：一是后半部分大量引用超出原文范围的附录/表格细节，真实性存疑有编造风险；二是章节严重重复冗余，需大幅精简并修正个别事实性误读。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份完整、准确且富有批判性洞见的高质量阅读报告，尤其在辨析口径混淆、澄清原文笔误方面表现突出；主要短板是章节偏多导致的内容重复和个别图表引用/数字矛盾，精简结构后可达优秀水准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">这是一份清晰度高、态度严谨、洞察到位的优秀报告，尤其在通俗化解释和诚实标注不确定性上表现突出；主要短板是遗漏了分任务的关键发现、人类基准数值口径不一致，以及附录细节占比偏重。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:57
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

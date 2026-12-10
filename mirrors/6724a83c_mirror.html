@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 探索迁移学习的极限：统一的文本到文本Transformer（T5）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 探索迁移学习的极限：统一的文本到文本Transformer（T5）">
+<meta property="og:description" content="作者把所有NLP任务都统一成&quot;输入文本、输出文本&quot;的形式，用同一套模型、损失和训练流程，系统性地对比了预训练目标、架构、数据集、迁移方法和模型规模这些关键因素，最终结合自建的C4大语料库刷新了众多基准的最优成绩。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者把所有NLP任务都统一成&quot;输入文本、输出文本&quot;的形式，用同一套模型、损失和训练流程，系统性地对比了预训练目标、架构、数据集、迁移方法和模型规模这些关键因素，最终结合自建的C4大语料库刷新了众多基准的最优成绩。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">探索迁移学习的极限：统一的文本到文本Transformer（T5）</div>
+  <div class="hero-meta">Colin Raffel, Noam Shazeer, Adam Roberts, Katherine Lee, Sharan Narang, Michael Matena, Yanqi Zhou, Wei Li, Peter J. Liu (Google) | Journal of Machine Learning Research 21 (2020) 1-67</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理领域的大规模实证研究）</span>
+    <span class="tag">迁移学习</span> <span class="tag">自然语言处理</span> <span class="tag">Transformer</span> <span class="tag">预训练</span> <span class="tag">T5</span> <span class="tag">C4语料库</span>
+  </div>
+  <div class="hero-sentence">作者把所有NLP任务都统一成"输入文本、输出文本"的形式，用同一套模型、损失和训练流程，系统性地对比了预训练目标、架构、数据集、迁移方法和模型规模这些关键因素，最终结合自建的C4大语料库刷新了众多基准的最优成绩。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/1910.10683" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 27 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么需要一个统一的框架
+            </h3>
+            <div class="section-content"><p>在深入细节之前，我们先搞清楚一个问题：<strong>为什么这篇论文值得存在？</strong></p>
+<p>近几年，NLP领域出现了一种非常强大的做法，叫&quot;迁移学习&quot;。它的思路很简单：先让模型在一个数据海量的任务上&quot;预训练&quot;，学到一些通用的语言知识，然后再针对具体任务做少量&quot;微调&quot;。</p>
+<p>这就像一个人先上完通识教育（预训练），掌握了阅读、逻辑、常识这些底层能力，之后无论去学法律还是学医（下游任务），都能更快上手。作者举了个有趣的例子——这种通用知识可以低到&quot;单词怎么拼写&quot;，也可以高到&quot;知道大号（一种乐器）太大了塞不进大多数背包&quot;。</p>
+<p><strong>为什么预训练在NLP里特别有吸引力？</strong> 因为互联网上有海量的、免费的、无需人工标注的文本。作者提到，Common Crawl这个项目每个月就能从网页里抓出大约20TB的文本数据。而神经网络恰好有个特点：<strong>通常只要把模型做得更大、数据喂得更多，性能就会更好</strong>。海量免费数据配上能吃数据的大模型，简直是天作之合。</p>
+<p>但问题也随之而来。正因为迁移学习太有效了，学界一下子涌现出五花八门的方法：各种各样的预训练目标、各种无标注数据集、各种评测基准、各种微调技巧……<strong>进步太快、花样太多，反而让人很难判断到底是哪个环节真正起了作用。</strong></p>
+<p>换句话说，当A团队说他们的新方法效果好时，你根本分不清是因为他们的&quot;新目标&quot;好，还是因为他们用了更大的模型、更多的数据、或者不同的架构。变量全都混在一起了。</p>
+<p><strong>作者的核心动机就是：把这些变量一个一个拆开，用一套统一、严谨的方法把它们放在同一张桌子上公平比较。</strong> 他们特别强调，这篇论文的目标&quot;不是提出新方法，而是对整个领域现状给出一个全面的视角&quot;。本质上，这是一份大规模的实证调研报告。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig1.png" alt="Figure 1 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第3页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">迁移学习 = 先在数据丰富的任务上预训练，再在下游任务上微调，已成为NLP的主流强力技术</span> | <span class="highlight-tag">无标注文本数据在互联网上取之不尽（Common Crawl每月约20TB），与"越大越好"的神经网络天然契合</span> | <span class="highlight-tag">领域进步太快、方法太杂，导致难以分辨每项技术的真实贡献——这正是本文要解决的问题</span> | <span class="highlight-tag">论文定位是"调研+探索+实证对比"，目标不是发明新方法，而是理清整个领域的版图</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Common Crawl每月产生约20TB网页文本数据</span> | <span class="data-tag">作者最终把模型规模推到110亿（11 billion）参数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献：Text-to-Text统一框架（T5）
+            </h3>
+            <div class="section-content"><p>这是整篇论文的灵魂，理解了它，后面所有实验就都串起来了。</p>
+<p><strong>核心思想一句话：把每一个文本处理问题，都当成&quot;输入一段文本、输出一段文本&quot;的问题。</strong></p>
+<p>听起来很朴素，但威力巨大。翻译？输入英文文本，输出德文文本，这本来就是文本进文本出。但分类任务呢？情感分析、语义相似度打分呢？这些通常输出的是一个标签或者一个数字，不是文本啊。</p>
+<p>作者的巧妙之处在于：<strong>连这些也一律转成文本。</strong></p>
+<p>举几个具体例子（见Figure 1）：</p>
+<ul class="md-list">
+<li>翻译：输入 <code class="inline-code">translate English to German: That is good.</code>，输出 <code class="inline-code">Das ist gut.</code></li>
+<li>语法可接受性判断（CoLA）：输入 <code class="inline-code">cola sentence: The course is jumping well.</code>，输出 <code class="inline-code">not acceptable</code></li>
+<li>摘要：输入 <code class="inline-code">summarize: 一大段新闻...</code>，输出 <code class="inline-code">six people hospitalized after a storm...</code></li>
+<li>相似度打分（STS-B）：输入两个句子，输出 <code class="inline-code">3.8</code>（一个字符串形式的数字）</li>
+</ul>
+<p>注意到没有？<strong>每个输入前面都加了一个&quot;任务前缀&quot;</strong>（比如 <code class="inline-code">translate English to German:</code>），用来告诉模型现在要干哪件事。</p>
+<p><strong>这样做有什么好处？</strong> 因为所有任务的形式都一样了，所以可以对每个任务都用<strong>完全相同的模型、相同的损失函数、相同的训练流程、相同的解码方式</strong>。无论是翻译、问答还是分类，训练时都用同一个目标：最大似然（配合&quot;teacher forcing&quot;技巧）。</p>
+<p>直觉上，这就像你有一个万能翻译官，无论你问它什么，它都以&quot;读一段话、写一段话&quot;的方式回应，你只需要在提问时说清楚你想要它做什么。</p>
+<p><strong>这个统一带来的最大价值是：它提供了一个标准试验台。</strong> 有了它，作者才能公平地比较不同的预训练目标、不同的数据集、不同的架构——因为其他一切都被固定住了。作者把这个模型命名为 <strong>T5</strong>，即 <strong>T</strong>ext-<strong>t</strong>o-<strong>T</strong>ext <strong>T</strong>ransfer <strong>T</strong>ransformer（文本到文本迁移Transformer），五个T，所以叫T5。</p>
+<p><strong>几个值得注意的处理细节：</strong></p>
+<p>分类任务如果模型输出了一个根本不在标签选项里的词（比如任务只允许输出&quot;entailment/neutral/contradiction&quot;，模型却输出&quot;hamburger&quot;），一律判为错误——不过作者说他们训练出来的模型从没出现过这种情况。</p>
+<p>相似度打分任务（STS-B）本来是回归问题（预测1到5之间的连续分数），作者发现大部分标注分数都是0.2的整数倍，于是干脆把分数四舍五入到最近的0.2，转成字符串（比如2.57变成&quot;2.6&quot;），巧妙地把回归问题变成了21类的分类问题。</p>
+<p><strong>这个框架也不是凭空来的</strong>，它受到了前人一些统一思路的启发——比如把所有任务当成问答（McCann等）、当成语言建模（Radford等）、当成片段抽取（Keskar等）。但T5比它们更灵活：片段抽取那类方法无法处理翻译、摘要这种&quot;生成型&quot;任务（因为你没法把所有可能的输出都列出来），而T5可以。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心思想：所有NLP任务统一为"输入文本→输出文本"，包括分类和回归任务</span> | <span class="highlight-tag">用任务前缀（如translate English to German:）告诉模型该执行哪个任务</span> | <span class="highlight-tag">统一后可对所有任务使用完全相同的模型、损失、超参数和解码方式</span> | <span class="highlight-tag">T5 = Text-to-Text Transfer Transformer</span> | <span class="highlight-tag">相比片段抽取等前人框架，T5还能处理翻译、摘要这类无法穷举输出的生成任务</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">STS-B回归任务被重构为21类分类问题（1到5之间以0.2为步长）</span> | <span class="data-tag">任务前缀的具体措辞对结果影响有限，因此未做大量前缀调优实验</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                模型架构与C4语料库：实验的物质基础
+            </h3>
+            <div class="section-content"><p>有了统一框架的思想，还得有具体的模型和数据来做实验。这一节讲两样东西：<strong>基线模型</strong>和<strong>C4大语料库</strong>（后者是本文一项重要贡献）。</p>
+<h4 class="md-h3">基线模型：标准的编码器-解码器Transformer</h4>
+<p>作者所有的模型都基于<strong>Transformer</strong>架构。简单回顾一下，Transformer的核心积木叫&quot;自注意力&quot;（self-attention）。你可以把它理解为：处理一句话时，每个词都会&quot;环顾&quot;句子里的其他词，然后用它们的加权平均来更新自己的表示。哪些词更重要，权重就更大。</p>
+<p>原始Transformer是&quot;编码器-解码器&quot;结构：编码器读入输入序列，解码器生成输出序列。作者的基线就采用这个经典结构。</p>
+<p>几个技术要点（不必死记，了解即可）：</p>
+<ul class="md-list">
+<li>编码器和解码器各由12个&quot;块&quot;（block）堆叠而成，每块含自注意力层和一个小的前馈网络</li>
+<li>用了层归一化、残差连接、Dropout这些标准正则化手段</li>
+<li>解码器多了一个&quot;因果掩码&quot;（causal mask），保证模型在生成第i个词时只能看到前面的词，不能&quot;偷看未来&quot;</li>
+<li>位置编码用了简化的&quot;相对位置嵌入&quot;——每个位置嵌入就是一个标量，加到注意力的打分上；作者用32个嵌入，覆盖范围随偏移量对数增长，超过128个token就都归到同一个嵌入</li>
+</ul>
+<p>基线模型的编码器和解码器都设计得和&quot;BERT BASE&quot;差不多大，<strong>总参数量约2.2亿（220 million）</strong>。因为它有编码器和解码器两个堆栈，所以大约是BERT BASE参数量的两倍。</p>
+<p><strong>训练配置：</strong> 用AdaFactor优化器，在C4上预训练约52万步（2^19），批量大小相当于每批约6.5万个token，总共预训练了约<strong>340亿（34B）个token</strong>。这个数字有意思——它比BERT用的约1370亿token少得多，更远远少于RoBERTa用的约2.2万亿token。作者的理由是：34B token在保证&quot;够用&quot;的前提下，把计算成本控制在合理范围内。而且这只覆盖了整个C4数据集的一小部分，所以预训练时从不重复使用数据。</p>
+<h4 class="md-h3">C4：巨型清洁爬取语料库</h4>
+<p><strong>这是本文的一项核心贡献。</strong> 名字很霸气——<strong>C</strong>olossal <strong>C</strong>lean <strong>C</strong>rawled <strong>C</strong>orpus（巨型清洁爬取语料库），四个C，简称C4。</p>
+<p>前面说过，Common Crawl每月产出约20TB网页文本，但<strong>绝大部分是垃圾</strong>：菜单、报错信息、重复文本、占位符、源代码、冒犯性语言……直接拿来训练没法用。</p>
+<p>于是作者设计了一系列清洗规则（启发式），把脏数据洗干净。这些规则很接地气，值得一看：</p>
+<ul class="md-list">
+<li>只保留以标点符号（句号、感叹号、问号、引号）结尾的行</li>
+<li>丢掉少于3句话的页面，只保留至少5个词的行</li>
+<li>删掉含&quot;脏话名单&quot;里任何词的页面</li>
+<li>删掉含&quot;Javascript&quot;字样的行（这多半是&quot;请启用Javascript&quot;的提示）</li>
+<li>删掉出现&quot;lorem ipsum&quot;（占位符文本）的页面</li>
+<li><strong>删掉含花括号 <code class="inline-code">{</code> 的页面</strong>——因为花括号常出现在编程代码里，但自然语言里几乎不用，用它来过滤代码非常聪明</li>
+<li>删掉维基百科式的引用标记（如 <code class="inline-code">[1]</code>、<code class="inline-code">[citation needed]</code>）</li>
+<li>删掉含&quot;隐私政策&quot;&quot;cookie政策&quot;等样板声明的行</li>
+<li><strong>去重</strong>：任何出现超过一次的三句话片段，只保留一份</li>
+<li>用语言检测工具只保留英语概率≥0.99的页面</li>
+</ul>
+<p>经过这番清洗，作者从2019年4月的抓取数据里，得到了一个约<strong>750 GB</strong>的干净英文文本集。它不仅比大多数预训练数据集大好几个数量级，而且相当干净、自然。C4已作为TensorFlow Datasets的一部分公开发布。</p>
+<h4 class="md-h3">评测任务</h4>
+<p>为了衡量&quot;通用语言能力&quot;，作者在一系列多样化的基准上评测：GLUE和SuperGLUE两个文本分类元基准（各自打包了一堆子任务，如情感分析、自然语言推理、共指消解等）、CNN/Daily Mail摘要、SQuAD问答，以及WMT英译德、英译法、英译罗马尼亚三个翻译任务。</p>
+<p>特别提一句翻译：由于模型<strong>只在英语数据上预训练</strong>，要学会翻译，它必须从零学会生成一门新语言的文本。为此作者的词表也特意混入了德、法、罗马尼亚语的数据（英语与三种语言按10:1:1:1的比例混合训练分词器）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基线是标准的编码器-解码器Transformer，规模与两个BERT BASE堆栈相当，约2.2亿参数</span> | <span class="highlight-tag">解码器用因果掩码防止模型"偷看未来"；采用简化的相对位置嵌入（32个标量嵌入）</span> | <span class="highlight-tag">C4语料库是本文核心贡献：从Common Crawl抓取并用一系列启发式规则清洗，得到约750GB干净英文文本</span> | <span class="highlight-tag">清洗规则很实用，如用花括号过滤代码、按三句话片段去重、语言检测保留英语概率≥0.99的页面</span> | <span class="highlight-tag">评测覆盖GLUE、SuperGLUE、CNN/DM摘要、SQuAD问答和三个WMT翻译任务</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基线模型约2.2亿参数（约为BERT BASE的两倍，因含编码器+解码器两个堆栈）</span> | <span class="data-tag">dff=3072，dkv=64，12个注意力头，dmodel=768，编解码器各12块，Dropout=0.1</span> | <span class="data-tag">预训练约52万步（2^19），微调约26万步（2^18），批量约6.5万token/批</span> | <span class="data-tag">预训练总量约340亿（34B）token，远少于BERT的约1370亿和RoBERTa的约2.2万亿</span> | <span class="data-tag">C4约750GB干净英文文本，来自2019年4月的Common Crawl抓取</span> | <span class="data-tag">词表32000个wordpiece，用SentencePiece编码，英/德/法/罗按10:1:1:1混合训练</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                系统性实证研究设计："坐标上升"式的严谨方法论
+            </h3>
+            <div class="section-content"><p>这一节讲的是<strong>方法论</strong>，也是这篇论文最值得学习的地方。为什么它的结论可信？因为实验设计足够严谨。</p>
+<h4 class="md-h3">&quot;坐标上升&quot;式的单变量研究</h4>
+<p>作者的核心策略是：<strong>先定一个合理的基线，然后每次只改动其中一个因素，其他全部保持不变。</strong></p>
+<p>比如研究&quot;哪种预训练目标最好&quot;时，就固定住模型架构、数据集、训练步数等等，只换预训练目标，看分数怎么变。研究架构时，就固定目标和数据，只换架构。</p>
+<p>作者把这种做法称为&quot;坐标上升&quot;（coordinate ascent）。打个比方：假设你要调一个有很多旋钮的机器，最理想的做法是把所有旋钮的所有组合都试一遍，但那样成本高到无法承受。退而求其次，你固定其他旋钮，一次只拧一个，找到它的最佳位置，再去拧下一个。</p>
+<p><strong>作者也诚实地承认这种方法的局限：</strong> 它可能会漏掉&quot;二阶效应&quot;（second-order effects）。换句话说，某个预训练目标也许在比基线更大的模型上才表现最好，但因为实验里固定用的是基线规模，就发现不了这种搭配。不过，把所有因素的组合都穷举一遍代价太高，所以这是一个务实的权衡。</p>
+<h4 class="md-h3">不追求精确复现，而追求公平比较</h4>
+<p>还有一个重要原则：作者的目标是<strong>在尽可能固定其他因素的前提下比较不同方法</strong>，为此有时故意不精确复现已有方法。</p>
+<p>最典型的例子是BERT。BERT是&quot;仅编码器&quot;（encoder-only）模型，天生只能做分类和片段预测，做不了翻译、摘要这类生成任务。所以作者说：我们研究的所有架构，没有一个和BERT完全相同。但我们会测试&quot;精神上相似&quot;的东西——比如设计一个类似BERT掩码语言建模的目标，设计一个在分类任务上表现类似BERT的架构。</p>
+<p><strong>这个取舍很关键</strong>：如果什么都精确复现，那各方法之间的差异就又混入了架构、数据等无关变量，反而失去了公平比较的意义。</p>
+<h4 class="md-h3">研究的五大维度</h4>
+<p>按照这个方法论，作者依次系统地考察了五个方面：</p>
+<ol class="md-list" start="1">
+<li><strong>模型架构</strong>（编码器-解码器、语言模型、前缀语言模型等）</li>
+<li><strong>无监督预训练目标</strong>（各种去噪、掩码方式）</li>
+<li><strong>预训练数据集</strong>（C4及其各种变体）</li>
+<li><strong>迁移方法</strong>（微调策略、多任务学习等）</li>
+<li><strong>规模</strong>（更大的模型、更多的数据、更多的训练步数）</li>
+</ol>
+<p>最后，作者把这些研究得到的最佳选择组合起来，再叠加规模，去冲击各项基准的最优成绩。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig5.png" alt="Figure 5 (论文原图, 第25页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第25页)</figcaption>
+</figure></p>
+<h4 class="md-h3">如何量化&quot;显著性&quot;</h4>
+<p>理想情况下，每个实验都应该重复多次以得到置信区间，但成本太高。作者的聪明做法是：<strong>把基线模型从头训练10次</strong>（用不同的随机初始化和数据打乱），测出这10次之间的方差，然后假设这个方差也适用于每个实验变体。</p>
+<p>在报告结果时，作者会把在最佳分数的两个标准差范围内的所有分数都<strong>加粗</strong>——这样读者一眼就能看出哪些差异是真的显著，哪些只是随机波动。基线配置则用星号（⋆）标记。这是一个很负责任的做法。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心方法论："坐标上升"——定一个基线，每次只改一个因素，其余全部固定，以此隔离每个变量的真实影响</span> | <span class="highlight-tag">作者诚实承认该方法可能漏掉"二阶效应"（某方法在更大模型上才最优），但穷举组合成本过高</span> | <span class="highlight-tag">为公平比较，不精确复现BERT等方法，而测试"精神上相似"的变体</span> | <span class="highlight-tag">系统考察五大维度：架构、预训练目标、数据集、迁移方法、规模</span> | <span class="highlight-tag">用基线模型重复训练10次来估计方差，并把最佳分数两个标准差内的结果全部加粗，让显著性一目了然</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基线模型从头独立训练10次以估计运行间方差</span> | <span class="data-tag">多数任务的运行间标准差小于其分数的1%，但CoLA、CB、COPA等低资源任务方差较大</span> | <span class="data-tag">CB任务F1标准差高达3.237，部分因其验证集仅56个样本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                基线性能与三种架构对比：预训练到底带来多大提升
+            </h3>
+            <div class="section-content"><h4 class="md-h3">基线到底有多强？</h4>
+<p>先看基线本身的成绩（Table 1）。作者发现，<strong>他们的基线与同等规模的现有模型不相上下</strong>。比如BERT BASE在SQuAD上的精确匹配分是80.8、在MNLI-matched上是84.4，而T5基线分别是80.88和84.24，非常接近。不过作者提醒：不能直接对比，因为T5是编码器-解码器模型，且预训练步数只有BERT的约四分之一。</p>
+<p><strong>最重要的发现是：预训练带来了巨大的提升。</strong> 对比一下有预训练和&quot;从零训练&quot;（不预训练、只用微调那么多步数）的差距：</p>
+<ul class="md-list">
+<li>GLUE平均分：83.28 vs 66.22（无预训练）</li>
+<li>SQuAD：80.88 vs 50.31</li>
+<li>SuperGLUE：71.36 vs 53.04</li>
+</ul>
+<p>差距非常悬殊，尤其在数据量少的任务上。<strong>唯一的例外是英译法（EnFr）翻译</strong>——39.82 vs 39.77，几乎没差别。原因是英译法数据集本身足够大，模型光靠这个任务的数据就能学得很好，预训练的边际收益自然就小了。作者特意保留这个高资源任务，就是想看看迁移学习在&quot;数据充足&quot;情形下的表现。</p>
+<p>这个对比生动地说明了迁移学习的核心价值：<strong>它最大的好处是在数据稀缺的场景下，让模型能借用预训练学到的通用知识。</strong></p>
+<h4 class="md-h3">三种模型架构与它们的掩码机制</h4>
+<p>接下来作者比较不同的Transformer架构。区分不同架构的一个关键，是它们的自注意力用了什么样的&quot;掩码&quot;（mask）。</p>
+<p>先理解掩码是什么。自注意力在生成输出的每个位置时，会对输入的各个位置做加权平均。<strong>掩码的作用就是把某些权重强行置零，从而限制&quot;哪些位置可以被看到&quot;。</strong> Figure 3展示了三种掩码：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig3.png" alt="Figure 3 (论文原图, 第16页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第16页)</figcaption>
+</figure></p>
+<ul class="md-list">
+<li><strong>全可见掩码（左）</strong>：生成每个输出位置时，都能看到全部输入。适合处理&quot;前缀&quot;（作为上下文的那部分内容）。</li>
+<li><strong>因果掩码（中）</strong>：生成第i个位置时，只能看到i及之前的位置，看不到&quot;未来&quot;。这是生成文本时必须的，否则模型就作弊了。</li>
+<li><strong>带前缀的因果掩码（右）</strong>：对输入的一部分（前缀）用全可见，对其余部分用因果掩码，兼顾两者。</li>
+</ul>
+<p>基于掩码的不同，作者考察了三种架构（见Figure 4）：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig4.png" alt="Figure 4 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第17页)</figcaption>
+</figure></p>
+<ol class="md-list" start="1">
+<li><strong>编码器-解码器（左）</strong>：也就是基线。编码器用全可见掩码读入输入，解码器用因果掩码自回归地生成输出，中间还有编码器-解码器注意力把两者连起来。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>语言模型（中）</strong>：只有单个Transformer堆栈，把输入和目标拼在一起，全程用因果掩码。比如翻译就训练成对 <code class="inline-code">translate English to German: That is good. target: Das ist gut.</code> 这个拼接序列做逐词预测。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>前缀语言模型（右）</strong>：在语言模型基础上，对输入（前缀）部分改用全可见掩码。</li>
+</ol>
+<p><strong>这里作者点出了纯语言模型的一个根本缺陷：</strong> 因果掩码逼着模型对输入第i个词的理解，只能依赖它之前的词。直觉上这很吃亏——比如做翻译时，你理解原文的第一个词，本应该可以参考整句话的语境，但纯语言模型不允许你&quot;往后看&quot;。前缀语言模型正是为了弥补这个缺陷而生：它让模型在处理输入部分时可以全局地&quot;环顾&quot;，只在生成输出时才受因果约束。</p>
+<p>（关于这三种架构谁更胜一筹的具体数据对比，将在后续段落中呈现。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5基线与同等规模的BERT BASE性能相当（SQuAD 80.88 vs 80.8，MNLI 84.24 vs 84.4）</span> | <span class="highlight-tag">预训练带来巨大提升：GLUE从66.22涨到83.28，SQuAD从50.31涨到80.88</span> | <span class="highlight-tag">唯一例外是高资源的英译法任务，预训练几乎无增益（39.82 vs 39.77），因数据本身已足够多</span> | <span class="highlight-tag">三种掩码：全可见（看全部）、因果（只看过去）、带前缀因果（前缀全可见+其余因果）</span> | <span class="highlight-tag">三种架构：编码器-解码器、语言模型、前缀语言模型</span> | <span class="highlight-tag">纯语言模型的根本缺陷：因果掩码使输入表示无法利用后文语境，前缀LM正是为弥补这一点而设计</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基线各项分数：GLUE 83.28、CNNDM 19.24、SQuAD 80.88、SGLUE 71.36、EnDe 26.98、EnFr 39.82、EnRo 27.65</span> | <span class="data-tag">无预训练对照：GLUE 66.22、SQuAD 50.31、SGLUE 53.04、EnFr 39.77（几乎持平）</span> | <span class="data-tag">结果均报告在验证集上（除最终第3.7节用测试集）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                三种模型架构：从编码器-解码器到前缀语言模型
+            </h3>
+            <div class="section-content"><p>在决定用什么目标训练模型之前，作者先要回答一个更基础的问题：<strong>模型的骨架应该长什么样？</strong></p>
+<p>他们比较了三种主流的Transformer结构，核心区别在于&quot;谁能看见谁&quot;——也就是注意力掩码（attention mask）的设计。</p>
+<p><strong>第一种：编码器-解码器（Encoder-Decoder）</strong></p>
+<p>这是标准的结构。编码器负责&quot;读懂&quot;输入，它能同时看到输入里的每一个词（这叫&quot;完全可见&quot;掩码）。解码器负责&quot;写出&quot;答案，它只能看到已经生成的词（这叫&quot;因果&quot;掩码，就像人写字只能看到已经写下的部分，看不到未来）。</p>
+<p><strong>第二种：语言模型（Language Model，LM）</strong></p>
+<p>这就是一个单独的Transformer堆栈，把输入和目标拼在一起，从头到尾都用因果掩码。换句话说，它就像GPT那样&quot;只会往后猜下一个词&quot;。</p>
+<p>怎么让它做翻译任务呢？很简单，把输入输出拼成一句话喂进去。比如英译德，就训练它在这个序列上做下一步预测：&quot;translate English to German: That is good. target: Das ist gut.&quot;预测时，喂给它前缀&quot;translate English to German: That is good. target:&quot;，让它自己续写出后面的德语。</p>
+<p><strong>语言模型的致命弱点：因果掩码太保守了</strong></p>
+<p>作者指出一个被反复诟病的问题。用因果掩码时，模型对输入第i个词的理解，只能依赖它前面的词。</p>
+<p>直觉上想想：如果给模型一句完整的英文，让它翻译成德语，那模型在处理这句英文时，本应该前后文都看一遍才对。但因果掩码逼着它&quot;只往前看&quot;，白白浪费了后半句的信息。这就像让你翻译一句话，却只准你从左往右一个词一个词地读，不许回头看全句——显然不合理。</p>
+<p><strong>第三种：前缀语言模型（Prefix LM）——一个巧妙的折中</strong></p>
+<p>解决办法其实很简单：<strong>只改掩码，不改结构</strong>。对前缀部分（也就是输入）用完全可见的掩码，让模型能前后通看；对目标部分才用因果掩码。</p>
+<p>这样一来，模型读输入时是&quot;双眼睁开&quot;的，写答案时才&quot;逐字往后&quot;。这个结构最早由Liu等人（2018）提出，Dong等人（2019）证明它在各种文本到文本任务上都很有效。</p>
+<p><strong>一个有趣的观察：前缀LM其实很像BERT</strong></p>
+<p>作者举了个例子帮助理解。拿MNLI任务来说，要判断两句话是不是蕴含关系。把它转成序列：&quot;mnli premise: I hate pigeons. hypothesis: ... target: entailment&quot;。这里&quot;target:&quot;之前的完整输入就是完全可见的前缀，作用类似BERT里那个专门做分类的&quot;[CLS]&quot;标记。模型看完整个输入后，只需输出&quot;entailment&quot;这个词就完成了分类。</p>
+<p>所以前缀LM和BERT的主要区别只有一点：<strong>BERT把分类器单独接在外面，而前缀LM把分类直接融进了解码器的输出层。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三种架构的本质区别在于注意力掩码——即模型内部"谁能看见谁"</span> | <span class="highlight-tag">因果掩码的缺陷是让模型处理输入时只能单向看，浪费了后文信息</span> | <span class="highlight-tag">前缀LM是一个巧妙折中：读输入时双向可见，写答案时才逐字生成</span> | <span class="highlight-tag">前缀LM在分类任务上与BERT高度相似，区别只是分类器融入了输出层</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">编码器-解码器：编码器用完全可见掩码，解码器用因果掩码</span> | <span class="data-tag">MLM破坏率为15%（BERT设定）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                如何公平地比较不同架构？参数量与计算量的权衡
+            </h3>
+            <div class="section-content"><p>要比较这三种架构谁更强，先得让它们&quot;站在同一起跑线&quot;。但这里有个棘手的问题。</p>
+<p><strong>参数量和计算量，你没法同时对齐</strong></p>
+<p>作者点出了一个反直觉的事实。假设编码器-解码器模型编码器有L层、解码器有L层（记作L+L）：</p>
+<ul class="md-list">
+<li>从<strong>参数量</strong>看，它约等于一个2L层的语言模型（因为参数总数差不多）；</li>
+<li>但从<strong>计算量</strong>看，它只相当于一个L层的语言模型。</li>
+</ul>
+<p>为什么会这样？因为在纯语言模型里，那L层要同时处理输入和输出两段序列；而在编码器-解码器里，编码器只管输入、解码器只管输出，各干各的活。所以同样的层数，编码器-解码器的实际计算负担更轻。</p>
+<p>作者实测发现，L层语言模型和L+L层编码器-解码器的每步耗时几乎一样，证实了它们计算量大致相等。同时，编码器-解码器注意力层的参数只占总数的约10%，所以可以近似认为L+L层编码器-解码器 = 2L层语言模型（论参数量）。</p>
+<p><strong>为了公平，作者设计了五种配置来对比：</strong></p>
+<p>用P表示BERT-base规模层堆栈的参数量，M表示处理一对输入-目标所需的浮点运算量（FLOPs）：</p>
+<ol class="md-list" start="1">
+<li>标准编码器-解码器（L+L层）：2P参数，M计算量</li>
+<li>参数共享的编码器-解码器：P参数，M计算量</li>
+<li>层数减半的编码器-解码器（各L/2层）：P参数，M/2计算量</li>
+<li>仅解码器的语言模型（L层）：P参数，M计算量</li>
+<li>仅解码器的前缀LM：与上面相同的参数和计算量，但输入部分用完全可见注意力</li>
+</ol>
+<p>这种设计的好处是：读者可以清楚地看到，在参数量相同、或计算量相同的不同前提下，哪种架构更划算。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">参数量和计算量无法同时对齐，是架构公平比较的核心难点</span> | <span class="highlight-tag">L+L层编码器-解码器 ≈ 2L层语言模型（参数量）≈ L层语言模型（计算量）</span> | <span class="highlight-tag">作者设计了五种配置，覆盖参数共享、层数减半等不同权衡</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">编码器-解码器注意力层参数约占总数10%</span> | <span class="data-tag">L层LM与L+L层编码器-解码器每步耗时几乎相同</span> | <span class="data-tag">五种配置：2P/M、P/M（共享）、P/(M/2)、P/M（LM）、P/M（前缀LM）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                架构对比的胜负揭晓：编码器-解码器加去噪目标全面领先
+            </h3>
+            <div class="section-content"><p>现在到了见真章的时刻。作者用两种预训练目标（去噪目标 和 传统语言模型目标）分别训练上面五种架构，结果汇总在Table 2里。</p>
+<p><strong>核心结论一目了然：编码器-解码器 + 去噪目标，全面最优。</strong></p>
+<p>这个组合在所有任务上得分最高。它参数最多（2P），但计算量和那些P参数的仅解码器模型相同——换句话说，用同样的计算成本换来了更多参数和更好效果，非常划算。</p>
+<p>下面是几个关键发现：</p>
+<p><strong>发现1：参数共享几乎不掉分</strong></p>
+<p>令人惊讶的是，把编码器和解码器的参数共享（参数量从2P砍到P），效果几乎不打折扣（GLUE从83.28降到82.81）。这意味着你可以用一半的参数达到接近的效果。同期的Lan等人（2019，即ALBERT）也发现了跨层共享参数能有效降低参数量而不损失太多性能。</p>
+<p><strong>发现2：砍层数会明显伤害性能</strong></p>
+<p>相比之下，把编码器和解码器的层数各减半（6层），性能就明显下降了（GLUE降到80.88，SQuAD从80.88跌到77.59）。这告诉我们：<strong>参数可以共享，但深度不能随便砍。</strong></p>
+<p><strong>发现3：显式的编码器-解码器注意力有价值</strong></p>
+<p>参数共享的编码器-解码器（82.81）依然胜过仅解码器的前缀LM（81.82），说明那个连接输入和输出的&quot;编码器-解码器注意力&quot;机制确实带来了好处。</p>
+<p><strong>发现4：去噪目标全面碾压语言模型目标</strong></p>
+<p>无论哪种架构，用去噪目标训练出来的效果都比用语言模型目标好。比如编码器-解码器在去噪下GLUE是83.28，换成LM目标就跌到79.56。这印证了Devlin等人（2018，即BERT）等前人的普遍观察。</p>
+<p>这个发现直接把作者引向了下一个问题：既然去噪目标这么关键，那到底什么样的去噪目标最好？</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">编码器-解码器 + 去噪目标是全场最优组合，性价比最高</span> | <span class="highlight-tag">参数共享几乎不掉分（GLUE 83.28 vs 82.81），但砍层数会明显伤害性能</span> | <span class="highlight-tag">去噪目标在所有架构上都碾压传统语言模型目标</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">编码器-解码器+去噪：GLUE 83.28, SQuAD 80.88, SGLUE 71.36</span> | <span class="data-tag">参数共享编码器-解码器：GLUE 82.81（仅比最优低0.47）</span> | <span class="data-tag">6层编码器-解码器：GLUE降至80.88，SQuAD跌至77.59</span> | <span class="data-tag">语言模型目标下编码器-解码器GLUE仅79.56，去噪目标下为83.28</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                预训练目标的系统探索：从三大流派到最佳去噪策略
+            </h3>
+            <div class="section-content"><p>预训练目标为什么这么重要？因为它决定了模型在&quot;自学&quot;阶段到底学到了什么通用知识，这些知识最终要迁移到下游任务上。作者用了一整节做&quot;流程化探索&quot;，像剥洋葱一样一层层找到最优方案。</p>
+<p>上图是整个探索过程的流程图。作者一共走了四步。</p>
+<p><strong>第一步：三大流派的正面对决</strong></p>
+<p>作者先比较三种理念差异很大的方法（例子见Table 3）：</p>
+<ul class="md-list">
+<li><strong>前缀语言模型</strong>：把一段文字切两半，前半给编码器，后半让解码器预测。</li>
+<li><strong>BERT式掩码语言模型（MLM）</strong>：破坏15%的词，其中90%换成掩码标记，10%换成随机词，然后重建原文。</li>
+<li><strong>打乱重排（Deshuffling）</strong>：把词序打乱，让模型还原成原来的顺序。</li>
+</ul>
+<p>结果（Table 4）显示：<strong>BERT式目标最好</strong>（GLUE 82.96），前缀LM在翻译任务上接近，而打乱重排明显最差（GLUE只有73.17）。这说明&quot;破坏再重建&quot;的思路确实优于其他方式。</p>
+<p><strong>第二步：简化BERT目标</strong></p>
+<p>既然BERT式最好，能不能改得更快更好？作者试了几个变体（Table 5）：</p>
+<ul class="md-list">
+<li><strong>MASS式</strong>：去掉随机换词那一步，只用掩码。</li>
+<li><strong>替换破坏的片段</strong>：把连续被破坏的一段词整体换成一个唯一的哨兵标记（sentinel token），目标只需预测这些被破坏的片段。这就是作者基线用的方法。</li>
+<li><strong>直接丢弃破坏的词</strong>：干脆把被破坏的词删掉，让模型按顺序重建它们。</li>
+</ul>
+<p>结果发现这几个变体表现都差不多。唯一亮点是&quot;丢弃词&quot;在CoLA上得分特别高（60.04 vs 基线的53.84），因为CoLA要判断句子语法是否正确，而&quot;发现少了词&quot;和&quot;判断句子是否可接受&quot;本来就相关。但丢弃词在SuperGLUE上又更差了。</p>
+<p><strong>关键取舍</strong>：作者选择了&quot;替换破坏片段 + 只预测被破坏部分&quot;这个方案。因为它让目标序列更短，训练更快，而效果不打折。</p>
+<p><strong>第三步：调整破坏率</strong></p>
+<p>作者试了10%、15%、25%、50%四档破坏率（Table 6）。结论是<strong>破坏率影响不大</strong>，只有50%这个极端值会明显拖累GLUE和SQuAD。于是他们沿用BERT的15%。</p>
+<p><strong>第四步：破坏整段而非零散的词</strong></p>
+<p>最后一个优化（Table 7）：与其随机零散地破坏单个词，不如专门破坏连续的&quot;片段&quot;。这样能进一步缩短序列、加速训练。测试2、3、5、10不同平均片段长度后发现，<strong>平均长度为3时，在大多数非翻译任务上略微但显著地优于零散破坏。</strong></p>
+<p><strong>整节的最大启示</strong>：去噪目标全面胜过语言模型和打乱重排，但去噪目标内部的各种变体差异很小。既然效果都差不多，那<strong>主要该按计算成本来选</strong>——哪个训练快就选哪个。作者还提醒：想在目标上继续压榨性能收益空间不大，不如去探索利用无标注数据的全新思路。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练目标决定模型在自学阶段学到的通用知识，是迁移学习的核心机制</span> | <span class="highlight-tag">三大流派中BERT式去噪最优，打乱重排最差</span> | <span class="highlight-tag">去噪目标的各种变体效果相近，应主要按训练速度（计算成本）来选择</span> | <span class="highlight-tag">平均片段长度为3的片段破坏，在多数非翻译任务上略微但显著领先</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">三流派对比：BERT式GLUE 82.96 > 前缀LM 80.69 > 打乱重排 73.17</span> | <span class="data-tag">丢弃破坏词在CoLA上达60.04，远超基线53.84</span> | <span class="data-tag">破坏率50%时明显拖累GLUE和SQuAD，最终采用15%</span> | <span class="data-tag">片段破坏平均长度3：SQuAD 82.09，SGLUE 72.53，均优于i.i.d.基线</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                预训练数据集大比拼：C4、领域数据与数据规模的影响
+            </h3>
+            <div class="section-content"><p>训练目标定了，接下来看&quot;用什么数据喂&quot;这个同样关键的问题。作者指出一个有趣现象：学界通常不把新的预训练数据集当作独立贡献，也很少公开，导致大家缺乏一个&quot;标准数据集&quot;来公平比较。作者决定填补这个空白，并把所有C4变体都通过TensorFlow Datasets开源。</p>
+<p><strong>不同数据集的较量（Table 8）</strong></p>
+<p>作者拿基线模型在几个数据集上分别预训练：</p>
+<ul class="md-list">
+<li><strong>C4</strong>（745GB）：作者自建的、经过启发式过滤的Common Crawl网络文本。</li>
+<li><strong>未过滤C4</strong>（6.1TB）：不做去重、去脏词等过滤。</li>
+<li><strong>RealNews式</strong>（35GB）：只保留新闻域内容。</li>
+<li><strong>WebText式</strong>（17GB）：只保留Reddit评分≥3的网页。</li>
+<li><strong>Wikipedia</strong>（16GB）和 <strong>Wikipedia + 多伦多图书语料（TBC）</strong>（20GB）。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_0.png" alt="一张对比不同预训练数据集来源的示意图，展示Common Crawl网络文本、新闻网站、Reddit筛选内容、维基百科和电子书五种数据源如何汇入预训练管道，配以数据规模标注，扁平化信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比不同预训练数据集来源的示意图，展示Common Crawl网络文本、新闻网站、Reddit筛选内容、维基百科和电子书五种数据源如何汇入预训练管道，配以数据规模标注，扁平化信息图风格</figcaption>
+</figure></p>
+<p><strong>几个关键发现：</strong></p>
+<p><strong>发现1：过滤确实有用。</strong> 未过滤的C4在每一项任务上都是最差的（GLUE 81.46 vs C4的83.28）。这证明作者精心设计的清洗步骤（去重、去脏词、只保留完整句子等）实实在在地提升了下游性能。</p>
+<p><strong>发现2：领域匹配能带来惊喜。</strong> 有意思的是，有时窄领域数据反而胜过多样化的C4。比如Wikipedia+TBC在SuperGLUE上拿到73.24，超过C4的71.36。深挖发现，这几乎全靠MultiRC任务的暴涨——从25.78飙到50.93。为什么？因为MultiRC的阅读材料大量来自小说，而TBC正好是电子书语料，<strong>领域对上了</strong>。同理，RealNews式数据让新闻类的ReCoRD任务从68.16涨到73.72，Wikipedia让SQuAD受益（因为SQuAD的段落本就来自维基百科）。</p>
+<p><strong>核心教训</strong>：<strong>在与下游任务同领域的数据上预训练，能提升该任务表现。</strong> 这不奇怪，但也让人不太满意——如果我们的目标是造一个能快速适应任意领域的通用模型，那过度依赖特定领域反而是短板。</p>
+<p><strong>领域数据的代价：数据量太小。</strong> WebText式虽然表现不错，但Reddit过滤后的数据比C4小了约40倍（尽管它基于12倍的原始Common Crawl数据）。</p>
+<p><strong>数据规模有多重要？（Table 9）</strong></p>
+<p>作者故意把C4截断成不同大小（2²⁹到2²³个词），但都训练同样的2³⁵个词。这意味着小数据集会被反复重复（从64次到4096次）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig6.png" alt="Figure 6 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>上图揭示了一个警示信号：<strong>数据集越小，训练损失越低。</strong> 这听起来像好事，其实是坏事——它暗示模型在&quot;背诵&quot;数据（记忆化），而不是真正学到通用能力。相应地，下游性能也随数据变小而下降（GLUE从83.28一路跌到76.34）。</p>
+<p><strong>实用建议</strong>：重复64次时影响还不大，说明少量重复无害。但既然获取无标注数据又便宜又容易，作者建议<strong>能用大数据集就尽量用大的</strong>。而且模型越大，越容易在小数据集上过拟合。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">启发式过滤实实在在提升性能，未过滤C4在所有任务上垫底</span> | <span class="highlight-tag">领域匹配的数据能带来惊喜提升，但代价是牺牲通用性</span> | <span class="highlight-tag">在下游任务同领域数据上预训练能提升该任务，但不利于打造通用模型</span> | <span class="highlight-tag">数据集过小会导致记忆化：训练损失变低是过拟合的警示信号</span> | <span class="highlight-tag">作者建议尽量用大数据集，因为无标注数据获取成本低</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">C4为745GB，未过滤C4达6.1TB</span> | <span class="data-tag">Wikipedia+TBC在SuperGLUE达73.24，超过C4的71.36</span> | <span class="data-tag">Wikipedia+TBC让MultiRC从25.78暴涨至50.93</span> | <span class="data-tag">RealNews式让ReCoRD从68.16升至73.72</span> | <span class="data-tag">数据截断至2²³词（重复4096次）时GLUE跌至76.34</span> | <span class="data-tag">WebText式过滤后数据比C4小约40倍</span> | <span class="data-tag">基线仅在2³⁵≈340亿个词上预训练</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                训练策略探索：微调方法与多任务学习
+            </h3>
+            <div class="section-content"><p>到目前为止，作者用的都是最直接的路子：先无监督预训练全部参数，再针对每个任务单独微调。但这不是唯一的方式。本节比较了各种替代方案。</p>
+<p><strong>微调方法：能不能只更新一部分参数？（Table 10）</strong></p>
+<p>有人认为，微调全部参数在低资源任务上反而效果不好。作者试了两种&quot;省着调&quot;的方法：</p>
+<p><strong>方法1：适配器层（Adapter Layers）。</strong> 这是在Transformer每个前馈网络后面插入额外的小模块（dense-ReLU-dense结构），微调时只更新这些新模块和层归一化参数，原模型冻结不动。它的关键超参数是内部维度d，d越大新增参数越多。</p>
+<p>结果发现一个规律：<strong>低资源任务（如SQuAD）用小d就行，高资源任务需要大d。</strong> 比如d=32时SQuAD能到79.32，但翻译任务（EnDe）只有13.84，惨不忍睹；把d加到2048后翻译才勉强像样。这说明适配器层的维度必须随任务规模来调。</p>
+<p><strong>方法2：渐进解冻（Gradual Unfreezing）。</strong> 一开始只微调最后一层，然后逐步解冻倒数第二层、第三层……直到全部参数都在训练。作者把微调过程分成12段，每段解冻一层。结果是它让所有任务性能略有下降，但确实加快了微调速度。</p>
+<p><strong>多任务学习：一次训练多个任务（Table 11）</strong></p>
+<p>另一个思路是&quot;多任务学习&quot;——同时在多个任务上训练一个模型。在作者的统一文本到文本框架里，这其实特别自然，<strong>多任务学习就等于把不同数据集混在一起</strong>，连无监督任务也可以当成其中一个任务混进去。</p>
+<p>但这里有个大麻烦：<strong>每个任务该喂多少数据？</strong> 无监督去噪任务的数据量比其他任务大好几个数量级，如果按数据量比例采样，模型看到的几乎全是无标注数据，监督任务就被&quot;饿死&quot;了。作者试了三种混合策略：</p>
+<ul class="md-list">
+<li><strong>按样本比例混合</strong>：按各数据集大小采样，但设一个人为上限K，防止大数据集霸屏。</li>
+<li><strong>温度缩放混合</strong>：用温度参数T调节，T越大各任务越接近均等。</li>
+<li><strong>均等混合</strong>：每个任务等概率采样。</li>
+</ul>
+<p>结果发现：<strong>多任务训练在多数任务上不如&quot;预训练+微调&quot;。</strong> 均等混合尤其糟糕（GLUE只有76.13），因为低资源任务过拟合、高资源任务欠拟合。按样本比例混合存在一个&quot;甜点&quot;K值，太大太小都不好。温度缩放中T=2表现最佳。</p>
+<p>这个&quot;多任务不如单独训练&quot;的发现，前人（Arivazhagan等2019、McCann等2018）也观察到过。不过在非常相似的任务之间，多任务确实可能有好处。</p>
+<p><strong>能不能兼得两者之长？</strong></p>
+<p>作者进一步探索了&quot;多任务预训练 + 单任务微调&quot;的组合（即MT-DNN的思路）：先在所有任务的混合上预训练，再针对每个下游任务单独微调。他们还设计了&quot;留一法&quot;变体——预训练时故意漏掉某个任务，再在这个没见过的任务上微调，模拟真实世界中模型遇到新任务的场景。这些方案的具体数值和结论将在后续揭晓。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">适配器层的维度d必须随任务规模调整：低资源任务用小d，高资源用大d</span> | <span class="highlight-tag">渐进解冻能加速微调，但会略微降低所有任务的性能</span> | <span class="highlight-tag">在统一文本到文本框架下，多任务学习就等于把数据集混在一起</span> | <span class="highlight-tag">多任务训练在多数任务上不如"预训练+微调"，均等混合尤其糟糕</span> | <span class="highlight-tag">混合策略的核心难题是如何分配各任务的数据比例，避免大任务霸屏</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">适配器层d=32时SQuAD达79.32，但翻译EnDe仅13.84</span> | <span class="data-tag">渐进解冻GLUE为82.50，略低于全参数微调的83.28</span> | <span class="data-tag">多任务均等混合GLUE仅76.13，远低于基线83.28</span> | <span class="data-tag">温度缩放T=2表现最佳（GLUE 81.90）</span> | <span class="data-tag">多任务模型训练总步数为219+218=786,432步</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                多任务预训练：把无监督和监督任务混在一起学
+            </h3>
+            <div class="section-content"><p>前面几节我们看到，纯粹的&quot;先无监督预训练，再单独微调&quot;效果很好。但作者好奇：<strong>能不能在预训练阶段就把各种监督任务一起塞进去学？</strong>这就是当年名噪一时的MT-DNN模型采用的思路。</p>
+<p>直觉上，这就像让一个学生在打基础时不只是练习阅读理解，而是同时接触翻译、摘要、判断题等多种题型。理论上他可能会更&quot;全面&quot;，也可能被各科拉扯而顾此失彼。为了搞清楚到底哪种情况会发生，作者设计了<strong>三种变体</strong>来验证：</p>
+<p><strong>第一种：多任务预训练 + 微调。</strong> 先在所有任务（含无监督目标）的混合数据上预训练，然后再针对每个下游任务单独微调。这是想看看，预训练时提前&quot;见过&quot;下游任务，会不会带来好处。</p>
+<p><strong>第二种：留一法（leave-one-out）。</strong> 预训练时故意漏掉某一个下游任务，然后在这个&quot;没见过&quot;的任务上微调。这模拟了真实场景——一个预训练好的模型，被拿去做它从未接触过的新任务。</p>
+<p><strong>第三种：纯监督多任务预训练。</strong> 完全不用无监督目标，只用所有监督任务的混合来预训练。计算机视觉领域常常这么做（用带标签的数据集做预训练），所以作者想看看在NLP里去掉无监督任务是否还行得通。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_fig2.png" alt="Figure 2 (论文原图, 第13页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第13页)</figcaption>
+</figure></p>
+<p><strong>关键发现如下：</strong></p>
+<p>首先，<strong>多任务预训练加微调的效果，和纯无监督预训练的基线几乎打平</strong>（GLUE 83.11 对 83.28，SuperGLUE 71.03 对 71.36）。换句话说，微调这一步能够&quot;抹平&quot;多任务混合比例没调好带来的损失。这是个很实用的结论——你不必过分纠结各任务的混合比例。</p>
+<p>其次，<strong>留一法的表现只是略微下降</strong>（GLUE 81.98，SuperGLUE 甚至达到 71.68）。这说明一个在多种任务上训练过的模型，仍然能很好地适应它从未见过的新任务。也就是说，<strong>多任务预训练不会造成严重的任务干扰</strong>。</p>
+<p>最后，<strong>纯监督多任务预训练在几乎所有任务上都明显更差</strong>，唯一的例外是翻译任务（EnFr 甚至达到 40.13，超过基线的 39.82）。这暗示：翻译任务从（英语）预训练中获益较少，而其他任务则高度依赖无监督预训练。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多任务预训练后再微调，效果与纯无监督预训练基线相当（GLUE 83.11 vs 83.28）</span> | <span class="highlight-tag">留一法证明多任务预训练不会造成严重的任务干扰，模型能适应未见过的新任务</span> | <span class="highlight-tag">纯监督多任务预训练在多数任务上更差，唯独翻译任务例外——说明翻译对英语预训练依赖较低</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多任务预训练+微调 GLUE 83.11 / SuperGLUE 71.03</span> | <span class="data-tag">留一法 GLUE 81.98 / SuperGLUE 71.68</span> | <span class="data-tag">纯监督多任务预训练 GLUE 79.93 / EnFr 40.13（唯一超过基线）</span> | <span class="data-tag">预训练采用示例比例混合，人工数据集上限 K=2^19</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                规模化：给你4倍算力，你该怎么花？
+            </h3>
+            <div class="section-content"><p>机器学习界有个著名的观点叫&quot;苦涩的教训&quot;（bitter lesson）：<strong>那些能利用更多算力的通用方法，最终总会战胜依赖人工精巧设计的方法。</strong> 近年NLP的迁移学习也一再印证了这一点——把规模做大，往往比精心设计技巧更管用。</p>
+<p>但&quot;做大&quot;有很多种做法。作者把问题具体化为一个非常接地气的追问：<strong>&quot;假如你突然多拿到了4倍的算力，你应该怎么用它？&quot;</strong></p>
+<p>作者从2.2亿参数的基线模型出发，考虑了几条不同的路径：</p>
+<ul class="md-list">
+<li><strong>训练4倍的步数</strong>（模型不变，训得更久）</li>
+<li><strong>用2倍大的模型训练2倍的步数</strong></li>
+<li><strong>用4倍大的模型训练基线步数</strong></li>
+<li><strong>把批次大小扩大4倍</strong>（可能因为并行更高效而训练更快）</li>
+<li><strong>集成（ensemble）4个独立训练的模型</strong></li>
+</ul>
+<p>这里有个巧妙之处：由于C4语料库实在太大，<strong>即使训练到2^23步都还没跑完一遍数据</strong>。所以增加训练步数，本质上就等于让模型看到更多新数据。</p>
+<p><strong>实验结果告诉我们几件事：</strong></p>
+<p>第一，<strong>增加训练时间和模型规模都能稳定地提升效果</strong>，这毫不意外。训4倍步数和用4倍批次大小之间没有明显赢家，但两者都有益。</p>
+<p>第二，<strong>增大模型规模带来的提升，通常比单纯延长训练时间更明显。</strong> 有趣的是，&quot;2倍模型训2倍时间&quot;和&quot;4倍模型训基线时间&quot;效果差不多——说明<strong>扩大模型和延长训练是互补的两条路</strong>。</p>
+<p>第三，<strong>集成是一条正交且有效的路径。</strong> 在CNN/DM摘要、英德翻译、英罗翻译这几个任务上，集成4个完全独立训练的模型显著超过了所有其他扩展方式。而更省钱的做法——共享同一个预训练模型、只单独微调出4个版本再集成——也能明显超过单模型。唯一的例外是SuperGLUE，两种集成方式都没能显著超过基线。</p>
+<p><strong>一个重要提醒是：不同扩展方式各有取舍。</strong> 大模型会让后续微调和推理都变贵；而小模型多训一会儿的成本，如果被应用到很多下游任务上，其实是被摊薄了。选择哪条路，取决于你最终打算怎么用这个模型。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">"苦涩的教训"：能利用算力的通用方法终将胜出，规模化在NLP中反复被验证</span> | <span class="highlight-tag">扩大模型规模比单纯延长训练时间提升更明显，且两者互补</span> | <span class="highlight-tag">集成是正交且有效的扩展手段，在翻译和摘要任务上尤其突出，但对SuperGLUE无明显帮助</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基线模型 2.2亿参数，预训练 2^19 步、微调 2^18 步</span> | <span class="data-tag">1×size 4×训练步数：GLUE 85.33 / SQuAD 82.45</span> | <span class="data-tag">2×size 2×训练步数：GLUE 86.18 / SuperGLUE 77.18（表内最高）</span> | <span class="data-tag">4×size 1×训练步数：SuperGLUE 78.04（表内最高）</span> | <span class="data-tag">4×集成：CNN/DM ROUGE 20.10、EnFr BLEU 40.53（部分任务最高）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                集大成：把所有经验组合成最终的T5
+            </h3>
+            <div class="section-content"><p>走到这一步，作者把整个系统性研究得到的经验全部汇总起来，去挑战&quot;迁移学习到底能走多远&quot;这个终极问题。他们从基线出发，做了以下几处关键改动：</p>
+<p><strong>训练目标。</strong> 换用&quot;span损坏&quot;目标（灵感来自SpanBERT），平均损坏长度为3，破坏原序列的15%。这个目标不仅效果略好，而且因为目标序列更短，计算上更省。</p>
+<p><strong>训练更久。</strong> 基线的预训练量其实很小——只有BERT的四分之一、XLNet的十六分之一、RoBERTa的六十四分之一。好在C4足够大，作者把预训练拉长到<strong>100万步、批次2^11个长度512的序列，总计约1万亿个token（是基线的32倍）</strong>。之所以坚持用C4而不用效果更好的小数据集，是因为在1万亿token的训练里，那些小数据集会被重复几百遍，而前面已经证明重复是有害的。</p>
+<p><strong>多种模型尺寸。</strong> 为了兼顾不同算力场景，作者训练了一系列尺寸：</p>
+<ul class="md-list">
+<li><strong>Small</strong>：约6000万参数</li>
+<li><strong>Base</strong>：约2.2亿参数（基线）</li>
+<li><strong>Large</strong>：约7.7亿参数（编码器解码器都类似BERT-Large）</li>
+<li><strong>3B</strong>：约28亿参数</li>
+<li><strong>11B</strong>：约110亿参数</li>
+</ul>
+<p>值得一提的是，作者特意通过放大前馈网络维度dff来扩大模型，因为现代加速器（如TPU）对Transformer前馈层里那种大规模密集矩阵乘法效率最高。</p>
+<p><strong>多任务预训练。</strong> 采用前面验证过的&quot;无监督+监督混合预训练再微调&quot;策略，好处是能在整个训练过程中监控下游表现，而不只是微调阶段。</p>
+<p><strong>其他工程细节。</strong> 对GLUE和SuperGLUE的各个任务单独微调（用更小的批次8以防过拟合、每1000步存一次checkpoint）；对长输出任务（翻译、摘要）用束搜索（beam width=4）。</p>
+<p><strong>最终成果非常亮眼：在考察的24个任务中，有18个刷新了当时的最优纪录。</strong> 不出所料，110亿参数的模型在所有任务上都表现最佳，<strong>扩展到110亿参数是取得最佳成绩最关键的因素。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5最终采用span损坏目标、C4数据集、多任务预训练，训练量达1万亿token（基线的32倍）</span> | <span class="highlight-tag">训练了从6000万到110亿参数的五个尺寸，扩展到11B是取得最佳成绩的关键</span> | <span class="highlight-tag">在24个任务中的18个上刷新了当时（2019年10月）的最优纪录</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">span损坏目标：平均span长度3、破坏率15%</span> | <span class="data-tag">预训练100万步，批次2^11，序列长512，共约1万亿token</span> | <span class="data-tag">五个尺寸：Small 6000万、Base 2.2亿、Large 7.7亿、3B 28亿、11B 110亿</span> | <span class="data-tag">GLUE和SuperGLUE微调批次降至8，每1000步存checkpoint</span> | <span class="data-tag">束搜索 beam=4，长度惩罚α=0.6</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                逐项战报：T5在各大基准上的表现
+            </h3>
+            <div class="section-content"><p>让我们逐个看看T5在各大基准上的成绩单（详见表14）。</p>
+<p><strong>GLUE：</strong> T5-11B取得了 <strong>90.3 的平均分</strong>，创下新纪录。特别是在自然语言推理任务MNLI、RTE、WNLI上大幅领先。RTE和WNLI历来是机器落后于人类的地方（人类分别为93.6和95.9），而T5在WNLI上达到94.5，已经超过了人类水平。值得注意的是，T5-11B是提交到GLUE的最大模型，但很多最好的对手（如ALBERT）用了大量集成（6到17个模型），实际推理成本可能比单个T5-11B更高。</p>
+<p><strong>SQuAD：</strong> 在Exact Match分数上超过前最优（ALBERT）超过一分。不过要注意，SQuAD是个三年多的老基准，最近的提升都只有零点几个百分点。而且人类在EM和F1上的成绩分别只有82.30和91.22，T5-11B已达到91.26/96.22，<strong>已经全面超过人类，进一步提升是否还有意义值得怀疑。</strong></p>
+<p><strong>SuperGLUE：</strong> 这是最令人兴奋的地方。T5把最优成绩从84.6大幅提升到 <strong>88.9</strong>，<strong>几乎追平了人类的89.8</strong>。SuperGLUE当初就是为了设计出&quot;现有系统解不了、但受过大学教育的英语母语者能解&quot;的任务。有趣的是，在阅读理解任务（MultiRC和ReCoRD）上T5大幅超过人类，这可能说明这些任务的评测指标偏向机器；但在COPA和WSC上人类是100%准确率，明显强于T5——说明<strong>在低资源场景下，仍有一些语言任务是模型难以攻克的。</strong></p>
+<p><strong>WMT翻译：</strong> 这里T5没能拿下任何一项最优。作者坦诚原因可能在于只用了纯英语的无监督数据集。而最好的翻译结果大多用了回译（backtranslation）这种复杂的数据增强，甚至跨语言无监督训练。<strong>这说明单靠规模和英语预训练，还不足以匹敌这些更精巧的方法。</strong></p>
+<p><strong>CNN/DM摘要：</strong> T5达到最优，但主要体现在ROUGE-2上。作者也客观指出，ROUGE分数的提升未必对应更连贯的摘要，不过实际生成的摘要确实连贯且大体正确（附录C给出了未经挑选的例子）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_1.png" alt="一张横向对比条形图，展示T5-11B与人类基准在GLUE、SuperGLUE、SQuAD、翻译、摘要各任务上的得分对比，用不同颜色区分模型超过人类和落后人类的任务" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张横向对比条形图，展示T5-11B与人类基准在GLUE、SuperGLUE、SQuAD、翻译、摘要各任务上的得分对比，用不同颜色区分模型超过人类和落后人类的任务</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GLUE平均分90.3创新高，WNLI上达94.5超过人类水平</span> | <span class="highlight-tag">SuperGLUE从84.6大幅提升到88.9，几乎追平人类的89.8</span> | <span class="highlight-tag">SQuAD全面超过人类，但翻译任务未夺得任何最优——纯英语预训练是短板</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">T5-11B GLUE 90.3（前最优89.4）</span> | <span class="data-tag">T5-11B SQuAD EM 91.26 / F1 96.22（人类82.30 / 91.22）</span> | <span class="data-tag">T5-11B SuperGLUE 88.9（前最优84.6，人类89.8）</span> | <span class="data-tag">翻译：EnDe 32.1 / EnFr 43.4 / EnRo 28.1（均未夺最优）</span> | <span class="data-tag">CNN/DM ROUGE-2 21.55（最优）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                规模不是全部：拆解T5成功的原因
+            </h3>
+            <div class="section-content"><p>既然规模化贡献这么大，一个自然的问题冒出来了：<strong>T5的强大到底有多少来自&quot;变大&quot;，又有多少来自我们那些非规模化的设计改进？</strong></p>
+<p>为了精确回答这个问题，作者做了一个巧妙的对照实验，比较三个配置：</p>
+<ol class="md-list" start="1">
+<li><strong>标准基线</strong>：预训练约340亿token；</li>
+<li><strong>baseline-1T</strong>：同样的基线模型，但预训练量拉到1万亿token（和T5一样多）；</li>
+<li><strong>T5-Base</strong>：既训了1万亿token，又用上了所有非规模化的改进（span目标、多任务预训练等）。</li>
+</ol>
+<p>这里的关键在于：baseline-1T和T5-Base之间的<strong>唯一差别，就是那些非规模化的改进</strong>。所以对比它们，就能干净地量化出&quot;设计经验&quot;到底值多少。</p>
+<p><strong>结果很有说服力（见表15）：</strong> baseline-1T确实比基线好（GLUE 84.80 对 83.28），印证了&quot;多训有用&quot;。但<strong>T5-Base在所有下游任务上都明显超过baseline-1T</strong>（GLUE 85.97、SQuAD 85.44）。</p>
+<p>这说明一个重要结论：<strong>规模并不是T5成功的唯一因素。</strong> 那些看似琐碎的设计改进——换用span目标、多任务预训练、更好的微调策略——叠加起来贡献了实实在在的提升。作者甚至猜测，更大的模型可能不只受益于尺寸，同样受益于这些非规模化因素。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">通过baseline / baseline-1T / T5-Base三方对照，干净地分离出规模化与设计改进的贡献</span> | <span class="highlight-tag">T5-Base在所有任务上明显超过同等训练量的baseline-1T，证明规模不是唯一因素</span> | <span class="highlight-tag">非规模化的设计改进（span目标、多任务预训练、微调策略）叠加贡献显著</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Baseline（约340亿token）：GLUE 83.28 / SQuAD 80.88</span> | <span class="data-tag">Baseline-1T（1万亿token）：GLUE 84.80 / SQuAD 83.01</span> | <span class="data-tag">T5-Base（1万亿token + 设计改进）：GLUE 85.97 / SQuAD 85.44</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                核心结论回顾：作者从整个研究中学到了什么
+            </h3>
+            <div class="section-content"><p>在漫长的系统性研究之后，作者对最重要的发现做了一次高度浓缩的总结。这些结论就像一张&quot;迁移学习实践指南&quot;，告诉你哪些路值得走、哪些不值得。</p>
+<p><strong>关于文本到文本框架：</strong> 这个统一框架用同一套损失函数和解码流程，就能训练一个模型处理各种文本任务——生成式（摘要）、分类式（自然语言推理）、甚至回归式（STS-B语义相似度）。尽管简单，它的表现却能媲美专门设计的架构，配合规模化更是刷新了最优成绩。</p>
+<p><strong>关于架构：</strong> 尽管很多工作尝试过Transformer的各种变体，但作者发现<strong>原始的编码器-解码器结构在文本到文本框架里效果最好</strong>。虽然它的参数量是仅编码器（如BERT）或仅解码器（语言模型）架构的两倍，但计算成本相近。而且共享编码器和解码器的参数几乎不掉性能，却能把参数量减半。</p>
+<p><strong>关于无监督目标：</strong> 大多数&quot;去噪&quot;目标（训练模型重建被随机破坏的文本）在文本到文本设置下表现相近。因此作者建议<strong>优先选择目标序列较短的目标</strong>，这样预训练计算效率更高。</p>
+<p><strong>关于数据集：</strong> 作者引入了C4（Colossal Clean Crawled Corpus），从Common Crawl网页数据启发式清洗而来。在少数任务上，用领域内数据预训练确实能提升效果，但限定单一领域通常会让数据集变小；而数据集小到被反复重复时，性能会退化。<strong>这就是为什么要用C4这样又大又多样的数据集。</strong></p>
+<p><strong>关于训练策略：</strong> 微调时更新全部参数，比那些只更新少量参数的方法效果更好（虽然更贵）。多任务学习的核心难题是设置各任务的混合比例，作者没找到任何混合策略能超过&quot;无监督预训练+监督微调&quot;的基本套路，但发现在混合任务上预训练后再微调，效果与纯无监督预训练相当。</p>
+<p><strong>关于规模化：</strong> 更多数据、更大模型、模型集成，每一种都能显著提升效果。但小模型多训数据往往比不上大模型少训几步。集成同样是提升手段，且完全独立训练的模型集成效果最好。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">原始编码器-解码器结构在文本到文本框架里效果最好，共享参数可减半参数量而几乎不掉性能</span> | <span class="highlight-tag">大多数去噪目标效果相近，应优先选目标序列短的以提升计算效率</span> | <span class="highlight-tag">更新全部参数的微调优于只更新少量参数；没有混合策略能超过"无监督预训练+监督微调"</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">编码器-解码器参数量是BERT类的2倍，但计算成本相近</span> | <span class="data-tag">C4来自Common Crawl的启发式清洗文本</span> | <span class="data-tag">T5总训练量超过1万亿token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                展望与开放资源：未解之题与对社区的贡献
+            </h3>
+            <div class="section-content"><p>在文章结尾，作者坦诚地列出了几个尚未解决、值得后续研究的方向——这部分往往比结论更有启发性。</p>
+<p><strong>大模型的不便。</strong> &quot;更大更好&quot;虽然是个稳定的规律，但现实中总有需要小模型的场景，比如客户端推理、联邦学习。更重要的是，迁移学习最有价值的应用之一是低资源任务，而低资源任务往往同时也缺算力。所以作者<strong>呼吁研究如何用更便宜的模型达到更强性能</strong>，方向包括知识蒸馏、参数共享、条件计算等。</p>
+<p><strong>更高效的知识提取。</strong> 预训练的目标是给模型注入通用&quot;知识&quot;。但&quot;去噪损坏文本&quot;这种做法可能并不高效——毕竟需要先训练1万亿token才行。作者提到有并行工作通过&quot;区分真实文本和机器生成文本&quot;来提升效率（即后来的ELECTRA思路）。</p>
+<p><strong>形式化任务间的相似性。</strong> 作者观察到用领域内数据预训练能提升效果（比如SQuAD来自维基百科）。但目前这只是基于粗浅观察，<strong>如果能严格定义预训练任务和下游任务的&quot;相似度&quot;，就能更有原则地选择数据来源。</strong></p>
+<p><strong>语言无关的模型。</strong> 作者对纯英语预训练在翻译任务上不够好感到&quot;失望&quot;，希望未来研究<strong>能不受语言限制地完成NLP任务的模型</strong>——毕竟英语并非世界上大多数人的母语。</p>
+<p><strong>最后，也是最实在的贡献：</strong> 作者开源了全部代码、C4数据集、以及每个T5变体的预训练权重，极大方便了后续研究的复现、扩展和应用。正是这种开放，让T5成为后续无数NLP工作的基石。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_2.png" alt="一张展示T5开源生态的示意图，中心是T5模型，四周辐射出代码库、C4数据集、五种尺寸的预训练权重，以及下游的复现、扩展、应用等使用场景" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展示T5开源生态的示意图，中心是T5模型，四周辐射出代码库、C4数据集、五种尺寸的预训练权重，以及下游的复现、扩展、应用等使用场景</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">呼吁研究更便宜的模型（蒸馏、参数共享、条件计算），让迁移学习在低资源场景发挥价值</span> | <span class="highlight-tag">去噪目标可能不是高效的知识注入方式，需1万亿token才行，未来应探索更高效方法</span> | <span class="highlight-tag">开源代码、C4数据集和所有T5预训练权重，成为后续NLP研究的重要基石</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">低资源任务往往同时缺数据和算力</span> | <span class="data-tag">并行工作通过区分真实/机器生成文本提升预训练效率（ELECTRA思路）</span> | <span class="data-tag">开源全部代码、C4数据集及五个尺寸的预训练权重</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                任务如何被翻译成统一的文本格式：从原始样本看T5的巧思
+            </h3>
+            <div class="section-content"><p>在前面我们已经知道T5的核心思想是&quot;文本进、文本出&quot;。但这句话听起来简单，落到具体任务上到底长什么样？这一节我们直接看论文附录里的真实样本，帮你把抽象概念变成看得见摸得着的东西。</p>
+<p><strong>核心做法：给每个任务加一个&quot;任务前缀&quot;，然后把答案也写成一句话。</strong></p>
+<p>先看几个典型例子，你会立刻理解这个框架有多&quot;暴力地统一&quot;：</p>
+<p><strong>1. 阅读理解（MultiRC / SQuAD）</strong></p>
+<p>以SQuAD为例。原始输入是一个问题加一段上下文，模型要从中找出答案。T5把它改造成：</p>
+<pre class="code-block"><code>
+输入：question: What does increased oxygen concentrations in the patient&#x27;s lungs displace? context: Hyperbaric medicine uses special oxygen chambers...
+输出：carbon monoxide
+</code></pre>
+<p>注意，<strong>即便答案本来是从原文中&quot;抽取&quot;的一小段，T5也不去标注起止位置，而是直接把这段文字&quot;生成&quot;出来</strong>。换句话说，抽取式问答被改造成了生成式问答。这就是文本到文本框架的威力——它不关心任务原本的技术形态，一律当成&quot;读一段话、写一段话&quot;来处理。</p>
+<p><strong>2. 词义判断（WiC）</strong></p>
+<p>这个任务是判断同一个词在两句话里是不是同一个意思。原本是个是非题（标签0或1），T5的处理是：</p>
+<pre class="code-block"><code>
+输入：wic pos: N sentence1: It was the deliberation of his act... sentence2: The deliberations of the jury... word: deliberation
+输出：False
+</code></pre>
+<p><strong>关键点：是非题的答案不再是数字0/1，而是英文单词&quot;True&quot;或&quot;False&quot;。</strong> 模型不是在做分类，而是在&quot;写出&quot;这个词。</p>
+<p><strong>3. 指代消解（WSC）</strong></p>
+<p>判断代词&quot;it&quot;指代的是句中哪个名词。T5用星号把目标代词标记出来，然后让模型直接输出它指代的词：</p>
+<pre class="code-block"><code>
+输入：wsc: The stable was very roomy... which made *it* pleasant and airy.
+输出：stable
+</code></pre>
+<p><strong>4. 翻译（WMT英语→德语/法语/罗马尼亚语）</strong></p>
+<p>翻译本来就是文本进文本出，最自然：</p>
+<pre class="code-block"><code>
+输入：translate English to German: &quot;Luigi often said to me that he never wanted the brothers to end up in court,&quot; she wrote.
+输出：&quot;Luigi sagte oft zu mir, dass er nie wollte, dass die Brüder vor Gericht landen&quot;, schrieb sie.
+</code></pre>
+<p><strong>5. 摘要（CNN/Daily Mail）</strong></p>
+<p>加上&quot;summarize:&quot;前缀，输入一整篇新闻，输出几句话的摘要。</p>
+<p><strong>为什么这个设计如此重要？</strong></p>
+<p>直觉上，你可能觉得把是非题的答案写成&quot;True&quot;很别扭——为什么不直接用一个分类头输出0或1？原因在于<strong>统一性带来的巨大好处</strong>：</p>
+<ul class="md-list">
+<li>同一个模型、同一套损失函数（就是普通的最大似然，即预测下一个词），可以处理翻译、分类、问答、摘要等所有任务，不需要为每个任务单独设计输出层。</li>
+<li>迁移学习时，预训练和微调用的是完全相同的机制，衔接非常顺滑。</li>
+<li>想加一个新任务？只要设计一个任务前缀，把数据整理成文本对就行。</li>
+</ul>
+<p>本质上，<strong>T5把整个NLP世界都翻译成了同一种&quot;语言&quot;——自然语言本身</strong>。这正是为什么它能在后续几十组对照实验中做到&quot;变量单一、可比性强&quot;的前提条件。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">抽取式问答（如SQuAD）被改造成生成式：模型不标注答案位置，而是直接把答案文字生成出来</span> | <span class="highlight-tag">是非题的答案用英文单词'True'/'False'表示，而非数字标签，让所有任务共享同一套文本生成机制</span> | <span class="highlight-tag">每个任务通过一个'任务前缀'（如translate、summarize、wic）来区分，模型据此判断该做什么</span> | <span class="highlight-tag">统一格式让同一模型、同一损失函数处理所有任务，是后续大规模对照实验可比性的基础</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">论文附录D展示了MultiRC、WiC、WSC/DPR、CNN/Daily Mail、SQuAD、WMT英德/英法/英罗等任务的原始输入与处理后格式</span> | <span class="data-tag">WMT翻译任务覆盖英语到德语、法语、罗马尼亚语三个方向</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                读懂大表：一张表看尽所有对照实验的分项成绩
+            </h3>
+            <div class="section-content"><p>论文最有分量的部分，是附录E那张覆盖所有任务、所有实验的巨型成绩表（Table 16）。它把正文里被压缩过的每一组对比，都还原成了每个任务上的具体分数。这一节我们不逐行念数字，而是教你<strong>怎么读这张表，以及从中能读出哪些扎实的结论</strong>。</p>
+<p><strong>先说表的结构。</strong> 每一行是一次实验配置，带星号（⋆）的行是&quot;基线模型&quot;（Baseline，在正文3.1节定义），是所有对比的参照点。列则分成三大块：GLUE（自然语言理解）、SuperGLUE（更难的理解任务）、WMT（翻译），每一块下面又细分成很多具体任务和指标（准确率Acc、F1、相关系数、BLEU、ROUGE的R-1/R-2/R-L等）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_3.png" alt="一张示意图，展示一个大型实验结果表格的结构，左侧标注实验配置行，顶部分成GLUE、SuperGLUE、WMT三大列块，每块下有多个子任务列，其中一行用星号高亮标注为基线模型，配色专业清爽" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示一个大型实验结果表格的结构，左侧标注实验配置行，顶部分成GLUE、SuperGLUE、WMT三大列块，每块下有多个子任务列，其中一行用星号高亮标注为基线模型，配色专业清爽</figcaption>
+</figure></p>
+<p><strong>关键读法一：基线的稳定性。</strong> 表里给了基线模型的标准差。比如整体平均分83.28，标准差只有0.235。这个数字很重要——<strong>它告诉我们，只有当两个配置的分差明显大于这个波动范围时，才值得下结论说&quot;谁更好&quot;</strong>。这是科学做对比的底线，也是这篇论文可信度的来源。</p>
+<p><strong>关键读法二：不预训练的代价有多大。</strong> 对比&quot;No pre-training&quot;这一行，整体平均只有66.22，而基线是83.28，差了整整17分。更极端的是某些任务：</p>
+<ul class="md-list">
+<li>CoLA（语法可接受性判断）的MCC分数，从基线的53.84暴跌到12.29。</li>
+<li>WSC（指代消解）的准确率，从68.16掉到17.95。</li>
+</ul>
+<p>换句话说，<strong>在数据稀缺、任务困难的场景里，预训练几乎是&quot;从会到不会&quot;的分水岭</strong>。</p>
+<p><strong>关键读法三：架构对比一目了然（Table 2的行）。</strong></p>
+<ul class="md-list">
+<li>编码器-解码器 + 去噪目标（基线）：83.28</li>
+<li>共享参数的编码器-解码器：82.81（几乎不掉分，但参数量减半）</li>
+<li>只有6层的编码器-解码器：80.88</li>
+<li>纯语言模型（decoder-only）+ 去噪：74.70</li>
+<li>前缀语言模型 + 去噪：81.82</li>
+</ul>
+<p>结论很清楚：<strong>编码器-解码器架构最强，纯语言模型架构明显偏弱</strong>。</p>
+<p><strong>关键读法四：破坏率与span长度（Table 6、7的行）。</strong></p>
+<ul class="md-list">
+<li>破坏率10%→82.82，15%→83.28，25%→83.00，50%→81.27。可见15%附近是甜点区，太高会掉分。</li>
+<li>平均span长度2→83.54，3→83.49，5→83.40，10→82.85。适中的span长度略优，过长会略微变差。</li>
+</ul>
+<p><strong>关键读法五：规模化的威力（Table 13的行）。</strong> 这是全表最激动人心的部分：</p>
+<ul class="md-list">
+<li>基线：83.28</li>
+<li>训练步数×4：85.33</li>
+<li>批量大小×4：84.60</li>
+<li>模型×2 + 步数×2：86.18</li>
+<li>模型×4 + 步数×1：85.91</li>
+<li>4个模型集成：84.77</li>
+</ul>
+<p><strong>无论你把算力花在&quot;训练更久&quot;还是&quot;模型更大&quot;上，成绩都会实打实地提升。</strong> 这印证了那句著名的&quot;苦涩的教训&quot;（Sutton, 2019）——规模往往比精巧的技巧更能带来长期收益。</p>
+<p>这张表的价值在于，它把正文里的每一句结论都变成了可核对的数字。任何人想质疑或复现，都能从这里找到依据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">带星号的行是基线模型，是所有对比的参照点；基线整体平均83.28，标准差仅0.235</span> | <span class="highlight-tag">不做预训练的代价巨大：整体从83.28跌到66.22，CoLA从53.84暴跌至12.29，WSC从68.16掉到17.95</span> | <span class="highlight-tag">编码器-解码器架构最强（83.28），纯语言模型架构明显偏弱（74.70）</span> | <span class="highlight-tag">规模化全面有效：模型×2+步数×2达到86.18，是单因素改动中提升最明显的方向</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基线整体平均83.28，标准差0.235；无预训练66.22</span> | <span class="data-tag">架构对比：共享参数编码器-解码器82.81，6层编码器-解码器80.88，纯语言模型74.70，前缀LM 81.82</span> | <span class="data-tag">破坏率10%/15%/25%/50%分别为82.82/83.28/83.00/81.27</span> | <span class="data-tag">span长度2/3/5/10分别为83.54/83.49/83.40/82.85</span> | <span class="data-tag">规模化：步数×4达85.33，批量×4达84.60，模型×2+步数×2达86.18，模型×4达85.91，4模型集成84.77</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                数据集与多任务策略的量化细节：从大表里挖出的实用结论
+            </h3>
+            <div class="section-content"><p>上一节讲了怎么读这张大表，这一节我们聚焦两个前文提到过、但需要具体数字来落地的话题：<strong>用什么数据预训练</strong>和<strong>多任务混合怎么配比</strong>。这些数字都来自同一张Table 16，因此可以和前面的结论交叉验证，不会自相矛盾。</p>
+<p><strong>一、预训练数据集的对比（Table 8的行）</strong></p>
+<p>作者用完全相同的模型和训练量，只换预训练数据来源，结果如下：</p>
+<ul class="md-list">
+<li>C4（作者自建、经过清洗的语料）：83.28</li>
+<li>C4未过滤版：81.46</li>
+<li>类RealNews（新闻）：83.83</li>
+<li>类WebText（高质量网页）：84.03</li>
+<li>纯Wikipedia：81.85</li>
+<li>Wikipedia + 图书语料（TBC）：83.65</li>
+</ul>
+<p>从中能读出两个要点：</p>
+<p><strong>要点1：清洗很关键。</strong> C4经过启发式过滤后（83.28）明显好于未过滤版（81.46），说明<strong>去掉网页里的垃圾内容确实值得</strong>。</p>
+<p><strong>要点2：领域相关的数据在对应任务上更强，但通用大数据更稳。</strong> 类WebText和类RealNews在某些任务上略高于C4，但这些高质量数据集规模有限。C4的优势在于它足够大、足够杂，能支撑长时间训练而不重复。这引出了下一个话题。</p>
+<p><strong>二、数据重复的危害（Table 9的行）</strong></p>
+<p>作者故意把数据集截断，逼模型在小数据上反复训练，看会发生什么：</p>
+<ul class="md-list">
+<li>完整数据集：83.28</li>
+<li>2²⁹ tokens（重复64次）：82.87</li>
+<li>2²⁷ tokens（重复256次）：82.62</li>
+<li>2²⁵ tokens（重复1024次）：79.55</li>
+<li>2²³ tokens（重复4096次）：76.34</li>
+</ul>
+<p><strong>规律非常清晰：重复次数越多，成绩越差。</strong> 上面这张图（Figure 6）画的正是这个现象——在小数据集上，训练损失一开始下降得更快（因为模型开始&quot;背题&quot;了），但这种记忆并不能泛化到下游任务上。<strong>直觉上，让模型反复看同一批数据，它学到的是&quot;记住&quot;而非&quot;理解&quot;。</strong> 这也从反面证明了拥有一个像C4这样的超大语料的价值。</p>
+<p><strong>三、多任务混合的配比（Table 11、12的行）</strong></p>
+<p>当你想让一个模型同时学多个任务时，一个现实问题是：各任务的数据量差别很大（翻译有海量数据，某些理解任务只有几千条）。如果不加控制，模型会被大任务&quot;淹没&quot;。作者对比了几种配比策略：</p>
+<ul class="md-list">
+<li>基线（先无监督预训练，再单任务微调）：83.28</li>
+<li>纯多任务训练（等比例混合，Equal）：76.13——明显偏低，因为小任务被大任务压制</li>
+<li>按样本比例混合（Examples-proportional，限制上限K）：随K取值在79.83到81.67之间波动</li>
+<li>温度调节混合（Temperature-scaled，T=2）：81.90</li>
+<li>多任务预训练 + 微调：83.11——几乎追平基线</li>
+</ul>
+<p><strong>核心结论：单纯把所有任务混在一起训练，比不上&quot;先无监督预训练再微调&quot;的经典流程。</strong> 但如果把多任务当成预训练阶段，之后再针对每个任务微调，就能几乎追平最佳成绩。<strong>换句话说，多任务学习本身不是万能药，它更适合当作一种预训练手段，而不是替代微调。</strong></p>
+<p>这几组数字合在一起，勾勒出T5在数据和训练策略上的最佳实践：<strong>用大而干净的语料（C4）、避免重复、采用预训练+微调的经典两段式流程。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据清洗有效：C4过滤版83.28优于未过滤版81.46</span> | <span class="highlight-tag">数据重复严重伤害泛化：重复4096次时成绩从83.28跌至76.34，训练损失下降更快只是模型在'背题'</span> | <span class="highlight-tag">等比例多任务训练（76.13）明显弱于预训练+微调（83.28），多任务更适合作为预训练手段</span> | <span class="highlight-tag">多任务预训练+微调达到83.11，几乎追平基线，说明经典两段式流程仍是最优</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数据集对比：C4 83.28，未过滤81.46，类RealNews 83.83，类WebText 84.03，Wikipedia 81.85，Wiki+TBC 83.65</span> | <span class="data-tag">数据重复：完整83.28，重复64次82.87，256次82.62，1024次79.55，4096次76.34</span> | <span class="data-tag">多任务配比：等比例76.13，温度T=2为81.90，多任务预训练+微调83.11</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                站在文献之林：T5用到了哪些前人成果
+            </h3>
+            <div class="section-content"><p>一篇如此系统的实证研究，背后是整个NLP社区多年积累的成果。这一节我们梳理T5真正依赖和对比的关键文献，帮你把它放进技术发展的脉络里理解。为避免误导，下面只列出论文中明确引用、且归属可核实的工作。</p>
+<p><strong>一、架构与预训练的直接源头</strong></p>
+<ul class="md-list">
+<li><strong>Transformer（Vaswani et al., 2017，《Attention is all you need》）</strong>：T5的骨架就是标准的编码器-解码器Transformer。没有它就没有这一切。</li>
+<li><strong>BERT（Devlin et al., 2018）</strong>：提出了基于掩码的双向预训练，是T5&quot;去噪目标&quot;最重要的灵感来源。在Table 4、Table 5中，&quot;BERT-style&quot;就是作为对照目标出现的。</li>
+<li><strong>MASS（Song et al., 2019）</strong>：一种掩码序列到序列的预训练方法，在Table 5中作为对照目标之一（得分82.32）。</li>
+<li><strong>GPT系列（Radford et al., 2018；Radford et al., 2019，《Language models are unsupervised multitask learners》）</strong>：纯语言模型路线的代表，对应T5中&quot;language model&quot;架构的对照。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_4.png" alt="一张技术谱系图，中心是T5，向外连接到Transformer、BERT、GPT、MASS等前驱工作，用箭头标注继承关系，风格类似学术演化树，配色简洁专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张技术谱系图，中心是T5，向外连接到Transformer、BERT、GPT、MASS等前驱工作，用箭头标注继承关系，风格类似学术演化树，配色简洁专业</figcaption>
+</figure></p>
+<p><strong>二、评测基准的来源</strong></p>
+<ul class="md-list">
+<li><strong>GLUE（Wang et al., 2018）</strong>：多任务自然语言理解基准，T5在GLUE上做主要评测。</li>
+<li><strong>SuperGLUE（Wang et al., 2019b，《SuperGLUE: A stickier benchmark...》）</strong>：GLUE的加强版，包含更难的任务。注意，<strong>SuperGLUE的第一作者是Alex Wang，不是某些资料里误标的其他人</strong>。</li>
+<li><strong>SQuAD（Rajpurkar et al., 2016）</strong>：经典阅读理解基准。</li>
+<li><strong>WMT翻译评测</strong>：英德、英法、英罗翻译分别来自WMT 2014/2015/2016等系列（Bojar et al.等）。</li>
+<li>具体子任务如BoolQ（Clark et al., 2019）、WiC（Pilehvar &amp; Camacho-Collados, 2018）、CB（De Marneff et al., 2019）、ReCoRD（Zhang et al., 2018）、WSC（Levesque et al., 2012）等，都在参考文献中明确列出。</li>
+</ul>
+<p><strong>三、训练与优化的工具</strong></p>
+<ul class="md-list">
+<li><strong>Adafactor（Shazeer &amp; Stern, 2018）</strong>：一种省内存的自适应优化器，让大模型训练更可行。</li>
+<li><strong>SentencePiece（Kudo &amp; Richardson, 2018）</strong>：子词切分工具，T5用它把文本切成token。</li>
+<li><strong>Mesh-TensorFlow（Shazeer et al., 2018）</strong>：支持模型并行的框架，是训练超大模型的工程基础。</li>
+</ul>
+<p><strong>四、迁移学习的方法参照</strong></p>
+<ul class="md-list">
+<li><strong>Adapter层（Houlsby et al., 2019）</strong>：一种参数高效的微调方法，在Table 10中作为对照（不同维度d的成绩从80.52到82.62）。</li>
+<li><strong>渐进解冻（Gradual Unfreezing，源自Howard &amp; Ruder, 2018的ULMFiT思想）</strong>：在Table 10中得分82.50。</li>
+<li><strong>多任务学习综述（Ruder, 2017; Caruana, 1997）</strong>：为多任务实验提供理论背景。</li>
+</ul>
+<p><strong>一个重要的思想引用：</strong></p>
+<p>作者在讨论规模化时引用了Sutton（2019）的&quot;苦涩的教训&quot;（The Bitter Lesson）——<strong>历史反复证明，依靠算力和数据规模的通用方法，长期看往往胜过依赖人工设计的巧妙技巧</strong>。T5的规模化实验正是这一观点的有力佐证。</p>
+<p>把这些文献串起来看，T5并没有发明全新的组件，它的贡献在于<strong>用一个统一框架，把散落各处的技术放到同一个天平上称重</strong>，从而告诉整个社区哪些做法真正有效。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5的骨架是标准Transformer（Vaswani et al., 2017），去噪目标灵感主要来自BERT（Devlin et al., 2018）</span> | <span class="highlight-tag">SuperGLUE的正确出处是Wang et al., 2019b，第一作者为Alex Wang</span> | <span class="highlight-tag">工程基础包括Adafactor优化器、SentencePiece分词器、Mesh-TensorFlow并行框架</span> | <span class="highlight-tag">作者引用Sutton的'苦涩的教训'来支撑'规模优于巧技'的核心观点</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 5中MASS-style得分82.32，BERT-style得分82.96</span> | <span class="data-tag">Table 10中Adapter层不同维度d成绩为80.52到82.62，渐进解冻82.50</span> | <span class="data-tag">评测基准覆盖GLUE、SuperGLUE、SQuAD及WMT英德/英法/英罗翻译</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_23">
+            <h3 class="section-title">
+                <span class="section-num">23</span>
+                站在巨人肩上：T5如何吸收前人研究
+            </h3>
+            <div class="section-content"><p>读完前面的实验细节，你可能会问：<strong>T5到底是凭空发明的，还是站在了别人的肩膀上？</strong> 答案很明确——它是对前人大量工作的系统性整合与再验证。</p>
+<p>本质上，T5这项研究的价值不在于发明某个全新的算法，而在于<strong>把散落在各处的好想法放在同一个公平的天平上称重</strong>。这就像一位美食评论家，不是自己发明新菜，而是用统一的标准去评判几十家餐厅的招牌菜，最后告诉你哪些做法真正值得推广。</p>
+<p>作者在论文中引用了大量奠基性工作，我们可以把它们大致分成几类：</p>
+<p><strong>第一类：迁移学习的理论根基。</strong> 比如 Yosinski 等人（2014）那篇经典的《深度神经网络中的特征有多可迁移？》。这篇文章早在深度学习刚起步时就问了一个关键问题：一个网络在任务A上学到的东西，能多大程度上帮助任务B？这正是T5整个研究要回答的核心问题，只不过T5把它推到了自然语言处理的极致规模。</p>
+<p><strong>第二类：预训练语言模型的直接前辈。</strong> 像 XLNet（Yang 等人，2019）提出的&quot;广义自回归预训练&quot;，StructBERT（Wang 等人，2019）把语言结构信息融入预训练。这些工作和T5是同时代的&quot;竞赛选手&quot;，T5在实验中借鉴并对比了它们的思路。</p>
+<p><strong>第三类：具体的技术组件。</strong> 例如 Wu 等人（2016）的谷歌神经机器翻译系统，为文本到文本的翻译任务提供了范式；Williams 和 Zipser（1989）关于循环神经网络训练的早期算法，则是序列建模的历史源头。</p>
+<p>换句话说，<strong>T5是一次&quot;集大成&quot;式的工作</strong>。它没有假装自己是从零开始的天才，而是诚实地把每一个借鉴来源标注清楚，然后用严格的实验去验证：这些前人的想法，哪些在大规模、统一框架下依然成立？</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5的核心价值是系统整合与公平比较，而非发明全新算法</span> | <span class="highlight-tag">研究建立在迁移学习理论根基（如Yosinski 2014）之上</span> | <span class="highlight-tag">论文诚实标注了每一项技术的来源，体现良好的学术规范</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Yosinski等人（2014）《深度神经网络中的特征有多可迁移？》是迁移学习的经典理论参考</span> | <span class="data-tag">XLNet（Yang等人，2019）、StructBERT（Wang等人，2019）是同时代的对比方法</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_24">
+            <h3 class="section-title">
+                <span class="section-num">24</span>
+                评测基准的家谱：那些考验模型的"考试题"
+            </h3>
+            <div class="section-content"><p>要判断一个语言模型到底强不强，你得有一套公认的&quot;考卷&quot;。T5用来衡量成绩的这些基准测试，本身就是一个庞大的学术生态，值得单独说一说。</p>
+<p><strong>最核心的是SuperGLUE基准。</strong> 它由 Wang 等人（2019）提出，全名叫&quot;一个更黏人的通用语言理解系统基准&quot;（这里的&quot;黏人/stickier&quot;是个双关，因为它的前身叫GLUE，即&quot;胶水&quot;）。为什么要造一个更难的基准？因为原来的GLUE很快就被模型&quot;刷爆&quot;了——机器的成绩甚至超过了人类平均水平。于是研究者们精选了一批更难、更需要真正理解能力的任务，组成了SuperGLUE。</p>
+<p>SuperGLUE并不是单一任务，而是一个&quot;任务大礼包&quot;，里面装着好几种不同类型的考题：</p>
+<ul class="md-list">
+<li><strong>CoLA（语言可接受性判断）</strong>：由 Warstadt 等人（2018）提出，考模型能不能分辨一个句子在语法上是否通顺。这道题特别难，前面的实验里我们看到，如果不做预训练，模型在这项上的表现会断崖式下跌。</li>
+</ul>
+<ul class="md-list">
+<li><strong>MNLI（自然语言推理）</strong>：由 Williams 等人（2017）提出，给模型两个句子，问它们之间是&quot;蕴含&quot;、&quot;矛盾&quot;还是&quot;无关&quot;。这考的是逻辑推理能力。</li>
+</ul>
+<ul class="md-list">
+<li><strong>ReCoRD（常识阅读理解）</strong>：由 Zhang 等人（2018）提出，专门测试模型有没有常识。比如读一段新闻后，能不能填出被挖空的关键实体。</li>
+</ul>
+<p>直觉上，<strong>这些基准就像给模型准备的一套&quot;综合能力测评&quot;</strong>：既有语法题、逻辑题，也有常识题和阅读理解题。一个模型只有在这么多不同类型的考试上都拿高分，我们才敢说它&quot;真正理解&quot;了语言，而不是在某个单项上投机取巧。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6724a83c_img_5.png" alt="一张示意图，展示SuperGLUE基准像一套综合试卷，中央是SuperGLUE标志，周围分支出多个子任务卡片：语法判断CoLA、逻辑推理MNLI、常识阅读ReCoRD、指代消解WSC，每张卡片配一个代表性的小图标，风格简洁清晰，教育科普风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示SuperGLUE基准像一套综合试卷，中央是SuperGLUE标志，周围分支出多个子任务卡片：语法判断CoLA、逻辑推理MNLI、常识阅读ReCoRD、指代消解WSC，每张卡片配一个代表性的小图标，风格简洁清晰，教育科普风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SuperGLUE由Wang等人（2019）提出，是比GLUE更难的综合评测基准</span> | <span class="highlight-tag">它是一个任务集合，涵盖语法、逻辑、常识、阅读理解等多种能力</span> | <span class="highlight-tag">CoLA等任务对预训练特别敏感，是检验模型真实能力的试金石</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SuperGLUE（Wang et al., 2019, arXiv:1905.00537）</span> | <span class="data-tag">CoLA由Warstadt等人（2018）提出，测试语法可接受性</span> | <span class="data-tag">MNLI由Williams等人（2017）提出，测试自然语言推理</span> | <span class="data-tag">ReCoRD由Zhang等人（2018）提出，测试常识阅读理解</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_25">
+            <h3 class="section-title">
+                <span class="section-num">25</span>
+                开放资源：把整套"实验室"交给社区
+            </h3>
+            <div class="section-content"><p>如果说前面的实验发现是这篇论文的&quot;鱼&quot;，那么作者公开的一整套资源，就是他们送给整个社区的&quot;渔具&quot;。这一点，可能是T5影响力如此深远的真正原因。</p>
+<p>作者把三样东西全部开放了出来：</p>
+<p><strong>第一，C4数据集。</strong> 这个从Common Crawl网络爬取数据中精心清洗出来的大规模英文语料库，是所有预训练实验的&quot;燃料&quot;。清洗一个如此大规模的语料库需要巨大的工程量——要过滤掉乱码、去重、剔除低质量内容。作者把这份成果公开，意味着后来的研究者不用再重复这项繁重的苦工。</p>
+<p><strong>第二，预训练好的模型。</strong> 从小到大的各个尺寸的T5模型权重全部可下载。这就像一位大厨不仅公布了菜谱，还直接送你一锅已经熬好的高汤。研究者可以拿来就用，在自己的任务上微调，省下天价的预训练算力成本。</p>
+<p><strong>第三，全部代码。</strong> 从数据处理、模型训练到评测的完整流程代码都开源了。这保证了论文里每一个数字都是<strong>可复现的</strong>——这在实验充斥着大量变量的深度学习领域尤其可贵。</p>
+<p>本质上，<strong>作者做的是一件&quot;降低门槛&quot;的事</strong>。大规模预训练本来是只有少数拥有海量算力的大机构才玩得起的游戏。通过开放这三样东西，普通的研究者和小团队也能站在T5的基础上继续往前走。这也解释了为什么T5后来衍生出了那么多变体和后续工作——因为它把地基打好了，还免费开放给所有人使用。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者完整开放了C4数据集、预训练模型权重和全部代码</span> | <span class="highlight-tag">开放资源大幅降低了大规模NLP研究的门槛</span> | <span class="highlight-tag">完整开源保证了论文结果的可复现性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">C4数据集从Common Crawl清洗而来，是预训练的核心语料</span> | <span class="data-tag">提供从小到大多个尺寸的预训练T5模型</span> | <span class="data-tag">数据处理、训练、评测全流程代码开源</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_26">
+            <h3 class="section-title">
+                <span class="section-num">26</span>
+                研究的局限与诚实的自省
+            </h3>
+            <div class="section-content"><p>一篇好的论文，不仅要说自己做对了什么，也要坦诚地承认哪些地方还有不足。T5的作者在这方面相当诚实。</p>
+<p><strong>局限一：语言的单一性。</strong> C4数据集和所有实验几乎都只用了英文。这意味着T5学到的能力主要局限在英语世界，对其他语言（尤其是资源稀缺的小语种）的适用性并没有得到验证。换句话说，这套框架在中文、阿拉伯语等语言上是否同样有效，还是个未知数。</p>
+<p><strong>局限二：规模带来的成本问题。</strong> 论文的一个核心结论是&quot;越大越好&quot;——更大的模型、更多的数据、更长的训练时间，往往带来更好的效果。但这条路走到极致，代价是极其高昂的计算资源和能源消耗。这引出一个尴尬的现实：<strong>如果最好的效果总是需要最大的算力，那研究就会越来越向财力雄厚的机构集中</strong>。这不利于领域的公平发展。</p>
+<p><strong>局限三：&quot;暴力扩展&quot;掩盖了效率问题。</strong> 作者坦言，很多性能提升是靠单纯堆规模换来的，而不是靠算法本身变得更聪明。从科学角度看，我们其实更希望找到&quot;用更少资源做更多事&quot;的方法，而不只是&quot;用更多资源做更多事&quot;。</p>
+<p>作者对这些问题的态度很值得称道：他们没有把&quot;越大越好&quot;包装成万能药，而是明确指出这条路径的代价，并呼吁未来的研究去探索<strong>更高效、成本更低</strong>的方法。这种自省，恰恰是严肃科学研究应有的样子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">实验几乎只覆盖英文，多语言适用性未经验证</span> | <span class="highlight-tag">追求规模带来高昂的算力和能源成本，可能加剧研究资源集中</span> | <span class="highlight-tag">作者坦承许多提升来自堆规模而非算法创新，呼吁探索更高效方法</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">C4数据集与实验主要针对英语</span> | <span class="data-tag">性能提升在很大程度上依赖模型规模、数据量和训练时长的扩展</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_27">
+            <h3 class="section-title">
+                <span class="section-num">27</span>
+                全文总结：一次奠基性的"大盘点"
+            </h3>
+            <div class="section-content"><p>读到这里，我们可以把整篇T5论文的价值做一个收束了。</p>
+<p><strong>它的核心贡献，是把混乱变成了秩序。</strong> 在T5出现之前，NLP的迁移学习领域百花齐放，各种预训练目标、模型架构、数据集、微调策略层出不穷，但缺乏一个统一的标准去公平地比较它们。就像一堆声称自己最快的赛车，却从来没在同一条赛道上比过。T5做的第一件事，就是把所有任务都翻译成&quot;输入一段文本、输出一段文本&quot;的统一形式（见 ），从而让所有方法都能在同一条赛道上竞速。</p>
+<p><strong>它的第二个贡献，是用严谨的对照实验给出了可信的结论。</strong> 通过&quot;一次只改变一个因素&quot;的方法，作者告诉了我们许多有价值的经验：去噪式的预训练目标通常最有效、编码器-解码器架构在这个框架下表现最好、数据的质量和规模都很重要、简单地扩大规模往往有效但代价高昂。这些结论不是拍脑袋想出来的，而是从上百组对照实验里量化得出的。</p>
+<p><strong>它的第三个贡献，是把一整套工具无私地交给了社区。</strong> C4数据集、预训练模型、完整代码——这些开放资源让T5从一篇论文变成了一个持续影响后续研究的&quot;基础设施&quot;。</p>
+<p>本质上，<strong>T5是一次里程碑式的&quot;大盘点&quot;</strong>。它没有追求某个惊天动地的单点突破，而是踏踏实实地把一个领域的现状梳理清楚，指明哪些路走得通、哪些路是死胡同，然后把地图和工具都免费发给后来的人。正是这种扎实和慷慨，让它成为了自然语言处理发展史上一座绕不开的路标。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5把纷繁复杂的NLP方法统一到同一框架下公平比较</span> | <span class="highlight-tag">严谨的对照实验给出了可信、可操作的经验结论</span> | <span class="highlight-tag">开放资源使T5成为影响后续研究的基础设施而非一篇孤立论文</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">统一的文本到文本框架（Figure 1）是全文的立论核心</span> | <span class="data-tag">去噪目标、编码器-解码器架构、数据规模与质量是关键结论方向</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>T5的核心创新是将所有NLP任务统一为'文本到文本'范式：翻译、分类、回归、问答等任务全部转化为输入文本、输出文本的形式，从而可以用同一个模型、同一套损失函数和解码方式处理各种任务，大幅简化了迁移学习的流程。</li>
+<li>论文采用严谨的'坐标上升'式单变量实验方法：先确立一个强基线，然后每次只改变一个因素（预训练目标、架构、数据集、迁移方法、规模），其余全部固定，从而能够可靠地隔离出每个因素的独立影响。</li>
+<li>架构对比的核心结论是：编码器-解码器结构配合去噪（denoising）预训练目标全面领先。该组合虽然参数量约为纯解码器模型的两倍（2P），但计算量与P参数模型相同，实现了以同等计算成本换取更多参数和更好效果的高性价比。</li>
+<li>论文揭示了架构比较中参数量与计算量无法同时对齐的反直觉事实：L+L层的编码器-解码器在参数量上约等于2L层语言模型，但计算量仅相当于L层语言模型，这一洞察对公平比较不同架构至关重要。</li>
+<li>预训练目标探索采用类似剥洋葱的流程化方法，从三大流派（前缀语言模型、BERT式掩码、去噪打乱）逐步收敛到最佳的去噪策略，系统验证了去噪目标的优越性。</li>
+<li>论文贡献了大规模、经过清洗的C4语料库（约745GB），并通过TensorFlow Datasets开源，填补了NLP领域缺乏标准化、公开预训练数据集的空白。</li>
+<li>预训练相比从头训练带来显著提升，T5基线模型在SQuAD、MNLI等基准上与同等规模的BERT等现有模型相当，尽管其预训练步数仅约为BERT的四分之一。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">统一框架的抽象化程度高且优雅，将异质的NLP任务归约为单一范式，极大提升了方法的通用性和可扩展性，为后续大语言模型的通用化范式奠定了基础。</li>
+<li class="strength-item">方法论极为严谨，单变量控制实验设计使得每个结论都具有较强的因果说服力，避免了多因素混淆，这是该论文最值得学习和推广的部分。</li>
+<li class="strength-item">研究覆盖面全面，系统性地扫描了迁移学习的几乎所有关键维度（目标、架构、数据、方法、规模），提供了一份可作为领域参考手册的实证证据。</li>
+<li class="strength-item">开源C4语料库和模型的做法推动了研究可复现性，为社区提供了标准化的比较基准，具有长期的基础设施价值。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">实证研究依赖巨大的计算资源，绝大多数研究团队难以复现完整的对比实验，实际上形成了'算力壁垒'，限制了结论的独立验证。</li>
+<li class="weakness-item">'坐标上升'方法虽严谨，但本质上是贪心的局部搜索，各因素之间可能存在交互效应，逐一优化不保证得到全局最优组合。</li>
+<li class="weakness-item">文本到文本范式对本质上是回归或结构化输出的任务（如相似度打分）需要生硬地转为文本，可能损失精度或引入解码不确定性，这一权衡在报告中未充分展开。</li>
+<li class="weakness-item">论文主要聚焦英语和特定基准，跨语言、低资源场景以及超出所测基准的泛化能力讨论有限。</li>
+<li class="weakness-item">基线对比中作者自己也承认T5与BERT不完全可比（架构不同、预训练步数不同），使得部分性能声明的直接可比性存在保留空间。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">文本到文本的统一范式深刻影响了后续大语言模型的设计思路，为'一个模型解决所有任务'的通用AI方向提供了范式支撑。</li>
+<li class="question-item">系统性实证研究树立了以严谨对照实验驱动经验性结论的研究范式，为如何科学地进行深度学习经验研究提供了方法论标杆。</li>
+<li class="question-item">C4语料库和标准化数据集的开源实践强化了NLP研究的可复现性和公平比较文化，成为后续众多模型训练的重要数据基础。</li>
+<li class="question-item">关于参数量与计算量权衡的洞察，为后续模型架构设计和规模扩展（scaling）研究提供了重要的分析视角和实践指导。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.1 分</span>
+            <span class="iter-summary">报告内容完整、讲解清晰生动，准确抓住了T5的核心思想与方法论，但结构存在严重冗余——25个章节中多处总结、样例、参考文献重复，加之个别图片引用错误和数据不一致，需通过合并精简和纠错来提升整体质量。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告内容完整、比喻生动、可读性强，但存在严重的章节重复（约三分之一篇幅冗余）和若干参考文献准确性问题，需通过大幅合并结构与核查引用来提升质量。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">报告清晰度和信息完整度俱佳、讲解生动，但结构上存在严重的章节冗余（多个主题被反复叙述），且部分数据与文献引用超出可核实范围，需大幅精简合并并核对准确性。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 16:30
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | FLAN：让语言模型学会"听指令"，从而在陌生任务上零样本发力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | FLAN：让语言模型学会"听指令"，从而在陌生任务上零样本发力">
+<meta property="og:description" content="作者发现，把一大堆NLP任务改写成&quot;自然语言指令&quot;的形式来微调大模型，能让模型学会&quot;听懂并执行指令&quot;，从而在从未见过的任务上表现大幅超越GPT-3的零样本水平。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者发现，把一大堆NLP任务改写成&quot;自然语言指令&quot;的形式来微调大模型，能让模型学会&quot;听懂并执行指令&quot;，从而在从未见过的任务上表现大幅超越GPT-3的零样本水平。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">FLAN：让语言模型学会"听指令"，从而在陌生任务上零样本发力</div>
+  <div class="hero-meta">Jason Wei, Maarten Bosma, Vincent Y. Zhao, Kelvin Guu, Adams Wei Yu, Brian Lester, Nan Du, Andrew M. Dai, Quoc V. Le (Google Research) | ICLR 2022 (arXiv:2109.01652)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习会议论文，ICLR 2022）</span>
+    <span class="tag">指令微调</span> <span class="tag">零样本学习</span> <span class="tag">大语言模型</span> <span class="tag">自然语言处理</span> <span class="tag">FLAN</span>
+  </div>
+  <div class="hero-sentence">作者发现，把一大堆NLP任务改写成"自然语言指令"的形式来微调大模型，能让模型学会"听懂并执行指令"，从而在从未见过的任务上表现大幅超越GPT-3的零样本水平。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2109.01652" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 8 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机：为什么大模型"看例子"行，"直接下命令"却不行？
+            </h3>
+            <div class="section-content"><p>先说一个当时人尽皆知的怪现象。像 GPT-3 这样的大语言模型，在<strong>少样本（few-shot）</strong>场景下表现惊艳——你先给它看几个例子，它就能照葫芦画瓢做得不错。但在<strong>零样本（zero-shot）</strong>场景下，也就是你不给例子、直接下命令时，它的表现却明显掉一截，尤其是在阅读理解、问答、自然语言推理这些任务上。</p>
+<p>打个比方（<strong>这里是拟人化类比，别当真——GPT-3 是统计模型，不是有意识的助手</strong>）：这就像一个新来的实习生，你给他看几个范例他就能上手，但你只丢一句抽象的命令给他，他就容易懵。</p>
+<p>作者对这个现象给出的直觉解释是：<strong>问题出在&quot;格式&quot;上</strong>。GPT-3 是在海量网页文本上预训练的，它见过的文字大多是自然流淌的句子。而零样本时你给它的指令（prompt），格式往往和预训练数据长得不一样，模型就&quot;水土不服&quot;。少样本之所以有效，正是因为那几个例子帮模型把&quot;这是什么任务、答案该长什么样&quot;给对齐了。</p>
+<p>于是作者提出一个非常朴素的想法：<strong>既然 NLP 任务几乎都能用一句自然语言指令来描述</strong>——比如&quot;这条影评的情感是正面还是负面？&quot;或者&quot;把 how are you 翻译成中文&quot;——那我们能不能干脆用大量这样的&quot;指令+答案&quot;数据去微调模型，直接教会它&quot;听指令办事&quot;这项通用技能？</p>
+<p>这就是全文的核心问题：<strong>在用指令描述的一堆任务上微调模型，能不能让它在完全没见过的新任务上也表现更好？</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-3 少样本强、零样本弱，作者认为根源是零样本指令的格式与预训练数据不匹配</span> | <span class="highlight-tag">核心直觉：几乎所有 NLP 任务都能用一句自然语言指令描述</span> | <span class="highlight-tag">核心问题：用指令形式微调，能否提升模型在"未见任务"上的零样本能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 参数量 175B，作者使用的基座模型 LaMDA-PT 为 137B 参数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心方法：什么是指令微调，FLAN 是怎么炼成的
+            </h3>
+            <div class="section-content"><p>作者把这个方法叫做<strong>指令微调（instruction tuning）</strong>，得到的模型叫 <strong>FLAN</strong>（Finetuned Language Net，微调语言网络）。</p>
+<h4 class="md-h3">一句话说清指令微调</h4>
+<p>本质上就是：<strong>拿一个预训练好的大模型，在&quot;一大堆用自然语言指令表达的 NLP 任务&quot;上继续微调它。</strong> 训练时模型见到的每一条数据，都是&quot;指令描述 + 正确答案&quot;的配对。微调完之后，你再拿一个它训练时压根没见过的任务去考它，它也能凭借&quot;听指令&quot;的能力应对。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>如上图（Figure 1）所示，上半部分展示了整个流程：模型在翻译、常识推理等多种任务上做指令微调，然后在&quot;自然语言推理&quot;这个<strong>训练时完全没碰过的任务类型</strong>上做推理评估。下半部分则用数据说话——在三个未见任务类型上，FLAN 137B 的零样本成绩全面超过 GPT-3 175B 的零样本，甚至超过它的少样本：自然语言推理从 42.9 提升到 56.2，阅读理解从 63.7 提升到 77.4，闭卷问答从 49.8 提升到 56.6。</p>
+<h4 class="md-h3">它和已有两种范式有什么不同</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig2.png" alt="Figure 2 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>这张对比图（Figure 2）非常关键，它把三种做法摆在一起：</p>
+<ul class="md-list">
+<li><strong>(A) 预训练-微调（BERT、T5）</strong>：每个任务都要用大量标注数据单独微调，结果是&quot;一个任务一个专用模型&quot;。</li>
+<li><strong>(B) 提示（GPT-3）</strong>：不改模型参数，靠精心设计 prompt 或给几个例子来提升表现。</li>
+<li><strong>(C) 指令微调（FLAN）</strong>：在很多任务上一起微调，让模型学会&quot;通过自然语言指令执行任务&quot;这项通用能力，然后就能直接推理<strong>未见过的新任务</strong>。</li>
+</ul>
+<p>换句话说，<strong>FLAN 巧妙地结合了前两者的优点</strong>：它像 (A) 一样用监督信号（微调）来提升模型，又像 (B) 一样让模型能应对推理时灵活的文本指令。</p>
+<h4 class="md-h3">一个容易被忽略但很重要的实验细节</h4>
+<p>为了严格评估&quot;未见任务&quot;，作者采用了一个成本不低的做法：<strong>要评估 c 个任务簇，就得训练 c 个不同的模型</strong>，每个模型在训练时都刻意留出（hold out）其中一个任务簇不学，专门用来考它。所以 FLAN 不是单一一个 checkpoint，而是针对不同评估簇有不同的 checkpoint。这个设计保证了&quot;未见&quot;是货真价实的未见。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调 = 在"指令+答案"配对的多任务数据上微调预训练模型</span> | <span class="highlight-tag">FLAN 融合了预训练-微调（用监督信号）与提示（应对灵活指令）两种范式的优点</span> | <span class="highlight-tag">关键实验成本：评估 c 个任务簇需训练 c 个模型，每个模型留出一个簇不学</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">三个未见任务类型上 FLAN 137B 零样本 vs GPT-3 175B 零样本：NLI 56.2 vs 42.9，阅读理解 77.4 vs 63.7，闭卷QA 56.6 vs 49.8</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据集构建与任务聚类：如何定义"真正没见过的任务"
+            </h3>
+            <div class="section-content"><p>指令微调好不好，很大程度取决于&quot;数据怎么组织&quot;和&quot;未见任务怎么定义&quot;。作者在这方面做得相当讲究。</p>
+<h4 class="md-h3">用现成数据集拼出指令数据</h4>
+<p>从零开始造一个包含大量任务的指令数据集太费资源了，所以作者的思路是<strong>改造现成数据</strong>：他们从 TensorFlow Datasets 上聚合了 <strong>62 个公开文本数据集</strong>（原文正文提到聚合 62 个数据集，摘要中说&quot;超过 60 个&quot;），涵盖语言理解和语言生成两类，然后把它们归入 <strong>12 个任务簇（task cluster）</strong>。同一个簇里的数据集属于同一种任务类型。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig3.png" alt="Figure 3 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>上图（Figure 3）清晰地列出了全部任务簇：自然语言推理（7个数据集）、常识推理、情感分析、闭卷问答、共指消解、翻译（8个数据集）、摘要（11个数据集）、阅读理解、复述、结构化数据转文本等等。蓝色代表理解类（NLU）任务，青色代表生成类（NLG）任务。</p>
+<h4 class="md-h3">每个数据集配十套&quot;模板&quot;</h4>
+<p>光有数据还不够，得把它们&quot;翻译&quot;成自然语言指令。作者为<strong>每个数据集手工编写了十套不同的指令模板</strong>。大部分模板正常描述任务，但为了增加多样性，每个数据集还包含最多三套&quot;反转任务&quot;的模板——比如情感分类任务，除了问&quot;这条影评情感如何&quot;，还会反过来让模型&quot;生成一条符合某情感的影评&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig4.png" alt="Figure 4 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>这张图（Figure 4）展示了同一个自然语言推理任务的多套模板：有的问&quot;能否推断出以下内容？&quot;，有的问&quot;根据上文能否得出结论？&quot;。<strong>同一个任务用不同说法反复训练，正是为了让模型不死记某种问法，而是真正学会&quot;听懂意图&quot;。</strong></p>
+<h4 class="md-h3">严格的&quot;未见&quot;定义</h4>
+<p>这是本文方法论的灵魂。有些前人工作把&quot;未见&quot;定义得很宽松——只要同一个数据集没出现在训练里就算未见。而作者用了<strong>更保守的定义</strong>：一个数据集 D 只有在&quot;它所属任务簇里的任何数据集都没在训练中出现过&quot;时，才算未见。</p>
+<p>举例：如果要评估蕴含（entailment）任务，那么训练时<strong>整个蕴含簇的所有数据集都不能出现</strong>，模型只在其他所有簇上微调。作者甚至更谨慎——评估 NLI 时连相近的复述（paraphrase）簇也一起剔除，反之亦然。这样才能确保 FLAN 的零样本成绩是真本事，而不是变相见过类似任务。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">聚合 62 个公开数据集，归入 12 个任务簇，涵盖理解与生成两类任务</span> | <span class="highlight-tag">每个数据集手工编写 10 套指令模板，含最多 3 套"反转任务"模板以增加多样性</span> | <span class="highlight-tag">采用严格的"未见任务"定义：整个任务簇都不出现在训练中才算未见，比前人定义更保守</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">62 个数据集，12 个任务簇，每个数据集 10 套模板</span> | <span class="data-tag">翻译簇含 8 个数据集，摘要簇含 11 个数据集，NLI 簇含 7 个数据集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                训练细节与实验配置：可复现的关键参数
+            </h3>
+            <div class="section-content"><p>作为一篇实证研究论文，具体的训练配置直接关系到结果可信度和可复现性。这里把关键信息交代清楚。</p>
+<h4 class="md-h3">基座模型</h4>
+<p>作者用的是 <strong>LaMDA-PT</strong>，一个 <strong>137B 参数</strong>的稠密、从左到右、仅解码器（decoder-only）的 Transformer 语言模型。它在网页文档（含代码）、对话数据和维基百科上预训练，语料被切成 <strong>2.49 万亿 BPE token</strong>，词表 32k。约 10% 的预训练数据是非英语。注意：这里用的是<strong>纯语言模型预训练版本 LaMDA-PT</strong>，而不是为对话微调过的 LaMDA。</p>
+<h4 class="md-h3">微调流程</h4>
+<p>FLAN 就是 LaMDA-PT 的指令微调版本。几个关键设置：</p>
+<ul class="md-list">
+<li><strong>数据混合</strong>：把所有数据集混在一起随机采样。为了平衡不同数据集的大小，每个数据集最多取 30k 个训练样本，采用&quot;按样本比例混合&quot;方案，混合率上限 3k。</li>
+<li><strong>训练量</strong>：微调 30k 步，batch size 8192 token，用 Adafactor 优化器，学习率 3e-5。</li>
+<li><strong>序列长度</strong>：输入 1024，目标 256，并用 packing 技术把多个样本拼进一个序列。</li>
+<li><strong>算力成本</strong>：整个指令微调在 128 核的 TPUv3 上约需 <strong>60 小时</strong>。相比预训练，这点开销其实很小——后面伦理与环境部分会提到，微调步数不到预训练的 2%。</li>
+</ul>
+<h4 class="md-h3">分类任务的一个小技巧：options 后缀</h4>
+<p>对于分类任务，前人（GPT-3）用的是&quot;排序分类&quot;——比如只看&quot;yes&quot;和&quot;no&quot;哪个概率高。但这有个毛病：如果&quot;yes&quot;有很多种说法，概率会被分摊，反而拉低&quot;yes&quot;本身的概率。</p>
+<p>作者的对策是加一个 <strong>OPTIONS 后缀</strong>：在分类任务末尾附上该任务所有候选答案的列表。这样模型就明确知道&quot;我应该从这几个选项里挑&quot;，避免了概率分散的问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基座是 137B 参数的 decoder-only 模型 LaMDA-PT（纯语言模型版，非对话版）</span> | <span class="highlight-tag">微调 30k 步、学习率 3e-5、每数据集最多 30k 样本，TPUv3 128核约 60 小时</span> | <span class="highlight-tag">分类任务用 OPTIONS 后缀列出候选答案，解决概率被多种说法分摊的问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LaMDA-PT: 137B 参数，2.49T BPE token，词表 32k，约 10% 非英语数据</span> | <span class="data-tag">batch size 8192 token，Adafactor 优化器，学习率 3e-5，输入/目标长度 1024/256</span> | <span class="data-tag">指令微调梯度步数不到预训练的 2%，TPUv3 128核约 60 小时</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                相关工作与研究定位
+            </h3>
+            <div class="section-content"><p>读到这里，你可能会问：指令微调这个想法真的是全新的吗？其实不然。作者很诚实地把 FLAN 放到了几条已有的研究脉络里，逐一说明自己站在哪里、又走了多远。</p>
+<h4 class="md-h3">多任务学习：老树发新芽</h4>
+<p><strong>指令微调本质上是一种多任务学习（Multi-Task Learning, MTL）</strong>。多任务学习是深度学习里的老话题——同时训练一个模型做多件事，让它们互相帮衬。但作者点出了一个关键区别：</p>
+<ul class="md-list">
+<li><strong>过去的多任务学习</strong>：目标是提升「训练时见过的那些任务」的表现，或者迁移到新的领域（domain）。</li>
+<li><strong>FLAN 的目标</strong>：提升对「训练时压根没见过的新任务」的零样本泛化能力。</li>
+</ul>
+<p>换句话说，别人是想把学过的题做得更好，FLAN 是想让模型学会举一反三，去做从没练过的题型。这个目标上的差异，正是本文的独特之处。</p>
+<h4 class="md-h3">零样本学习与元学习</h4>
+<p>零样本学习（zero-shot learning）本身是个成熟领域。它最早指的是「把样本归类到从没见过的类别里」，在 NLP 里也包括翻译没见过的语言对、给没见过的语言做语言建模等。</p>
+<p>直到 GPT-3 展现出<strong>大模型「涌现」出的能力</strong>——不用专门训练就能应付各种任务——人们才对「模型如何泛化到未见任务」产生了浓厚兴趣。FLAN 用的正是这个意义上的零样本定义。</p>
+<p>元学习（meta-learning）也有相似追求：训练模型快速适应新任务。不过元学习通常还需要几个样本，而 FLAN 追求的是完全的零样本。</p>
+<h4 class="md-h3">提示（Prompting）：互补而非竞争</h4>
+<p>提示这条路线和 FLAN 共享同一个直觉：<strong>规模足够大的语言模型里，其实已经存储了大量世界知识，能做很多 NLP 任务，只是需要用合适的方式「唤醒」它。</strong></p>
+<p>提示微调（prompt tuning）通过反向传播优化连续的输入向量来提升表现。但它有个软肋：<strong>效果严重依赖模型规模</strong>，而大模型部署成本很高。</p>
+<p>这里有个重要澄清：<strong>提示微调和指令微调是正交的、可以叠加使用的两种方法。</strong> 作者在实验中已经证明，把提示微调用在 FLAN 上，效果比用在原始模型上更好。它们不是二选一的竞争关系。</p>
+<p>还有一个和 GPT-3 提示的哲学差异值得记住：GPT-3 的提示是精心设计的，故意去模仿预训练时可能见过的文本（比如把题目伪装成一份带答案的试卷）；而 <strong>FLAN 用的是自然语言指令，就像你直接吩咐一个人做事一样</strong>。作者的愿景是——让非技术用户也能轻松使用大模型。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig9.png" alt="Figure 9 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第8页)</figcaption>
+</figure></p>
+<h4 class="md-h3">微调大模型</h4>
+<p>微调预训练模型在 NLP 里早已司空见惯，但过去大多在 1 亿到 100 亿参数的范围内。对于千亿级参数的模型，已有工作做过针对特定任务的微调（如程序生成、摘要、改善偏见）。<strong>FLAN 与这些工作最根本的不同在于：别人是在同一个下游任务上微调再评估，而 FLAN 研究的是微调后去做「未见任务」的能力。</strong></p>
+<h4 class="md-h3">多任务问答统一</h4>
+<p>FLAN 使用的指令，和「把 NLP 任务统一成问答」的研究思路很像。比如早期工作把十个 NLP 任务都改写成问答形式来训练；UnifiedQA 在 20 个数据集上展示了类似的迁移收益。</p>
+<p>但作者强调，<strong>FLAN 的规模要大得多</strong>——用更大的模型、覆盖更广泛的任务，实证地把这个想法推到了新高度。</p>
+<h4 class="md-h3">基于指令的 NLP：最接近的同期工作</h4>
+<p>这是最值得关注的一段。有几篇同期工作和 FLAN 思路相近：</p>
+<ul class="md-list">
+<li><strong>Mishra 等（2021）</strong>：用指令和少样本例子微调 BART，发现能提升未见任务表现。</li>
+<li><strong>Ye 等（2021）</strong>：用 MAML 元学习提升 BART 的少样本能力。</li>
+<li>FLAN 的关键区别在于：<strong>聚焦零样本学习，并发现了模型规模的决定性作用——FLAN 比 BART-base 大整整 1000 倍。</strong></li>
+</ul>
+<p>还有两篇几乎同时发布的重量级工作：</p>
+<ul class="md-list">
+<li><strong>Sanh 等（2021，即 T0）</strong>：微调 T5-11B 来响应提示，同样报告了零样本提升。</li>
+<li><strong>Min 等（2021）</strong>：把 GPT-2 Large 微调成少样本学习器，也得出「少样本例子和指令微调互补」的相似结论。</li>
+</ul>
+<p>作者很坦诚地指出：<strong>这几篇工作很难直接横向比较</strong>，因为模型大小、模型类型（仅解码器 vs 编码器-解码器）、预训练数据、任务组合、指令类型都不一样。这种严谨的表态，在论文里其实很难得。</p>
+<p>最后，作者还提到了 OpenAI 的 <strong>InstructGPT</strong>——它用人类标注加强化学习来引导模型行为，人类评价者更喜欢它而非原始 GPT-3。这条线索后来演化成了大家熟知的 ChatGPT 训练范式。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调本质是多任务学习，但目标独特——泛化到「训练时未见的新任务」，而非改善已见任务</span> | <span class="highlight-tag">提示微调与指令微调是正交、可叠加的两种方法，不是竞争关系</span> | <span class="highlight-tag">FLAN 与同期 BART 类工作最大区别是聚焦零样本并揭示模型规模的决定性作用（FLAN 比 BART-base 大 1000 倍）</span> | <span class="highlight-tag">作者坦诚承认与 T0、Min 等同期工作难以直接比较，因配置差异过大</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FLAN 比 BART-base 大 1000 倍</span> | <span class="data-tag">UnifiedQA 在 20 个数据集上验证迁移收益</span> | <span class="data-tag">早期 QA 统一工作将 10 个 NLP 任务改写成问答</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                FLAN 的能力边界：它擅长什么，又在哪里翻车
+            </h3>
+            <div class="section-content"><p>论文附录里有一批定性示例，非常生动地展示了 FLAN 究竟能做什么、又会在哪里出错。这部分比冷冰冰的数字更能让你直观感受到「指令微调」到底带来了什么。</p>
+<h4 class="md-h3">它真的听懂了指令</h4>
+<p>先看一个能说明问题的例子。同一条影评「这是自《风月俏佳人》以来最好的爱情喜剧」，作者分别问 FLAN：</p>
+<ul class="md-list">
+<li>「这位影评人<strong>不喜欢</strong>这部电影吗？」→ FLAN 回答「no」</li>
+<li>「这位影评人<strong>喜欢</strong>这部电影吗？」→ FLAN 回答「yes」</li>
+</ul>
+<p><strong>当问题的方向被翻转时，FLAN 能相应地改变答案。</strong> 这说明它不是在死记硬背某个套路，而是真的在理解问题本身。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig13.png" alt="Figure 13 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第31页)</figcaption>
+</figure></p>
+<h4 class="md-h3">跨语言的灵活性</h4>
+<p>问它「巴拉克·奥巴马的职业是什么？」，正常会答 politician、lawyer、president 等。但如果指令要求「用中文回答」，它就会输出「总统」「美国总统」。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig14.png" alt="Figure 14 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第31页)</figcaption>
+</figure></p>
+<h4 class="md-h3">基于规则的文本改写</h4>
+<p>FLAN 还能做各种零样本的规则操作。比如给它一个句子，然后要求：</p>
+<ul class="md-list">
+<li>「改成被动语态」</li>
+<li>「改成过去时」</li>
+<li>「把动词换成 eat，主语换成 Noam Chomsky」</li>
+</ul>
+<p>它都能准确执行。这展示了指令微调赋予模型的<strong>组合式、可控的操作能力</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig15.png" alt="Figure 15 (论文原图, 第32页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 15 (论文原图, 第32页)</figcaption>
+</figure></p>
+<h4 class="md-h3">更多实用场景</h4>
+<p>作者还展示了 FLAN 能做的一系列实用任务：</p>
+<ul class="md-list">
+<li><strong>给出推荐</strong>：比如「推荐哥本哈根晴天周末的活动」，它能列出蒂沃利公园、运河游船、小美人鱼雕像等。</li>
+<li><strong>生成训练数据</strong>：给一个意图（如「在哪里给州参议院选举投票」），生成符合该意图的多条表达。</li>
+<li><strong>查询扩展</strong>：给一个搜索词，推荐相关词。</li>
+<li><strong>辅助写作</strong>：把句子改写成莎士比亚风格，或续写故事。</li>
+<li><strong>开放式生成</strong>：甚至能写出一个关于胡萝卜的悲伤小故事。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig21.png" alt="Figure 21 (论文原图, 第34页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 21 (论文原图, 第34页)</figcaption>
+</figure></p>
+<h4 class="md-h3">它也会翻车</h4>
+<p>但 FLAN 绝不是万能的。作者很诚实地展示了失败案例：</p>
+<ul class="md-list">
+<li><strong>返回句子中第 n 个词</strong>：问「Conan went to the store to buy some pencils. 这句话的第二个词是什么？」，正确答案应该是「went」，但 FLAN 却给出了 pencils、Conan、store、buy 这些错误答案。这么简单的任务它反而做不好。</li>
+<li><strong>误解跨语言指令</strong>：让它「用丹麦语回答」某个问题时，它有时会把<strong>问题本身翻译</strong>成丹麦语，而不是用丹麦语给出答案。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./32deea25_fig22.png" alt="Figure 22 (论文原图, 第34页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 22 (论文原图, 第34页)</figcaption>
+</figure></p>
+<h4 class="md-h3">其他已知局限</h4>
+<p>除了这些失败案例，FLAN 还有几个硬性限制：</p>
+<ul class="md-list">
+<li><strong>上下文长度只有 1024 个 token</strong>，对大多数摘要任务来说都不够用。</li>
+<li><strong>主要在英语数据上训练</strong>，跨语言能力有限。</li>
+</ul>
+<p>本质上，这告诉我们一个道理：<strong>指令微调让模型在「像人类任务」的场景里表现出色，但对于那些形式怪异、需要精确符号操作的任务（如数第几个词），它反而不擅长。</strong> 这些看似简单却失败的例子，恰恰揭示了大语言模型的能力是「语义驱动」而非「符号精确」的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">FLAN 能在问题方向被翻转时相应改变答案，说明它真正理解问题而非套模板</span> | <span class="highlight-tag">FLAN 展现了跨语言回答、规则改写、推荐、数据生成、辅助写作等丰富的零样本能力</span> | <span class="highlight-tag">FLAN 会在简单的符号操作任务上失败（如返回第 n 个词），揭示其能力是语义驱动而非符号精确</span> | <span class="highlight-tag">硬性局限：上下文仅 1024 token（不够做摘要），且主要在英语数据上训练</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">上下文长度限制为 1024 个 token</span> | <span class="data-tag">生成示例采用温度 0.9、top-k=40 的随机采样</span> | <span class="data-tag">胡萝卜故事从 16 个采样输出中选最高概率、最小长度 150 的结果</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                FLAN 指令与 GPT-3/T5 提示到底有何不同
+            </h3>
+            <div class="section-content"><p>论文的 FAQ 部分回答了一个特别关键的问题：<strong>FLAN 的「指令」和 GPT-3、T5 用的「提示」到底差在哪？</strong> 理解这一点，才能真正抓住指令微调的精髓。</p>
+<p>作者用一个自然语言推理（NLI）的例子做了直接对比。同样的输入内容，三种范式的写法截然不同：</p>
+<p><strong>T5 的提示</strong>（本质上只是个数据集标签）：</p>
+<pre class="code-block"><code>
+cb hypothesis: At my age you will probably have learnt one lesson.
+premise: It&#x27;s not certain how many lessons you&#x27;ll learn by your thirties.
+</code></pre>
+<p>这种写法在零样本场景下根本没法用——它更像是给机器看的格式标记，而不是给人看的问题。</p>
+<p><strong>GPT-3 的提示</strong>（模仿预训练时可能见过的文本）：</p>
+<pre class="code-block"><code>
+At my age you will probably have learnt one lesson.
+question: It&#x27;s not certain how many lessons you&#x27;ll learn by your thirties.
+true, false, or neither? answer:
+</code></pre>
+<p>GPT-3 的思路是让提示「看起来像训练数据的延续」，然后让模型接着往下写。</p>
+<p><strong>FLAN 的提示</strong>（像在吩咐一个人做事）：</p>
+<pre class="code-block"><code>
+Premise: At my age you will probably have learnt one lesson.
+Hypothesis: It&#x27;s not certain how many lessons you&#x27;ll learn by your thirties.
+Does the premise entail the hypothesis?
+</code></pre>
+<p>直觉上，<strong>FLAN 的写法最接近你如何用自然语言请一个真人帮你完成任务。</strong></p>
+<h4 class="md-h3">一个有趣的反向发现</h4>
+<p>这里有个值得玩味的细节：正因为 FLAN 的提示是「响应指令」的形式，它们<strong>在没有微调的预训练模型上反而效果很差</strong>。</p>
+<p>举个例子，给 LaMDA-PT（未经指令微调的模型）输入「&#x27;The dog runs.&#x27; 把这句话翻译成法语。」，它不会翻译，而是接着往下写「The dog runs after the cat」（狗追着猫跑）。它把指令当成了要续写的文本！</p>
+<p>这说明什么？<strong>模型天生的「续写本能」和「听从指令」是两回事。</strong> 正是指令微调这一步，才把模型从一个「续写机器」调教成了一个「听话的助手」。这也是为什么作者在 LaMDA-PT 基线上仍然沿用 GPT-3 式的提示——因为 FLAN 式指令对未微调模型几乎无效，生成类任务的表现接近于零。</p>
+<h4 class="md-h3">一个关于「规模不总是有用」的诚实反思</h4>
+<p>FAQ 里还澄清了实验中一个反直觉的现象：在阅读理解和情感分析任务上，<strong>未经调优的 LaMDA-PT 模型参数越多，零样本表现反而越差。</strong></p>
+<p>作者一开始也很惊讶，因为 GPT-3 论文显示规模在整体上是有帮助的。但深入研究后发现：<strong>规模并非对所有任务都有效，尤其在零样本场景下。</strong> GPT-3 论文自己也报告过，在 BoolQ 和 DROP 上，从 130 亿参数到 1750 亿参数，零样本表现是下降的。其他研究也发现 SST-2 情感分析上有同样现象。</p>
+<p>作者坦承，这个现象值得进一步研究，但超出了本文范围。如果当初用交叉验证而非单一数据划分，可能会把这个波动抹平。<strong>这种对实验瑕疵的坦白，恰恰体现了论文的科学诚信。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">T5 提示是数据集标签（零样本无法用），GPT-3 提示模仿预训练文本，FLAN 提示则像吩咐真人做事</span> | <span class="highlight-tag">FLAN 式指令在未微调模型上效果极差，模型会把「翻译」指令当成续写文本，说明指令微调把「续写机器」调教成「听话助手」</span> | <span class="highlight-tag">规模并非对所有任务有益：在阅读理解和情感分析上，未调优模型参数越多零样本反而越差，GPT-3 也有同样现象</span> | <span class="highlight-tag">作者坦承实验若用交叉验证会更平滑，体现科学诚信</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-3 在 BoolQ 和 DROP 上从 13B 到 175B 参数零样本表现下降</span> | <span class="data-tag">SST-2 情感分析也在 13B 到 175B 间表现变差</span> | <span class="data-tag">FLAN 式提示在未微调模型的生成任务上表现接近于零</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                数据集与任务簇：评估严谨性的基石
+            </h3>
+            <div class="section-content"><p>论文附录 G 详细列出了所有用到的数据集，把它们归到不同的<strong>任务簇（task cluster）</strong>里。理解这个分类，才能明白 FLAN 的「未见任务」评估为什么严谨。</p>
+<h4 class="md-h3">十二大类任务簇</h4>
+<p>作者把海量数据集组织成了清晰的类别，这里挑主要的说明：</p>
+<ul class="md-list">
+<li><strong>自然语言推理（NLI）</strong>：判断两个句子的关系（蕴含、矛盾、无法判断）。包括 ANLI、CB、MNLI、QNLI、SNLI、WNLI、RTE 共 7 个数据集。</li>
+<li><strong>阅读理解</strong>：给一段包含答案的文字，回答问题。包括 BoolQ、DROP、MultiRC、OBQA、SQuAD 等。</li>
+<li><strong>常识推理</strong>：需要物理或科学常识，如 COPA、HellaSwag、PiQA、StoryCloze。</li>
+<li><strong>情感分析</strong>：判断文本是正面还是负面，如 IMDB、SST-2、Yelp。</li>
+<li><strong>闭卷问答（Closed-book QA）</strong>：不给参考资料，凭模型自身知识回答，如 ARC、NQ、TriviaQA。</li>
+<li><strong>释义检测</strong>：判断两句话是否语义等价，如 MRPC、QQP、Paws。</li>
+<li><strong>共指消解</strong>：识别文本中指向同一实体的表达，如 DPR、Winogrande、WSC273。</li>
+<li><strong>结构化数据转文本</strong>：用自然语言描述结构化数据，如 CommonGen、DART、WebNLG。</li>
+<li><strong>翻译</strong>：涵盖英语与法语、德语、土耳其语、捷克语等多个语言对。</li>
+<li><strong>摘要</strong>：读一段文字生成精简摘要，如 CNN-DM、Gigaword、XSum 等多达 11 个数据集。</li>
+</ul>
+<h4 class="md-h3">一个容易混淆的关键细节</h4>
+<p>FAQ 里特别澄清了一个问题：<strong>那 10 个独特的模板，是针对每个数据集的，还是针对每个任务簇的？</strong></p>
+<p>答案是：<strong>针对每个数据集，而非任务簇。</strong> 为什么？因为即使在同一个任务簇里，不同数据集也会有细微差别。比如同样是情感分析，「这条电影评论是正面的吗」和「这条 Yelp 评论是正面的吗」问法就不一样。为每个数据集单独设计模板，能更好地保留这种细微差异。</p>
+<h4 class="md-h3">训练细节里的巧思</h4>
+<p>还有一个防止「大数据集喧宾夺主」的设计：<strong>每个数据集的训练样本上限设为 30000 条。</strong> 这样就没有哪个数据集能主导整个微调分布。</p>
+<p>举个例子，NQ 训练集有 87925 条、TriviaQA 有 87622 条，但都被截断到 30000 条使用。而像 CB 这种只有 250 条的小数据集，则全部用上。这种设计保证了<strong>任务多样性不被数据量差异淹没</strong>，让模型均衡地接触各类任务。</p>
+<h4 class="md-h3">与 GPT-3 对齐的严谨性</h4>
+<p>作者还特别注意与 GPT-3 的公平对比。比如 TriviaQA，早期版本用的是 TFDS 的 11313 条验证集，但 GPT-3 实际用的是 Wikipedia 的 7993 条。为了公平比较，作者专门在同一个验证集上重跑了评估——结果零样本 FLAN 在这个集上也击败了零样本 GPT-3。<strong>这种对齐评估集的细致，正是让「FLAN 在 25 个任务中的 20 个上超越 GPT-3」这一结论站得住脚的原因。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据集被组织成 NLI、阅读理解、常识推理、情感分析、闭卷问答、翻译、摘要等十二大任务簇</span> | <span class="highlight-tag">10 个模板是针对每个数据集而非任务簇设计，以保留同簇数据集间的细微差异</span> | <span class="highlight-tag">每个数据集训练样本上限 30000 条，防止大数据集主导微调分布，保证任务多样性</span> | <span class="highlight-tag">作者为与 GPT-3 公平对比，专门对齐 TriviaQA 评估集重跑，结果 FLAN 在 25 任务中 20 个胜出</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每个数据集训练样本上限 30000 条</span> | <span class="data-tag">每个数据集设计 10 个独特模板</span> | <span class="data-tag">NQ 训练集 87925 条、TriviaQA 87622 条均截断至 30000</span> | <span class="data-tag">TriviaQA 对齐 Wikipedia 7993 条验证集后 FLAN 击败 GPT-3</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>本文提出指令微调（instruction tuning）方法，通过在大量以自然语言指令描述的NLP数据集上微调预训练大模型，显著提升其在未见任务上的零样本能力。</li>
+<li>得到的模型FLAN基于137B参数的LaMDA-PT，在超过60个（正文为62个）公开NLP数据集上微调，这些数据集被组织为12大类任务簇。</li>
+<li>指令微调的核心在于用自然语言指令来描述任务，与GPT-3的few-shot提示和T5的数据集标签式提示有本质区别——FLAN训练时见到的是'指令描述+正确答案'的配对。</li>
+<li>评估的严谨性来自'任务簇'设计：评估某个任务簇时，将该簇所有数据集从训练中排除，确保真正意义上的'未见任务'零样本评估。</li>
+<li>FLAN在阅读理解、问答、自然语言推理等零样本表现原本较弱的任务上取得明显提升，验证了指令微调对零样本泛化的有效性。</li>
+<li>指令微调本质是多任务学习的一种，但关键区别在于用自然语言指令统一表达任务，从而使模型能够泛化到指令描述的新任务。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">任务簇的排除式评估设计严谨，有效避免了训练-测试任务泄露，使'零样本'的宣称更可信。</li>
+<li class="strength-item">训练细节（基座模型、参数量、token数、词表等）交代清晰，具有较好的可复现性和实证透明度。</li>
+<li class="strength-item">作者诚实地将FLAN定位于多任务学习等已有研究脉络中，明确说明创新点与局限，学术态度严谨。</li>
+<li class="strength-item">通过定性示例（如同一影评的正反问法）直观展示模型确实'听懂'指令，而非仅靠数字论证。</li>
+<li class="strength-item">用现成数据集改造为指令数据的思路降低了构建成本，具有工程实用性。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">方法高度依赖模型规模（137B参数），指令微调的收益在小模型上可能不成立甚至有害，论文对规模阈值的探讨有限。</li>
+<li class="weakness-item">指令数据来自现成NLP数据集的改造，任务多样性受限于已有数据集分布，可能无法覆盖真实开放场景的指令类型。</li>
+<li class="weakness-item">'未见任务'的定义基于任务簇，但同一簇内任务的相似性与簇间边界的划分存在主观性，可能影响泛化结论的普适性。</li>
+<li class="weakness-item">论文中拟人化的类比（模型'听懂指令'）虽便于理解，但可能误导读者高估模型的语义理解能力。</li>
+<li class="weakness-item">对FLAN失败案例（'翻车'）的分析多为定性描述，缺乏对失败模式的系统性归因和量化分析。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">指令微调为提升大模型零样本能力提供了通用范式，直接影响了后续InstructGPT、FLAN-T5等一系列指令对齐工作。</li>
+<li class="question-item">将任务统一表达为自然语言指令的思想，推动了从'针对单一任务微调'到'通用指令跟随模型'的研究转向。</li>
+<li class="question-item">验证了在特定规模阈值以上，多任务指令微调能带来跨任务泛化的涌现效应，为大模型能力扩展提供了方向。</li>
+<li class="question-item">低成本改造现成数据集构建指令数据的方法，为后续大规模指令数据集的构建提供了可借鉴的工程路径。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.6 分</span>
+            <span class="iter-summary">报告清晰度和深度俱佳、比喻生动、对核心方法与消融实验的解读到位，但存在严重的章节重复（3组主题各出现两次）拉低了结构分，且大量附录内容无法从原文验证、存在潜在准确性风险，需重点整合去重并核实来源。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">这是一份内容详实、通俗易懂、洞察深刻的高质量报告，完整覆盖了正文与附录，但存在明显的章节重复和两处消融实验混淆的风险，精简结构并核实少数数据后可达优秀。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告文笔优秀、类比生动、批判视角出色，对方法论和研究定位理解深刻，但严重偏科——花大篇幅覆盖相关工作与附录细节，却几乎完全遗漏了原文核心的消融实验，且部分内容超出可验证范围，需补齐消融研究并核实来源。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-08 21:09
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

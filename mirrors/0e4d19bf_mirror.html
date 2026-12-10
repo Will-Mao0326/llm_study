@@ -1,0 +1,1113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | ∞BENCH：把长上下文评测推进到10万token以上</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | ∞BENCH：把长上下文评测推进到10万token以上">
+<meta property="og:description" content="作者构建了首个平均上下文长度超过10万token的多领域双语评测基准∞BENCH，用12个任务系统检验主流长上下文大模型，发现它们在超长文本上的实际能力远不如宣传。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者构建了首个平均上下文长度超过10万token的多领域双语评测基准∞BENCH，用12个任务系统检验主流长上下文大模型，发现它们在超长文本上的实际能力远不如宣传。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">∞BENCH：把长上下文评测推进到10万token以上</div>
+  <div class="hero-meta">Xinrong Zhang, Yingfa Chen, Shengding Hu 等（清华大学计算机系） | arXiv:2402.13718v3 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/大语言模型评测基准）</span>
+    <span class="tag">大语言模型</span> <span class="tag">长上下文</span> <span class="tag">评测基准</span> <span class="tag">双语</span> <span class="tag">NLP</span>
+  </div>
+  <div class="hero-sentence">作者构建了首个平均上下文长度超过10万token的多领域双语评测基准∞BENCH，用12个任务系统检验主流长上下文大模型，发现它们在超长文本上的实际能力远不如宣传。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2402.13718" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.9</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 6 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h3">为什么长上下文这么重要？</h4>
+<p>先想一个日常场景：你让一个AI助手帮你读一整本小说、分析一个完整的代码仓库、或者记住一段很长的对话历史。这些任务的共同点是——<strong>输入非常长</strong>。要做好这些事，模型不能只看局部，而要能在成千上万甚至几十万个词（token）之间建立联系。</p>
+<p>换句话说，长上下文处理能力，正在从&quot;锦上添花&quot;变成大模型走向真正实用的&quot;刚需&quot;。</p>
+<h4 class="md-h3">但模型天生&quot;记不住那么长&quot;</h4>
+<p>这里有一个根本性的技术困难。大多数大模型在训练时，看到的文本序列一般<strong>不超过8K个token</strong>。而当你在使用时突然喂给它20万token，模型就得处理它&quot;从没见过的长度&quot;。</p>
+<p>这就引出了一个关键概念——<strong>长度泛化（length generalization）</strong>。直觉上，模型学会了处理8K长度的位置关系，并不代表它能自动推广到100K长度。就好比一个人只在100米跑道上训练过，你突然让他跑一场没见过距离、没适应过节奏的超级马拉松，结果自然会崩。</p>
+<p>为什么会&quot;崩&quot;？核心在于<strong>位置编码</strong>。模型靠位置编码来判断每个词在句子里的先后位置。训练时它只见过短距离的相对位置，一旦距离拉长到几万，位置信息就超出了它熟悉的范围，注意力机制开始失灵。为缓解这个问题，研究者提出了对旋转位置编码（RoPE）做插值或调整的方法，比如<strong>YaRN</strong>——通过修改位置编码并继续训练，把原本只支持8K的模型&quot;拉伸&quot;到128K。（这一点为后文理解开源模型YaRN-Mistral做了铺垫。）</p>
+<p>此外，长序列训练还极其耗费计算资源，因为自注意力机制的计算量随长度呈平方增长。</p>
+<h4 class="md-h3">现有评测基准的空白</h4>
+<p>尽管GPT-4、Claude 2、Kimi-Chat等模型纷纷宣称能处理100K甚至200K的上下文，<strong>但评测跟不上了</strong>。作者指出，现有的公开长上下文基准，平均长度大多只在10K token左右，几乎没有超过100K的。</p>
+<p>这就造成一个尴尬局面：模型宣称能跑马拉松，但我们手里的尺子最长只能量100米。没有合适的尺子，就无法真正比较不同模型的长文本能力，也找不到改进方向。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0e4d19bf_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>图1用雷达图展示了四个模型在12个任务上的表现，值越高越好。这里有两点可以一眼看出的直接观察：<strong>检索类任务（如Retrieve.PassKey）的覆盖面积普遍较大，说明模型在&quot;找东西&quot;上表现较好；而生成、推理类任务（如En.Sum摘要、Math.Calc计算、Code.Debug调试）的面积明显小得多，是模型集体的薄弱区</strong>。这个对比正是全篇的核心张力所在。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">长上下文处理正成为大模型走向实用的刚需，涉及文档理解、代码分析、智能体构建等</span> | <span class="highlight-tag">模型训练时通常只见过≤8K的序列，难以泛化到10万级长度，根源在于位置编码的长度泛化问题</span> | <span class="highlight-tag">现有公开基准平均长度仅约10K，无法评测和比较宣称支持100K+的模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">现有基准平均上下文约10K token</span> | <span class="data-tag">主流模型训练序列通常≤8K token</span> | <span class="data-tag">Claude 2、Kimi-Chat宣称支持200K token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                ∞BENCH的核心贡献与创新
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一句话定位</h4>
+<p>∞BENCH是<strong>首个平均上下文长度超过10万token的综合评测基准</strong>。它的平均长度约200K，与同类基准约10K的水平相比，差了约一个数量级。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0e4d19bf_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>图2直观展示了各任务的规模分布：每个扇形的半径（对数尺度）代表该任务输入加输出的长度，宽度代表样本数量。可以看到不同任务的长度跨度非常大，最长的任务甚至达到2000K级别。</p>
+<h4 class="md-h3">它有哪些独特之处？</h4>
+<p>作者把∞BENCH的贡献总结为几个鲜明特点：</p>
+<ol class="md-list" start="1">
+<li><strong>超长上下文</strong>：平均约200K，真正把评测推进到10万token以上。</li>
+<li><strong>多领域</strong>：覆盖小说、代码、数学、对话、检索五大类，共12个任务。</li>
+<li><strong>双语</strong>：同时包含英文和中文任务（如中文问答Zh.QA）。</li>
+<li><strong>合成+真实任务并存</strong>：既有从真实场景收集的任务（如读小说答题），也有可自动生成、可任意扩展长度的合成任务（如在数组里找最大值）。合成任务的好处是——想测多长就能造多长，扩展性极强。</li>
+</ol>
+<h4 class="md-h3">对已有工作的继承</h4>
+<p>值得一提的是，∞BENCH并非完全另起炉灶。它的12个任务中，<strong>有两个直接沿用了已有文献</strong>：Retrieve.PassKey来自Mohtashami和Jaggi（2023）提出的密钥检索任务，Retrieve.KV来自Liu等人（2023）的键值检索任务。这体现了它对已有研究的继承与整合。</p>
+<p>下表清晰对比了∞BENCH与其他基准的差距——它在长度和领域覆盖上都全面领先。</p>
+<table class="md-table"><thead><tr>
+<th>基准</th>
+<th>平均长度</th>
+<th>英文</th>
+<th>中文</th>
+<th>代码</th>
+<th>数学</th>
+<th>小说</th>
+<th>对话</th>
+<th>合成</th>
+</tr></thead><tbody>
+<tr>
+<td>LRA</td>
+<td>~10K</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>LongBench</td>
+<td>~10K</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✗</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>L-Eval</td>
+<td>4K-60K</td>
+<td>✓</td>
+<td>✗</td>
+<td>✓</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>LooGLE</td>
+<td>~20K</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+<td>✗</td>
+</tr>
+<tr>
+<td><strong>∞BENCH</strong></td>
+<td><strong>~200K</strong></td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+</tbody></table>
+<h4 class="md-h3">一个关键的设计理念</h4>
+<p>作者特别强调：∞BENCH的任务被有意设计成<strong>&quot;只靠检索几段文字是不够的&quot;</strong>。很多任务要求模型真正理解长距离的依赖关系。这一点很重要——它意味着这个基准不是在考&quot;大海捞针&quot;（能不能找到一根针），而是在考&quot;读懂整片海&quot;（能不能综合全局信息推理）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">∞BENCH是首个平均长度超过10万token的综合基准，平均约200K，比同类高出约一个数量级</span> | <span class="highlight-tag">多领域（小说/代码/数学/对话/检索）、双语（中英）、合成与真实任务并存</span> | <span class="highlight-tag">任务刻意设计成"仅靠局部检索不足以完成"，考验对长距离依赖的真正理解</span> | <span class="highlight-tag">12个任务中Retrieve.PassKey与Retrieve.KV两项沿用已有文献，体现对既有工作的继承</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">平均上下文约200K token</span> | <span class="data-tag">共12个任务，覆盖5个领域</span> | <span class="data-tag">同类基准平均约10K token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                基准构建方法与任务设计
+            </h3>
+            <div class="section-content"><h4 class="md-h3">总体构成</h4>
+<p>∞BENCH共包含<strong>3946个样本</strong>，横跨5个领域的12个任务。其中一半任务由程序自动生成，另一半由作者人工标注。任务可分为两大类：<strong>真实上下文</strong>和<strong>合成上下文</strong>。</p>
+<h4 class="md-h3">真实上下文任务：读懂整本书</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0e4d19bf_fig3.png" alt="Figure 3 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>图3展示了人工标注任务的五条标注流水线。这里有一个非常巧妙的<strong>防数据泄露</strong>设计值得重点说：</p>
+<p>很多经典小说、它们的电影改编和网上讨论，模型在训练时很可能&quot;读过&quot;了。如果直接用原著出题，模型可能靠记忆而非真正阅读来答题。作者的对策是——<strong>关键实体替换</strong>。简单说，就是把小说里主角的名字等显眼实体替换成不相关的新名字，造出一部&quot;假小说&quot;。这样模型没法靠背下来的记忆蒙混过关，只能老老实实读眼前这份文本。</p>
+<p>基于这些改造过的小说，作者设计了几个任务：</p>
+<ul class="md-list">
+<li><strong>En.Sum（英文摘要）</strong>：让模型为整本小说写一段简洁摘要，用ROUGE-L-Sum指标评分。</li>
+<li><strong>En.QA / Zh.QA（中英文问答）</strong>：问题被特意设计成需要长距离推理，分两种类型——<strong>聚合</strong>（把散落全书的信息汇总，如&quot;A午餐一共花了多少钱？&quot;）和<strong>筛选</strong>（从大量信息里定位特定内容，如&quot;A第二次见B时穿了什么颜色的裙子？&quot;）。</li>
+<li><strong>En.MC（英文多选）</strong>：与QA类似，但给出四个选项，且选项被刻意设计得有迷惑性。</li>
+</ul>
+<p>对话领域有<strong>En.Dia</strong>任务：收集电影和剧本的长对话，随机把某个角色名替换成$$MASK$$，让模型猜出被遮住的是谁。不够100K的剧本会用其他剧本填充补长。</p>
+<p>代码领域有<strong>Code.Debug</strong>：把PyPI上的代码仓库合并成单个文件，然后作者故意在某个函数里植入一个明显的错误（如删除变量声明、制造死循环、括号不闭合等），让模型找出错误函数。</p>
+<p>这里有个值得注意的<strong>评测公平性讨论</strong>：初步实验发现这个任务对现有模型太难了——<strong>连不闭合括号这种最明显的错误都没有模型能找出来</strong>。为了让任务可做，作者改成了四选一的形式（一个含bug，其余无bug）。但作者坦诚指出：加了选项后，这道题其实可以被外部检索预处理轻松破解。因此<strong>作者呼吁使用者不要用外部检索预处理，以保持评测公平</strong>，并期待未来模型能直接解题、无需选项。</p>
+<h4 class="md-h3">合成上下文任务：定向测能力</h4>
+<p>合成任务没有实际应用场景，纯粹为了测试特定能力。作者从几个维度来设计（这几个维度是从不同角度描述长上下文能力，彼此之间存在一定交叉，并非严格互斥）：</p>
+<ol class="md-list" start="1">
+<li><strong>定位与检索</strong>：所有检索类任务。</li>
+<li><strong>信息分辨率</strong>：Retrieve.Number任务。</li>
+<li><strong>状态保持</strong>：Code.Run和Math.Find。</li>
+<li><strong>顺序处理</strong>：Math.Calc。</li>
+</ol>
+<p>具体任务包括：</p>
+<ul class="md-list">
+<li><strong>Retrieve.PassKey</strong>：在一大堆无关文本里藏一个5位数密钥，让模型找出来。</li>
+<li><strong>Retrieve.Number</strong>：把密钥加长到10位，并加入连续重复数字（如9998877762），专门测试模型对局部细节的&quot;分辨率&quot;——初步实验发现模型很难分辨重复的数字。</li>
+<li><strong>Retrieve.KV</strong>：在一个大JSON对象里放很多键值对，让模型根据键找出对应的值。难点在于相关和无关信息格式完全一样，无从区分。</li>
+<li><strong>Code.Run</strong>：给出若干互相调用的简单Python函数（只做加减法），让模型模拟执行、追踪多步的状态变化。调用深度从2到10不等。</li>
+<li><strong>Math.Find</strong>：给一个超长数字列表，让模型找出七个关键数之一（最大/次大/第三大、最小/次小/第三小、中位数）。</li>
+<li><strong>Math.Calc</strong>：让模型计算一个超长的加减法算式。由于模型很难直接给出最终答案，作者改为要求它<strong>输出每个运算符后的中间结果</strong>。评分逻辑很特别——<strong>看第一个错误出现之前，模型答对了多少个中间值</strong>。这样即使最终算错，也能衡量模型在长序列上能坚持正确多远。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">共3946个样本，一半自动生成、一半人工标注，分真实与合成两大类</span> | <span class="highlight-tag">用"关键实体替换"造假小说，有效防止模型靠训练记忆作弊</span> | <span class="highlight-tag">En.QA/Zh.QA的问题分聚合与筛选两类，强制长距离推理</span> | <span class="highlight-tag">Code.Debug加选项后易被外部检索破解，作者呼吁保持评测公平不使用检索预处理</span> | <span class="highlight-tag">Math.Calc采用输出中间结果、按首个错误前正确数计分的特殊设计</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">3946个样本，12个任务，5个领域</span> | <span class="data-tag">Code.Debug代码仓库筛选范围为64K-256K token</span> | <span class="data-tag">Retrieve.PassKey共590个样本（59个位置×10个密钥）</span> | <span class="data-tag">Code.Run函数调用深度2-10</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置与主要结果
+            </h3>
+            <div class="section-content"><h4 class="md-h3">参与评测的四个模型</h4>
+<p>作者挑选了四个宣称能处理100K+上下文的强模型：</p>
+<ul class="md-list">
+<li><strong>GPT-4</strong>（OpenAI，支持128K）：闭源，通过官方API评测，总花费约5000美元。</li>
+<li><strong>Claude 2</strong>（Anthropic，支持200K）：闭源且无API，作者只能<strong>手动在网页上逐条输入</strong>，动用三位作者花了几周时间。</li>
+<li><strong>Kimi-Chat</strong>（Moonshot AI，支持200K）：闭源无API，同样手动网页输入。</li>
+<li><strong>YaRN-Mistral</strong>（开源）：由Mistral-7B改造而来。原始Mistral只在8K训练，本就在长文本上偏弱，经YaRN修改位置编码并继续训练后扩展到128K。</li>
+</ul>
+<h4 class="md-h3">一个关键的处理细节：输入截断</h4>
+<p>所有模型都有最大输入长度上限。对于超长输入，作者的做法是<strong>去掉中间、拼接首尾</strong>。这个做法基于一个假设——关键信息（如指令、书名）通常位于开头或结尾。</p>
+<h4 class="md-h3">主要结果：宣传与现实的差距</h4>
+<p>实验结果相当发人深省。下表是四个模型在12个任务上的得分：</p>
+<table class="md-table"><thead><tr>
+<th>任务</th>
+<th>GPT-4</th>
+<th>YaRN-Mistral</th>
+<th>Kimi-Chat</th>
+<th>Claude 2</th>
+</tr></thead><tbody>
+<tr>
+<td>Retrieve.PassKey</td>
+<td>100.00</td>
+<td>92.71</td>
+<td>98.14</td>
+<td>97.80</td>
+</tr>
+<tr>
+<td>Retrieve.Number</td>
+<td>100.00</td>
+<td>56.61</td>
+<td>95.42</td>
+<td>98.14</td>
+</tr>
+<tr>
+<td>Retrieve.KV</td>
+<td>89.00</td>
+<td>0.00</td>
+<td>53.60</td>
+<td>65.40</td>
+</tr>
+<tr>
+<td>En.Sum</td>
+<td>14.73</td>
+<td>9.09</td>
+<td>17.93</td>
+<td>14.45</td>
+</tr>
+<tr>
+<td>En.QA</td>
+<td>22.22</td>
+<td>9.55</td>
+<td>16.52</td>
+<td>11.97</td>
+</tr>
+<tr>
+<td>En.MC</td>
+<td>67.25</td>
+<td>27.95</td>
+<td>72.49</td>
+<td>62.88</td>
+</tr>
+<tr>
+<td>En.Dia</td>
+<td>8.50</td>
+<td>7.50</td>
+<td>11.50</td>
+<td>46.50</td>
+</tr>
+<tr>
+<td>Zh.QA</td>
+<td>23.06</td>
+<td>16.98</td>
+<td>18.62</td>
+<td>10.53</td>
+</tr>
+<tr>
+<td>Code.Debug</td>
+<td>39.59</td>
+<td>0.76</td>
+<td>18.02</td>
+<td>2.28</td>
+</tr>
+<tr>
+<td>Code.Run</td>
+<td>23.25</td>
+<td>1.25</td>
+<td>2.00</td>
+<td>2.50</td>
+</tr>
+<tr>
+<td>Math.Calc</td>
+<td>0.01</td>
+<td>0.00</td>
+<td>0.00</td>
+<td>0.00</td>
+</tr>
+<tr>
+<td>Math.Find</td>
+<td>60.00</td>
+<td>17.14</td>
+<td>12.57</td>
+<td>32.29</td>
+</tr>
+<tr>
+<td><strong>平均</strong></td>
+<td><strong>45.63</strong></td>
+<td><strong>19.96</strong></td>
+<td><strong>34.73</strong></td>
+<td><strong>37.06</strong></td>
+</tr>
+</tbody></table>
+<p>从这张表能读出几个重要信息：</p>
+<p><strong>第一，GPT-4综合最强</strong>，在检索、代码、数学领域领先，平均分45.63，明显高于其他模型。但即便是最强的GPT-4，平均分也不到50——这说明<strong>没有任何模型&quot;及格&quot;</strong>。</p>
+<p><strong>第二，简单检索任务大家都还行，但难任务几乎全军覆没</strong>。Retrieve.PassKey这种&quot;大海捞针&quot;人人接近满分，但Math.Calc（顺序计算）四个模型几乎全是0分，Code.Run（状态追踪）也普遍很低。这正好印证了图1雷达图的观察——检索面积大、推理生成面积小。</p>
+<p><strong>第三，开源的YaRN-Mistral全面落后</strong>，多个任务近乎随机表现。作者明确指出：<strong>这与它在较短上下文中本就逊于这些专有模型是一致的</strong>。换句话说，它的落后不能全归咎于长度问题——它的底子（短文本能力）本来就弱一些，读者不应误以为纯粹是长度导致。</p>
+<p><strong>第四，一个有趣的异常</strong>：Claude 2在En.Dia（对话角色识别）任务上得分46.50，远高于其他模型的个位数得分。作者对此没有确切解释，只是把它作为<strong>一个尚未解开的谜团、值得后续研究</strong>留了下来。（注：报告在此不做过度推测。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">GPT-4综合最强（平均45.63），但所有模型平均分都不高，长上下文能力远未达标</span> | <span class="highlight-tag">简单检索任务人人接近满分，但顺序计算、状态追踪等难任务几乎全军覆没</span> | <span class="highlight-tag">YaRN-Mistral全面落后，作者明确指出这与其短文本本就偏弱一致，非纯长度问题</span> | <span class="highlight-tag">Claude 2在En.Dia上异常高分（46.50），是尚未解开、值得后续研究的谜团</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-4平均45.63，Claude 2平均37.06，Kimi-Chat平均34.73，YaRN-Mistral平均19.96</span> | <span class="data-tag">Math.Calc四模型几乎全为0分</span> | <span class="data-tag">GPT-4评测花费约5000美元，Claude 2手动输入耗时数周</span> | <span class="data-tag">Claude 2在En.Dia得46.50，远超其他模型的个位数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                深入分析与关键发现
+            </h3>
+            <div class="section-content"><p>作者除了主结果外，还提供了三项行为分析，帮助我们理解模型&quot;为什么在长文本上表现不好&quot;。</p>
+<h4 class="md-h3">发现一：越长越差（长度消融）</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0e4d19bf_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>图4展示了模型性能随输入长度变化的曲线。结论很明确：<strong>输入越长，性能普遍越差</strong>。这印证了核心担忧——这些模型虽然技术上&quot;能接收&quot;超长输入，但一旦真的变长，它们的有效性会显著下降。就像一个书架能塞下再多的书，不代表你真能记住每本书的内容。</p>
+<h4 class="md-h3">发现二：&quot;中间迷失&quot;现象并不明显</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0e4d19bf_fig5.png" alt="Figure 5 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>此前有研究（Liu等，2023）发现一个&quot;中间迷失（lost in the middle）&quot;现象——当答案位于上下文正中间时，模型表现会下降，形成U形曲线。但<strong>本文的发现并不支持这一现象</strong>。</p>
+<p>图5分析了答案在不同位置时的表现，作者观察到<strong>不同模型之间没有一致的规律</strong>：GPT-4在Retrieve.KV里偏好靠前的答案，但在En.Dia里偏好靠后的；Claude 2则几乎不受答案位置影响；YaRN-Mistral和Kimi-Chat在答案靠末尾时表现更好。（图中Kimi-Chat在Retrieve.KV中间位置的骤降，是因为答案被截断操作误删了。）</p>
+<p>作者给出了几个合理的解释：Liu等人的实验最长只用了16K上下文，比本文短约8倍；使用的模型不同；任务也不同。因此作者推测：<strong>&quot;中间迷失&quot;可能只在特定任务和特定模型上才出现，并非普遍规律</strong>。</p>
+<h4 class="md-h3">发现三：&quot;上下文复述&quot;能大幅提升表现</h4>
+<p>这是最实用的一个发现。作者提出一种叫<strong>上下文复述（context recalling）</strong>的提示技巧：虽然相关信息就在上下文里、理论上模型能直接注意到，但<strong>先让模型把相关信息复述出来、再进行推理</strong>，效果会更好。</p>
+<p>在Code.Debug任务上，如果只让GPT-4&quot;一步步思考&quot;，准确率是15.74%；但如果明确指示它<strong>先重复相关代码、再分析</strong>，准确率一下跳到了39.59%——翻了一倍多。</p>
+<p>&gt; <strong>为什么会有效？（以下为报告的推测性解读，非原文观点）</strong> 直觉上，让模型先复述，相当于强迫它把散落在远处的关键信息&quot;搬到&quot;眼前的生成区域。模型在生成后续推理时，只需关注刚刚复述过的近距离内容，而不必再费力回溯到几十万token之外。这就把一个&quot;远距离检索+推理&quot;的难题，拆解成了&quot;先近距离复述、再就近推理&quot;两步，绕开了长距离注意力的薄弱环节。</p>
+<p>&gt; <strong>一个值得反问的问题（报告补充）</strong>：这个技巧会不会在长答案任务上失效？因为复述本身要占用输出token，如果任务需要生成很长的答案（如摘要），复述可能挤占输出空间、甚至打乱生成节奏。作者只在Code.Debug这种短答案任务上验证了它，是否能推广到长生成任务，仍是开放问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">输入越长，模型性能普遍越差，证实"能接收"不等于"能用好"</span> | <span class="highlight-tag">"中间迷失"现象在本文并不明显，不同模型无一致规律，作者推测该现象仅限特定任务与模型</span> | <span class="highlight-tag">"上下文复述"提示技巧把GPT-4在Code.Debug上的准确率从15.74%提升到39.59%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">上下文复述使Code.Debug准确率从15.74%提升至39.59%</span> | <span class="data-tag">Liu等（2023）实验最长16K，比本文短约8倍</span> | <span class="data-tag">GPT-4在Retrieve.KV偏好靠前答案、En.Dia偏好靠后答案</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                局限性与未来展望
+            </h3>
+            <div class="section-content"><p>作者对基准的不足保持了坦诚，这一点值得肯定。</p>
+<h4 class="md-h3">主要局限</h4>
+<ol class="md-list" start="1">
+<li><strong>多样性有限</strong>：像大多数基准一样，∞BENCH可能不够全面，无法覆盖模型能力的方方面面。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>评分方式依赖精确匹配</strong>：得分依赖于提示模板和答案解析方式。对于新模型，可能需要重新设计模板才能公平评测。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>100K可能还不够长</strong>：对某些应用（如同时分析多本书、整个数据库），100K级别的上下文仍显不足。作者认为，<strong>探索模型处理百万token甚至更长的能力，是很有前景的研究方向</strong>。</li>
+</ol>
+<h4 class="md-h3">一个值得展开的未来方向：微调记忆上下文</h4>
+<p>作者提出了一个有意思的替代思路：与其在<strong>推理时</strong>处理超长上下文，不如<strong>通过微调让模型&quot;记住&quot;上下文</strong>。</p>
+<p>这里其实隐含了一个本质的权衡（trade-off），值得说清楚：</p>
+<ul class="md-list">
+<li><strong>推理时处理</strong>：每次都把完整文档喂给模型，灵活、随时可换新文档，但每次推理都要承担处理超长序列的巨大计算开销。</li>
+<li><strong>微调记忆</strong>：把上下文&quot;内化&quot;进模型参数里。好处是推理时不必再重复读长文本，推理开销大大降低；但代价是——<strong>每遇到一份新文档都要重新微调一次</strong>，计算成本前置且高昂，灵活性差。</li>
+</ul>
+<p>换句话说，这是&quot;计算前置 vs 推理开销&quot;的取舍。哪种更划算，取决于同一份文档要被反复查询多少次。如果一份文档要查上千次，微调记忆可能更值；如果只查一两次，还是推理时直接读更实际。</p>
+<h4 class="md-h3">伦理考量</h4>
+<p>作者也说明，标注时已要求排除敏感、冒犯性或含社会偏见的内容，但由于源材料（书籍、代码）本身可能含此类内容，风险无法完全排除。研究目标是推进大模型的长文本能力，这既有助于设置更好的&quot;护栏&quot;，也可能带来新型提示注入攻击的风险。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基准多样性有限、依赖精确匹配评分，新模型可能需重新设计模板</span> | <span class="highlight-tag">100K对多书籍、整数据库等场景仍不够，百万token是未来方向</span> | <span class="highlight-tag">微调记忆上下文是替代思路，本质是"计算前置 vs 推理开销"的权衡</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">作者认为探索百万token级别处理是有前景的方向</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>∞BENCH是首个平均上下文超过10万token的多领域双语基准，把长文本评测推进了约一个数量级</li>
+<li>实验揭示：即便宣称支持100K+的顶尖模型，在超长文本上仍严重性能退化，最强的GPT-4平均分也不到50</li>
+<li>模型在简单检索任务上表现好，但在顺序计算、状态追踪、长文本生成等需真正理解全局的任务上几乎全军覆没</li>
+<li>"关键实体替换"是防止模型靠训练记忆作弊的有效手段，值得同类基准借鉴</li>
+<li>"上下文复述"提示技巧简单有效，能把Code.Debug准确率翻倍，是可立即落地的实用发现</li>
+<li>"中间迷失"现象并非普遍规律，可能只在特定模型和任务上出现</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">首次把长上下文评测推进到10万token以上，填补了明确的基准空白，具有开创性</li>
+<li class="strength-item">任务设计兼顾真实与合成、多领域多语言，且刻意排除"仅靠局部检索即可解决"的题目，考验真正的长距离理解</li>
+<li class="strength-item">防数据泄露的实体替换、Code.Debug评测公平性讨论、Math.Calc的中间结果计分等设计细致周到</li>
+<li class="strength-item">提供三项行为分析（长度消融、中间迷失、上下文复述），不止于打分，还给出改进方向</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">评测依赖精确匹配和提示模板，对新模型可能不公平，且摘要类任务用ROUGE指标本身争议较大</li>
+<li class="weakness-item">Claude 2手动网页输入、YaRN-Mistral单例耗时10分钟，评测成本高、可复现性受限</li>
+<li class="weakness-item">对Claude 2在En.Dia上的异常表现缺乏解释，多项现象停留在观察层面未深入机理</li>
+<li class="weakness-item">100K级别对真正的多文档、数据库级应用仍不足，基准本身的多样性也有限</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长上下文大模型的横向比较提供了标准尺子，有望推动社区在真正的长文本能力上竞争而非只比宣传长度</li>
+<li class="question-item">揭示了当前模型"能接收长输入但用不好"的核心短板，为后续位置编码、注意力机制、记忆机制的改进指明方向</li>
+<li class="question-item">上下文复述等发现提示：提示工程与推理策略在长文本场景仍有巨大挖掘空间</li>
+<li class="question-item">微调记忆等替代范式的权衡讨论，为长上下文的工程落地提供了成本与灵活性的思考框架</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.8 分</span>
+            <span class="iter-summary">这是一份完整、准确、可读性极强的高质量阅读报告，结构清晰、类比生动、数据还原到位，仅在个别数据标注严谨性、虚构配图和分析深度上有小幅提升空间。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.8 分</span>
+            <span class="iter-summary">这是一份完整、准确、可读性极强的高质量阅读报告，结构清晰且富有批判精神，仅在个别原文细节补全和'事实与推演'的边界标注上有小幅改进空间。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，信息完整准确、比喻生动、逻辑清晰，且多处主动区分原文与推测、纠正潜在误读，深度分析突出；仅在附录实验遗漏和个别推测篇幅上有微小改进空间，无需继续大幅修改。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:44
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

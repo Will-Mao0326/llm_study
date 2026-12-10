@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | Data Mixing Laws: Optimizing Data Mixtures by Predicting Language Modeling Performance</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | Data Mixing Laws: Optimizing Data Mixtures by Predicting Language Modeling Performance">
+<meta property="og:description" content="本文发现预训练数据混合比例与模型性能之间存在可用指数函数量化的数据混合定律，并结合缩放定律提出嵌套预测流程，仅通过小规模实验即可优化大模型的预训练数据配比。">
+<meta property="og:type" content="article">
+<meta name="description" content="本文发现预训练数据混合比例与模型性能之间存在可用指数函数量化的数据混合定律，并结合缩放定律提出嵌套预测流程，仅通过小规模实验即可优化大模型的预训练数据配比。">
+<link rel="stylesheet" href="../static/katex.min.css">
+<script>window.addEventListener("load",function(){var s=document.createElement("script");s.src="../static/katex.min.js";document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Data Mixing Laws: Optimizing Data Mixtures by Predicting Language Modeling Performance</div>
+  <div class="hero-meta">Jiasheng Ye, Peiju Liu, Tianxiang Sun, Jun Zhan, Yunhua Zhou, Xipeng Qiu | arXiv:2403.16952v2, Fudan University & Shanghai AI Laboratory</div>
+  <div>
+    <span class="hero-type">学术论文</span>
+    <span class="tag">数据混合定律</span> <span class="tag">缩放定律</span> <span class="tag">预训练数据优化</span> <span class="tag">语言模型</span> <span class="tag">数据配比</span>
+  </div>
+  <div class="hero-sentence">本文发现预训练数据混合比例与模型性能之间存在可用指数函数量化的数据混合定律，并结合缩放定律提出嵌套预测流程，仅通过小规模实验即可优化大模型的预训练数据配比。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2403.16952" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.6</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与问题定义
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么数据混合比例优化重要？</h4>
+<p>大语言模型的预训练数据通常由多个域组成（如网页文本、学术论文、代码等），这些数据域之间的关系复杂——可能相互促进、无关或冲突。调整混合比例对平衡模型能力、利用跨域协同效应至关重要。</p>
+<h4 class="md-h2">现有方法的局限</h4>
+<p>现有实践主要依赖以下策略：</p>
+<ul class="md-list">
+<li><strong>启发式方法</strong>：通过人工经验上采样高质量或欠表达数据，但不披露具体标准（如LLaMA、Qwen等）</li>
+<li><strong>定性优化算法</strong>：如DoReMi、DoGE等自动化方法，虽可定性优化，但无法在训练前预知效果</li>
+</ul>
+<p>这些方法的核心问题是：<strong>无法在实际训练之前量化预测给定混合比例下的模型表现</strong>。</p>
+<h4 class="md-h2">本文的量化预测视角</h4>
+<p>受缩放定律（Scaling Laws）的启发——模型损失对于模型大小、训练数据量等变量是可量化预测的——作者提出一个关键问题：<strong>混合比例是否也具有类似的量化可预测性？</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>作者指出一个关键直觉（原文明确表述）：预测未见混合比例的性能只需要在已见混合之间进行<strong>插值</strong>，因为比例值天然约束在0到1之间。这使得问题本质上比缩放定律中的外推更容易处理。</p>
+<p>&gt; <strong>报告作者理解扩展</strong>：相比于缩放定律需要从小模型外推到大模型（跨数量级的外推），混合比例预测只需在有界空间[0,1]内插值，大大降低了函数拟合的难度，也为多种函数形式提供了可行性空间。</p>
+<h4 class="md-h2">论文自述的三点贡献</h4>
+<p>论文明确列出三个贡献：</p>
+<ol class="md-list" start="1">
+<li><strong>发现数据混合定律</strong>：揭示模型性能关于数据混合比例的量化可预测性，总结为函数关系</li>
+<li><strong>提出嵌套缩放定律预测流程</strong>：仅用小模型少量训练数据，通过嵌套使用训练步数、模型大小和数据混合定律的缩放关系，预测大规模训练在不同混合比例下的表现</li>
+<li><strong>实验验证有效性</strong>：验证方法在优化模型性能、平衡能力分布以及指导数据调度设计方面的前景</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据混合比例预测本质是插值问题，因比例天然约束在[0,1]区间</span> | <span class="highlight-tag">现有方法（启发式/定性优化）无法在训练前量化预测给定混合的模型表现</span> | <span class="highlight-tag">论文明确列出三个贡献：数据混合定律发现、嵌套预测流程、实验验证</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">1B模型在100B tokens的RedPajama上训练，优化后的混合比例达到了默认混合需要多训练48%步数才能达到的性能</span></div>
+            <div class="sec-formulas"><div class="formula-item">L = f_θ(r), 其中r为M个域的混合比例向量</div><div class="formula-item">r* = arg min_r f_θ(r), 搜索达到最小验证损失的混合比例</div></div>
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心发现：数据混合定律
+            </h3>
+            <div class="section-content"><h4 class="md-h2">渐进式发现过程</h4>
+<p>论文从简单到复杂，逐步建立数据混合定律的函数形式。</p>
+<h4 class="md-h3">3.1 两域先导实验</h4>
+<p><strong>实验设置</strong>：在Pile数据集的GitHub和Pile-CC子集上训练70M和160M模型，测试5种混合比例（GitHub占比：0.25, 0.375, 0.5, 0.625, 0.75），每种训练30B tokens。</p>
+<p><strong>核心发现</strong>：在减去一个共享常数（不可约损失）后，域损失的对数值与域比例呈线性关系。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>这意味着域损失遵循指数定律：</p>
+<p>$$L_i(r_i) = c_i + k_i \exp(t_{ii} r_i)$$</p>
+<p>其中$c_i$为不可约损失，$k_i$和$t_{ii}$为待拟合参数。</p>
+<h4 class="md-h3">3.2 多域扩展：从猜想到验证</h4>
+<p><strong>实验设置</strong>：使用GitHub、Pile-CC和Books3三个域，从网格搜索中得到32种有效混合比例，训练30B tokens。</p>
+<p><strong>识别函数形式的原则</strong>：</p>
+<ul class="md-list">
+<li><strong>兼容性</strong>：当M=2时可退化为两域公式</li>
+<li><strong>对称性</strong>：变量交换不改变函数形式（不引入域特定偏置）</li>
+</ul>
+<p><strong>四种候选函数对比</strong>：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>参数量</th>
+<th>GitHub验证MAE</th>
+<th>Books3验证MAE</th>
+<th>Pile-CC验证MAE</th>
+</tr></thead><tbody>
+<tr>
+<td>M1</td>
+<td>2M+1</td>
+<td>0.0312</td>
+<td>0.0121</td>
+<td><strong>0.0050</strong></td>
+</tr>
+<tr>
+<td>M2</td>
+<td>M+2</td>
+<td>0.3327</td>
+<td>0.0119</td>
+<td>0.0083</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>M+2</td>
+<td>0.2177</td>
+<td>0.0465</td>
+<td>0.0947</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>M+2</td>
+<td>0.0365</td>
+<td><strong>0.0074</strong></td>
+<td>0.0078</td>
+</tr>
+</tbody></table>
+<p><strong>选择分析</strong>（基于Table 1原文数据）：</p>
+<ul class="md-list">
+<li>M1在GitHub域（0.0312）和Pile-CC域（0.0050）上表现最佳</li>
+<li>M4在Books3域（0.0074）显著优于M1（0.0121），在GitHub域（0.0365）和Pile-CC域（0.0078）上略逊于M1</li>
+<li>关键决策：M4仅需M+2个参数（远少于M1的2M+1个），在域数增多时优势显著；且在Books3上明显更好</li>
+<li>综合参数效率和预测精度，论文选择M4作为最终形式</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig3.png" alt="Figure 3 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p><strong>最终数据混合定律形式</strong>：</p>
+<p>$$L_i(r_{1...M}) = c_i + k_i \exp\left(\sum_{j=1}^{M} t_{ij} r_j\right)$$</p>
+<h4 class="md-h3">系数的含义</h4>
+<ul class="md-list">
+<li>$c_i$：不可通过调整混合比例减少的损失（不可约损失）</li>
+<li>$k_i &gt; 0$：使指数项始终为正</li>
+<li>$t_{ij}$：反映训练域$j$与验证域$i$的交互关系。$t_{ij} &lt; 0$表示域$j$的训练数据有助于降低域$i$的验证损失（促进关系）；$t_{ij} &gt; 0$表示冲突</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig4.png" alt="Figure 4 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>域间关系可归为三类：</p>
+<ol class="md-list" start="1">
+<li><strong>无关</strong>（大部分域对）：高度稀疏，验证性能主要由同域训练数据主导</li>
+<li><strong>促进</strong>（如dialogue训练数据对internet域的正向作用）</li>
+<li><strong>冲突</strong>（如symbolic数据对prose域的负向作用）</li>
+</ol>
+<h4 class="md-h3">3.3 通用验证集预测</h4>
+<p><strong>显式域聚合</strong>：若验证集由已知比例$s_{1...K}$组成：</p>
+<p>$$L(r_{1...M}) = \sum_{i=1}^{K} s_i \left[c_i + k_i \exp\left(\sum_{j=1}^{M} t_{ij} r_j\right)\right]$$</p>
+<p><strong>隐式域聚合</strong>：将验证集分解比例$s_{1...K}$也作为可学习参数，支持未知组成的验证集。论文将隐式域数K设为30（除非另有说明）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig7.png" alt="Figure 7 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>关键实验发现：</p>
+<ul class="md-list">
+<li>设置隐式域数≥实际域数时，隐式聚合的误差低于显式聚合</li>
+<li>设置远大于实际域数时误差仍保持低水平，说明K可取较大值无需精细调节</li>
+<li>参数量虽为O(M×K)，但由于交互矩阵的高稀疏性，所需拟合样本数不随参数量二次增长</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig6.png" alt="Figure 6 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第8页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">减去不可约损失后，域损失的对数与混合比例呈线性关系（即指数定律）</span> | <span class="highlight-tag">M4公式（M+2参数）在精度与参数效率间取得最佳平衡，尤其在Books3域显著优于M1</span> | <span class="highlight-tag">域间交互矩阵t_ij高度稀疏，意味着大部分域间关系为'无关'</span> | <span class="highlight-tag">隐式域聚合策略使方法适用于未知组成的验证集，且K可取较大值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">两域实验使用5种混合比例，三域实验使用32种混合比例（24种训练+8种验证）</span> | <span class="data-tag">M4在Books3验证MAE为0.0074，M1为0.0121；M4在Pile-CC验证MAE为0.0078，M1为0.0050</span> | <span class="data-tag">隐式域聚合默认设置K=30个隐式域</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_i(r_{1...M}) = c_i + k_i exp(Σ_j t_{ij} r_j) —— 数据混合定律核心公式</div><div class="formula-item">L(r) = Σ_i s_i [c_i + k_i exp(Σ_j t_{ij} r_j)] —— 显式/隐式域聚合</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                嵌套缩放定律预测流程
+            </h3>
+            <div class="section-content"><h4 class="md-h2">动机：直接拟合目标规模的成本问题</h4>
+<p>直接在目标规模（如1B模型、100B tokens）上拟合数据混合定律需要：</p>
+<ul class="md-list">
+<li>在多种混合比例下各训练一个完整的目标规模模型</li>
+<li>每次更换目标规模或数据量时需重新实验</li>
+</ul>
+<p>这在计算上是不可接受的。</p>
+<h4 class="md-h2">核心思路：嵌套缩放定律</h4>
+<p>论文利用已有研究验证的缩放定律外推能力，提出三步嵌套流程：</p>
+<p><strong>步骤①</strong> 训练步数缩放律：$L(S) = E_1 + B/S^\beta$</p>
+<ul class="md-list">
+<li>用早期checkpoint（S₀步内）拟合，外推到目标步数$S_{target}$</li>
+</ul>
+<p><strong>步骤②</strong> 模型大小缩放律：$L(N) = E_2 + A/N^\alpha$</p>
+<ul class="md-list">
+<li>用多个小模型的预测损失拟合，外推到目标模型大小$N_{target}$</li>
+</ul>
+<p><strong>步骤③</strong> 数据混合定律：$L(r) = \text{Eqn. 7/8}$</p>
+<ul class="md-list">
+<li>用步骤②预测得到的各混合比例下的损失拟合，预测任意混合比例的表现</li>
+</ul>
+<h4 class="md-h2">Algorithm 1 核心逻辑</h4>
+<p>论文给出完整的伪代码（Algorithm 1），核心循环结构如下：</p>
+<pre class="code-block"><code>
+对每种混合比例 r_i (共N种):
+    对每种模型大小 N_j (共K种):
+        训练模型N_j在混合r_i上跑S_0步 → 获得L(N_j, S&lt;S_0, r_i)
+        拟合步数律 → 预测 L(N_j, S_target, r_i)
+    拟合模型大小律 → 预测 L(N_target, S_target, r_i)
+拟合数据混合定律 → 预测 L(N_target, S_target, r_target)
+</code></pre>
+<p><strong>设计选择</strong>：论文不直接拟合完整的Chinchilla定律（$L(N,D) = E + A/N^\alpha + B/D^\beta$），因为同时拟合过多参数在实践中不稳定（与Besiroglu et al. 2024的发现一致）。取而代之的是分解为两个单变量幂律的嵌套使用。</p>
+<h4 class="md-h2">实验设置</h4>
+<ul class="md-list">
+<li><strong>训练数据</strong>：RedPajama（M个域）</li>
+<li><strong>验证数据</strong>：Pile验证集（模拟训练/验证数据分离场景）</li>
+<li><strong>拟合用模型</strong>：70M, 160M, 305M, 410M（4种大小）</li>
+<li><strong>训练量</strong>：各小模型训练30B tokens（30k步，batch size 1M tokens）</li>
+<li><strong>目标模型</strong>：1B模型，100B tokens（100k步）</li>
+</ul>
+<p><strong>计算成本分析</strong>：论文使用4种模型大小 × 20种混合比例 = 约80次小规模训练（注：原文明确选出20种混合用于最终流程，见下文混合选择策略的说明）。实际计算中，最小的70M模型先在40种混合上训练用于筛选最优的20种混合子集，其余模型在筛选后的20种上运行。因此总训练次数为 40 + 3×20 = 100次小规模训练（近似值，具体数字依赖实现细节）。</p>
+<h4 class="md-h2">混合比例选择策略（Double-diminishing）</h4>
+<p>为在有限实验次数下获得低预测误差，论文利用指数函数的特性设计了混合选择策略：</p>
+<p><strong>策略逻辑</strong>：对每个训练域，从最大可用比例开始，通过逐次减半来枚举候选比例。例如，若某域最大可用比例为0.8，则候选值为{0.8, 0.4, 0.2, 0.1, ...}。这样做的目的是使各隐式验证域的损失在拟合空间中分布均匀（因为指数函数内的线性组合在等差比例下产生等比损失间距）。</p>
+<p><strong>筛选流程</strong>：</p>
+<ol class="md-list" start="1">
+<li>从候选中采样40种混合，在最小70M模型上训练</li>
+<li>从40种中重采样多组20种子集</li>
+<li>选择在全部40个样本上预测误差最低的20种子集作为最终实验集</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">将Chinchilla定律分解为步数律和模型大小律的嵌套使用，避免同时拟合过多参数的不稳定性</span> | <span class="highlight-tag">4种模型大小（70M-410M）在20种混合上训练30B tokens，用于预测1B模型100B tokens的表现</span> | <span class="highlight-tag">Double-diminishing策略利用指数函数特性使损失在拟合空间均匀分布</span> | <span class="highlight-tag">先在最小模型上训练40种混合进行筛选，再选出最优的20种用于完整流程</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">小模型训练30k步（30B tokens），目标模型100k步（100B tokens）</span> | <span class="data-tag">4种模型大小：70M, 160M, 305M, 410M</span> | <span class="data-tag">40种候选混合中筛选20种用于最终预测流程</span></div>
+            <div class="sec-formulas"><div class="formula-item">L(S) = E_1 + B/S^β —— 训练步数缩放律</div><div class="formula-item">L(N) = E_2 + A/N^α —— 模型大小缩放律</div><div class="formula-item">L(N,D) = E + A/N^α + B/D^β —— Chinchilla定律（论文不直接使用）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验验证：1B模型优化
+            </h3>
+            <div class="section-content"><h4 class="md-h2">主要结果</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig8.png" alt="Figure 8 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>论文在RedPajama上优化1B模型的训练混合比例，并在Pile验证集上评估。核心结果：</p>
+<ul class="md-list">
+<li><strong>优化后的混合</strong>在训练73%步数时即达到默认混合的最终性能</li>
+<li><strong>最终性能</strong>相当于默认混合需要多训练48%步数才能达到的水平（通过步数缩放律外推估算，如图中虚线所示）</li>
+</ul>
+<p><strong>混合比例对比</strong>（Fig. 8右侧表格展示了具体比例值）：原文给出了默认混合与优化混合在各域上的具体比例差异。优化混合相对默认混合做出了显著调整。</p>
+<h4 class="md-h2">与其他方法的对比</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig9.png" alt="Figure 9 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>论文将优化结果与以下基线方法对比（所有模型为1B、100B tokens、相同超参数）：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>Pile验证损失</th>
+</tr></thead><tbody>
+<tr>
+<td>Default (RedPajama)</td>
+<td>~2.83</td>
+</tr>
+<tr>
+<td>DoGE (Universal)</td>
+<td>~2.80</td>
+</tr>
+<tr>
+<td>DoGE (OOD)</td>
+<td>~2.79</td>
+</tr>
+<tr>
+<td>DoReMi (RedPajama)</td>
+<td>~2.80</td>
+</tr>
+<tr>
+<td>DoReMi (Pile)</td>
+<td>~2.79</td>
+</tr>
+<tr>
+<td><strong>Ours</strong></td>
+<td><strong>~2.75</strong></td>
+</tr>
+</tbody></table>
+<p>（注：以上数值为从Fig. 9柱状图中的近似读数）</p>
+<p>本文方法找到的混合比例在所有对比中达到最低验证损失，优于定性优化方法DoGE和DoReMi的所有变体。</p>
+<h4 class="md-h2">域特定验证集表现</h4>
+<p>论文提到预测在域特定验证集上也能提供合理参考（原文：&quot;The prediction on domain-specific validation sets also offers plausible references to the balance of model capabilities&quot;）。通过对各域分别应用数据混合定律，可以观察不同混合如何影响各域的验证损失，从而帮助实践者在不同能力之间做出权衡。</p>
+<h4 class="md-h2">预测准确性验证</h4>
+<p>论文在Fig. 22（附录）中展示了预测值与实际值的对比，确认预测在各混合比例下合理准确，且预测的相对排序与实际训练结果一致。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">优化混合仅用73%步数即达到默认混合的最终性能</span> | <span class="highlight-tag">最终性能相当于默认混合多训练48%步数的效果</span> | <span class="highlight-tag">在与DoGE和DoReMi等定性优化方法的对比中，本文方法达到最低验证损失</span> | <span class="highlight-tag">预测的混合排序与实际训练结果一致，验证了预测流程的可靠性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">1B模型在100B tokens上训练，batch size 1M tokens</span> | <span class="data-tag">优化混合的验证损失约为2.75，默认混合约为2.83（近似值，来自Fig.9）</span> | <span class="data-tag">73%步数达到等效性能 = 节省约27%训练计算</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                应用扩展：持续预训练与动态数据调度
+            </h3>
+            <div class="section-content"><h4 class="md-h2">持续预训练场景</h4>
+<p>数据混合定律的两域形式（Eqn. 6）天然适用于持续预训练——将原始预训练数据与目标域数据混合训练。</p>
+<h4 class="md-h3">实验设置</h4>
+<ul class="md-list">
+<li><strong>基座模型</strong>：Pythia-70M（原始预训练数据为Pile）</li>
+<li><strong>目标域</strong>：Python代码</li>
+<li><strong>训练量</strong>：10B tokens</li>
+<li><strong>混合实验</strong>：4种不同的Pile与Python比例</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig10.png" alt="Figure 10 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第11页)</figcaption>
+</figure></p>
+<h4 class="md-h3">关键结果</h4>
+<p>Fig. 10展示了四个子图：</p>
+<ul class="md-list">
+<li><strong>(A)</strong> Pile上的损失预测：数据混合定律准确拟合了不同比例下的Pile验证损失</li>
+<li><strong>(B)</strong> Python上的损失预测：同样准确拟合了Python域的损失</li>
+<li><strong>(C)</strong> 实际训练曲线（Pile损失）：验证预测的准确性</li>
+<li><strong>(D)</strong> 实际训练曲线（Python损失）：验证预测的准确性</li>
+</ul>
+<h4 class="md-h3">临界比例预测</h4>
+<p><strong>操作定义</strong>：临界混合比例是指使持续预训练后的Pile损失不超过预训练前水平的目标域最大比例。超过此比例将导致灾难性遗忘。</p>
+<p>通过拟合的数据混合定律，令$L_{Pile}(r_{python}) = L_{before}$（持续预训练前的Pile损失），可求解出临界Python比例。Fig. 10(A)和(C)验证了该预测的成功——在预测的临界比例附近训练的模型确实保持了与持续预训练前相近的Pile性能，同时在Python域获得了提升。</p>
+<p>（注：原文未给出临界比例的精确数值，但从Fig. 10可观察到该临界点大约在Python占比较小的区域，具体数值需从图中读取。）</p>
+<h4 class="md-h2">对动态数据调度的前瞻意义</h4>
+<p>论文指出持续预训练与动态数据调度的联系：</p>
+<ol class="md-list" start="1">
+<li>持续预训练可以迭代进行（多阶段预训练）</li>
+<li>每个阶段可使用不同的混合比例甚至不同的域组成</li>
+<li>当阶段数趋向无穷时，即成为动态数据调度</li>
+</ol>
+<p>数据混合定律在持续预训练中的成功应用，意味着它有望指导更精细的动态数据调度设计——在训练过程中根据模型当前状态动态调整各域的采样比例。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两域数据混合定律（Eqn. 6）直接适用于持续预训练场景</span> | <span class="highlight-tag">可准确预测避免灾难性遗忘的临界混合比例</span> | <span class="highlight-tag">持续预训练是动态数据调度的离散近似，混合定律有望指导更精细的调度设计</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Pythia-70M在Pile+Python混合上持续训练10B tokens</span> | <span class="data-tag">使用4种不同混合比例拟合两域数据混合定律</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_i(r_i) = c_i + k_i exp(t_ii r_i) —— 两域数据混合定律，适用于持续预训练</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                技术细节与设计选择
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么选择指数函数而非幂律？</h4>
+<p>论文在Section 3.1的脚注3中明确解释：幂律函数在变量趋近0时发散（$L \to \infty$），而混合比例会取0值（某域不参与训练）。实际观察中，即使某域比例为0，模型损失仍保持有限（如不超过10），因此幂律不适用。指数函数则天然避免此问题。</p>
+<h4 class="md-h2">与多层感知机的关系</h4>
+<p>论文在脚注5和附录E中指出，数据混合定律的最终形式在计算图上类似于一个多层感知机（MLP）：</p>
+<ul class="md-list">
+<li>输入层：混合比例$r_{1...M}$</li>
+<li>隐藏层：线性变换$\sum_j t_{ij} r_j$后接指数激活$\exp(\cdot)$</li>
+<li>输出层：加权求和$\sum_i s_i [c_i + k_i \cdot \text{hidden}_i]$</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig14.png" alt="Figure 14 (论文原图, 第23页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第23页)</figcaption>
+</figure></p>
+<p>这一视角为理解公式的表达能力和拟合方法提供了直觉。</p>
+<h4 class="md-h2">拟合优化方法</h4>
+<p>论文处理的是非线性最小二乘问题。虽然原文未在正文中详述具体优化算法，但从实现角度（代码公开在GitHub），标准做法是使用如Levenberg-Marquardt或基于梯度的优化器求解。论文提到使用适当的正则化来处理参数稀疏性（Section 3.3提到&quot;appropriate regularization&quot;），以在有限样本下获得良好拟合。</p>
+<p>&gt; <strong>关于正则化类型</strong>：原文使用&quot;appropriate regularization&quot;的表述，未在正文中明确指定具体类型（如L1或L2）。鉴于$t_{ij}$矩阵的高稀疏性（Fig. 4），倾向于使用促进稀疏性的正则化（如L1），但需参考附录或代码确认具体实现。</p>
+<h4 class="md-h2">训练步数缩放律中S₀的选择</h4>
+<p>论文使用小模型训练30k步的全程checkpoint来拟合步数律（而非仅用早期步数）。30k步对应30B tokens的完整训练量。步数律从这30k步的数据外推到目标的100k步。论文使用cosine学习率衰减且在100k步处衰减到最大学习率的0.1，所有模型保持一致。</p>
+<h4 class="md-h2">样本数与域数的关系</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./3d191e87_fig6.png" alt="Figure 6 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>如Fig. 6所示，尽管参数量随域数二次增长O(M×K)，但所需样本数并未二次增长。论文将此归因于$t_{ij}$矩阵的高稀疏性。实验表明：</p>
+<ul class="md-list">
+<li>3域：约10-12个样本即可达到较低误差</li>
+<li>5域：约14-16个样本</li>
+<li>7域：约18-20个样本</li>
+</ul>
+<p>增长远慢于二次。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">幂律在比例趋近0时发散，指数函数天然避免此问题</span> | <span class="highlight-tag">数据混合定律在计算图上等价于一个MLP结构</span> | <span class="highlight-tag">参数矩阵的高稀疏性使所需拟合样本数远低于参数量的二次增长</span> | <span class="highlight-tag">使用适当正则化（具体类型原文未明确指定）处理稀疏性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">小模型训练30k步用于拟合步数律，外推到100k步</span> | <span class="data-tag">5域实验约需14-16个样本达到较低预测误差（近似值，从Fig.6读取）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                局限性与未来方向
+            </h3>
+            <div class="section-content"><h4 class="md-h2">论文讨论的局限性</h4>
+<h4 class="md-h3">1. 缩放定律外推的固有不确定性</h4>
+<p>数据混合定律的嵌套预测流程依赖于步数律和模型大小律的外推准确性。从30B tokens外推到100B tokens（约3.3倍），从410M外推到1B（约2.4倍），虽然倍数不大，但任何外推都存在误差累积风险。</p>
+<h4 class="md-h3">2. 函数形式的经验性</h4>
+<p>数据混合定律（Eqn. 7）是通过实验观察和归纳得出的经验公式，缺乏严格的理论推导。虽然在实验范围内拟合良好，但在更极端的条件下（如域数极多、域差异极大）是否仍然成立需要进一步验证。</p>
+<h4 class="md-h3">3. 验证局限于语言建模损失</h4>
+<p>论文主要以验证集的语言建模损失（perplexity）作为优化目标。然而，实际应用中更关心的可能是下游任务性能（如问答、推理等），而验证损失与下游性能的关系并非总是单调的。</p>
+<h4 class="md-h3">4. 数据域定义的影响</h4>
+<p>数据混合定律的效果可能依赖于域的划分方式。不同的域定义粒度可能导致不同的拟合效果。论文实验了3域、5域、7域等场景，但未系统研究域划分策略的影响。</p>
+<h4 class="md-h3">5. 混合比例排序随规模变化</h4>
+<p>论文引用了Goyal et al. (2024)和Kang et al. (2024)的发现：最优混合比例的排序可能随模型大小和训练量变化。这正是本文使用嵌套缩放定律而非直接迁移小模型最优比例的原因，但也意味着在极大规模下可能出现未预见的行为。</p>
+<h4 class="md-h2">方法泛化性讨论</h4>
+<p>&gt; <strong>报告作者补充分析</strong>：关于方法在不同条件下的适用性：</p>
+<ul class="md-list">
+<li><strong>不同数据集</strong>：论文在Pile和RedPajama上验证，但对于域间关系截然不同的数据集（如多语言数据），交互矩阵的稀疏性假设可能不成立</li>
+<li><strong>不同架构</strong>：论文使用标准Transformer（GPT风格），对于MoE、状态空间模型等架构，指数定律是否仍然适用有待验证</li>
+<li><strong>不同训练框架</strong>：对于使用不同优化器、学习率调度、或数据预处理流程的情况，拟合参数会改变，但函数形式是否稳定需要进一步研究</li>
+</ul>
+<h4 class="md-h2">未来方向</h4>
+<p>论文展望的主要方向包括：</p>
+<ol class="md-list" start="1">
+<li><strong>动态数据调度</strong>：将数据混合定律从静态比例优化扩展到训练过程中的动态调整</li>
+<li><strong>理论解释</strong>：为指数定律的经验成功提供理论基础</li>
+<li><strong>更广泛的验证</strong>：在更多模型规模、更多数据源、下游任务指标上验证</li>
+<li><strong>与其他方法结合</strong>：数据混合定律提供定量框架，可与质量过滤、课程学习等策略互补</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">函数形式为经验公式，缺乏严格理论推导</span> | <span class="highlight-tag">仅验证语言建模损失，与下游任务性能的关系需进一步研究</span> | <span class="highlight-tag">最优混合比例可能随规模变化，嵌套缩放定律部分缓解但不完全解决此问题</span> | <span class="highlight-tag">动态数据调度是最具前景的扩展方向</span></div>
+            
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>数据混合比例与语言模型各域损失之间存在可量化的函数关系（数据混合定律），减去不可约损失后，域损失可通过指数函数形式描述</li>
+<li>通过嵌套缩放定律（步数缩放律→模型大小缩放律→混合定律），可以用小规模实验预测大规模模型在不同数据混合比例下的性能，大幅降低搜索成本</li>
+<li>选择指数函数而非幂律来描述混合比例与损失的关系，因为幂律在混合比例为0时发散，而实际损失始终有限</li>
+<li>优化后的1B模型混合比例在训练73%步数时即达到默认混合的最终性能，等效于节省约48%的训练计算量</li>
+<li>数据混合定律可扩展应用于持续预训练（两域混合形式）和动态数据调度等场景</li>
+<li>数据混合定律的最终形式在计算图上类似多层感知机结构，暗示了域间交互的非线性建模能力</li>
+<li>三步嵌套流程的核心优势在于将昂贵的大规模混合比例搜索转化为多个小规模实验加外推预测</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">提供了一个系统化、可量化的框架来优化数据混合比例，替代了以往依赖直觉和启发式的做法</li>
+<li class="strength-item">渐进式发现过程（两域→多域）清晰展示了定律的泛化能力，实验设计逻辑严密</li>
+<li class="strength-item">嵌套缩放定律的设计巧妙地利用已有缩放定律研究成果，将计算成本从不可承受降至可行范围</li>
+<li class="strength-item">在多个场景（预训练优化、持续预训练、动态调度）中验证了方法的通用性</li>
+<li class="strength-item">对函数形式的选择（指数vs幂律）给出了清晰的物理直觉和实证依据</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份质量良好的阅读报告，准确捕捉了论文的核心贡献和技术细节，结构清晰逻辑连贯。主要不足在于：缺少一些关键数值（如优化后的具体配比和预测精度），section_6与前文有轻微重复，以及局限性分析中未充分区分论文自述与报告作者推测。整体而言，该报告为读者理解这篇数据混合定律论文提供了高质量的信息压缩和批判性分析。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份整体质量较高的阅读报告，结构合理、覆盖全面、分析有深度，特别是对函数形式选择的技术权衡和误差传播问题的批判性分析具有独到价值。主要改进方向是消除跨section的内容重复、核实关键数值准确性、以及删除可能引起混淆的自创可视化标签。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份质量良好的阅读报告，准确把握了论文的核心贡献（数据混合定律+嵌套预测流程），结构清晰、分析深入。主要改进空间在于：更明确区分原文内容与作者推断、补充对实践者最有价值的具体数据（混合比例对比），以及对并行工作和实验可重复性的讨论。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-07-01 18:24
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') { setTimeout(_tryRenderMath, 200); return; }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => { renderMathInElement(el); });
+}
+window.addEventListener('load', function() { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>渐进研读 | Rephrasing the Web: A Recipe for Compute & Data-Efficient Language Modeling</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📚</text></svg>">
+<meta property="og:title" content="渐进研读 | Rephrasing the Web: A Recipe for Compute & Data-Efficient Language Modeling">
+<meta property="og:description" content="WRAP方法通过用小型指令微调模型将Web文档改写为多种风格的合成数据，实现了LLM预训练约3倍加速，同时在困惑度和零样本任务上显著优于纯真实数据训练。">
+<meta property="og:type" content="article">
+<link rel="stylesheet" href="../static/katex.min.css">
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  /* fonts loaded via link tag below */
+
+  :root {
+    --bg-primary: #0a0c10;
+    --bg-secondary: #0f1218;
+    --bg-card: #141820;
+    --bg-card-hover: #1a2030;
+    --border: #2a3040;
+    --border-glow: #4ade80;
+    --text-primary: #f0f4f8;
+    --text-secondary: #b8c4d0;
+    --text-muted: #6b7a8f;
+    --accent-green: #4ade80;
+    --accent-blue: #60a5fa;
+    --accent-purple: #a78bfa;
+    --accent-orange: #fb923c;
+    --accent-red: #f87171;
+    --accent-cyan: #22d3ee;
+    --gradient-pass1: linear-gradient(135deg, #4ade80, #22d3ee);
+    --gradient-pass2: linear-gradient(135deg, #60a5fa, #a78bfa);
+    --gradient-pass3: linear-gradient(135deg, #fb923c, #f87171);
+    --gradient-main: linear-gradient(135deg, #4ade80, #60a5fa);
+    --shadow-glow: 0 0 40px rgba(74, 222, 128, 0.12);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 15% 15%, rgba(74, 222, 128, 0.05), transparent),
+      radial-gradient(ellipse 600px 400px at 85% 85%, rgba(96, 165, 250, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(10, 12, 16, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-main);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '📚';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-green);
+    border-bottom-color: var(--accent-green);
+  }
+
+  section {
+    padding: 90px 0 50px;
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-main);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.2em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #b8ffd0 50%, #4ade80 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 12px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-pass1);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--bg-primary);
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(74, 222, 128, 0.12);
+    border: 1px solid rgba(74, 222, 128, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 4px 4px 4px 0;
+  }
+
+  .hero-summary {
+    font-size: 1.1em;
+    color: var(--accent-cyan);
+    font-weight: 500;
+    margin: 20px 0;
+    padding: 20px 24px;
+    background: rgba(34, 211, 238, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(192,132,252,0.1); }
+
+  /* Pass indicators */
+  .pass-indicator {
+    display: flex;
+    gap: 12px;
+    margin: 24px 0;
+  }
+
+  .pass-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 100px;
+    font-size: 0.85em;
+    font-weight: 600;
+  }
+
+  .pass-badge.pass1 { background: rgba(74, 222, 128, 0.15); color: var(--accent-green); }
+  .pass-badge.pass2 { background: rgba(96, 165, 250, 0.15); color: var(--accent-blue); }
+  .pass-badge.pass3 { background: rgba(251, 146, 60, 0.15); color: var(--accent-orange); }
+
+  /* 5C Grid */
+  .five-c-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .five-c-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    transition: all 0.3s;
+  }
+
+  .five-c-card:hover {
+    border-color: var(--accent-green);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .five-c-label {
+    font-size: 0.75em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent-green);
+    margin-bottom: 8px;
+  }
+
+  .five-c-value {
+    color: var(--text-secondary);
+    font-size: 0.9em;
+    line-height: 1.6;
+  }
+
+  /* Decision box */
+  .decision-box {
+    background: var(--bg-card);
+    border: 2px solid var(--accent-green);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin: 24px 0;
+  }
+
+  .decision-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .decision-icon { font-size: 1.5em; }
+
+  .decision-label {
+    font-weight: 700;
+    color: var(--accent-green);
+  }
+
+  .decision-reason {
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  /* Argument cards */
+  .argument-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 16px;
+    transition: all 0.3s;
+  }
+
+  .argument-card:hover {
+    border-color: var(--accent-blue);
+  }
+
+  .argument-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .argument-num {
+    width: 28px;
+    height: 28px;
+    background: var(--gradient-pass2);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .argument-title {
+    flex: 1;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .evidence-quality {
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 0.75em;
+    font-weight: 600;
+  }
+
+  .evidence-quality.quality-强 { background: rgba(74, 222, 128, 0.2); color: var(--accent-green); }
+  .evidence-quality.quality-中 { background: rgba(251, 146, 60, 0.2); color: var(--accent-orange); }
+  .evidence-quality.quality-弱 { background: rgba(248, 113, 113, 0.2); color: var(--accent-red); }
+
+  .evidence-list {
+    list-style: none;
+    padding-left: 40px;
+  }
+
+  .evidence-list li {
+    color: var(--text-secondary);
+    font-size: 0.88em;
+    padding: 4px 0;
+    position: relative;
+  }
+
+  .evidence-list li::before {
+    content: '→';
+    position: absolute;
+    left: -20px;
+    color: var(--accent-blue);
+  }
+
+  /* Figure cards */
+  .figures-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 16px;
+  }
+
+  .figure-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+
+  .figure-id {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8em;
+    color: var(--accent-purple);
+    margin-bottom: 8px;
+  }
+
+  .figure-insight {
+    color: var(--text-primary);
+    font-size: 0.9em;
+    margin-bottom: 8px;
+  }
+
+  .figure-notes {
+    color: var(--text-muted);
+    font-size: 0.8em;
+  }
+
+  /* Innovation cards */
+  .innovations-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .innovation-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent-green);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  .innovation-title {
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+  }
+
+  .innovation-why {
+    color: var(--text-secondary);
+    font-size: 0.88em;
+    margin-bottom: 8px;
+  }
+
+  .innovation-difficulty {
+    color: var(--text-muted);
+    font-size: 0.8em;
+  }
+
+  /* Weakness cards */
+  .weakness-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+
+  .weakness-card.severity-高 { border-left: 3px solid var(--accent-red); }
+  .weakness-card.severity-中 { border-left: 3px solid var(--accent-orange); }
+  .weakness-card.severity-低 { border-left: 3px solid var(--accent-blue); }
+
+  .weakness-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .weakness-title {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .severity-badge {
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 0.75em;
+    font-weight: 600;
+  }
+
+  .severity-高 .severity-badge { background: rgba(248, 113, 113, 0.2); color: var(--accent-red); }
+  .severity-中 .severity-badge { background: rgba(251, 146, 60, 0.2); color: var(--accent-orange); }
+  .severity-低 .severity-badge { background: rgba(96, 165, 250, 0.2); color: var(--accent-blue); }
+
+  .weakness-fix {
+    color: var(--text-secondary);
+    font-size: 0.88em;
+  }
+
+  /* List boxes */
+  .list-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+
+  .list-box h4 {
+    color: var(--text-primary);
+    font-size: 1em;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .list-box ul {
+    list-style: none;
+  }
+
+  .list-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .list-box li:last-child {
+    border-bottom: none;
+  }
+
+  /* Reading guide */
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 16px;
+  }
+
+  .guide-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  .guide-card h4 {
+    font-size: 0.9em;
+    color: var(--accent-green);
+    margin-bottom: 12px;
+  }
+
+  .guide-card ul {
+    list-style: none;
+  }
+
+  .guide-card li {
+    color: var(--text-secondary);
+    font-size: 0.85em;
+    padding: 4px 0;
+  }
+
+  .guide-card .time-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    background: var(--gradient-pass1);
+    border-radius: 12px;
+    font-size: 0.85em;
+    color: var(--bg-primary);
+    font-weight: 600;
+  }
+
+  /* Actions */
+  .action-list {
+    background: var(--bg-card);
+    border: 2px solid var(--accent-green);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+
+  .action-list h4 {
+    color: var(--accent-green);
+    margin-bottom: 16px;
+  }
+
+  .action-list li {
+    padding: 10px 0;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .action-list li::before {
+    content: '✓ ';
+    color: var(--accent-green);
+    font-weight: 700;
+  }
+
+  .action-list li:last-child {
+    border-bottom: none;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .five-c-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">渐进研读</span>
+  <a href="#overview">概览</a>
+  <a href="#fivec">5C分析</a>
+  <a href="#arguments">核心论点</a>
+  <a href="#innovations">创新分析</a>
+  <a href="#issues">问题与假设</a>
+  <a href="#harvest">知识收获</a>
+  <a href="#guide">阅读指南</a>
+</nav>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Rephrasing the Web: A Recipe for Compute & Data-Efficient Language Modeling</div>
+  <div class="hero-meta">未明确列出（基于内容推断为学术团队） | 学术论文（预印本/会议论文）</div>
+  <div>
+    <span class="hero-type">学术论文</span>
+    <span class="tag">LLM预训练</span> <span class="tag">合成数据</span> <span class="tag">数据增强</span> <span class="tag">计算效率</span> <span class="tag">数据效率</span> <span class="tag">改写</span> <span class="tag">预训练加速</span>
+  </div>
+  <div class="hero-summary">WRAP方法通过用小型指令微调模型将Web文档改写为多种风格的合成数据，实现了LLM预训练约3倍加速，同时在困惑度和零样本任务上显著优于纯真实数据训练。</div>
+  
+
+  <div class="pass-indicator">
+    <span class="pass-badge pass1">✓ 第一遍：快速扫描</span>
+    <span class="pass-badge pass2">✓ 第二遍：内容掌握</span>
+    <span class="pass-badge pass3">✓ 第三遍：深度重现</span>
+  </div>
+
+  <div class="decision-box">
+    <div class="decision-header">
+      <span class="decision-icon">📖</span>
+      <span class="decision-label">阅读建议：继续深读</span>
+    </div>
+    <div class="decision-reason">方法新颖且实用，解决了LLM预训练中数据效率的重要问题，实验结果显著，对理解合成数据在预训练中的作用有重要参考价值</div>
+  </div>
+</section>
+
+<!-- 5C 分析 -->
+<section id="fivec">
+  <h2>5C 快速分析</h2>
+  <p class="section-desc">第一遍扫描的核心发现</p>
+
+  <div class="five-c-grid">
+    <div class="five-c-card">
+      <div class="five-c-label">Category 类型</div>
+      <div class="five-c-value">实证研究论文——提出新的预训练数据处理方法（WRAP），通过大量对比实验和消融分析验证其有效性，属于数据工程与预训练效率的交叉领域</div>
+    </div>
+    <div class="five-c-card">
+      <div class="five-c-label">Context 背景</div>
+      <div class="five-c-value">处于LLM预训练'数据墙'问题的前沿：高质量数据有限、重复训练收益递减、Chinchilla缩放定律要求数据与参数等比增长。先前合成数据方法（如Phi系列）依赖闭源大模型成本过高且有知识偏差。WRAP填补了'低成本高效合成预训练数据'的方法空白</div>
+    </div>
+    <div class="five-c-card">
+      <div class="five-c-label">Correctness 正确性</div>
+      <div class="five-c-value">核心假设（改写保持语义、小模型足以改写、混合训练优于纯合成）均有实验支撑。SimCSE相似度分析支持无知识泄漏的主张。但300 tokens截断的信息损失、大规模模型适用性、QA格式评估的格式匹配效应等问题需要更多验证。假设有效性评级：中高</div>
+    </div>
+    <div class="five-c-card">
+      <div class="five-c-label">Contributions 贡献</div>
+      <div class="five-c-value">1）提出改写作为预训练数据增强的新范式，解耦内容与表达；2）实现3倍预训练加速，350M模型超越1.3B模型；3）系统分析改写风格与下游性能的关系；4）证明1.8B小模型即可有效改写；5）提供详细成本分析使方法可落地</div>
+    </div>
+    <div class="five-c-card">
+      <div class="five-c-label">Clarity 清晰度</div>
+      <div class="five-c-value">8/10——结构清晰层层递进，从动机到方法到多维评估逻辑流畅。六个研究问题的设计精妙地回答了读者最可能的疑问。不足：部分数据混合细节需要仔细阅读才能理解，附录示例略冗长</div>
+    </div>
+  </div>
+</section>
+
+<!-- 核心论点 -->
+<section id="arguments">
+  <h2>核心论点与证据</h2>
+  <p class="section-desc">第二遍阅读提取的关键内容</p>
+
+  
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">1</span>
+                <span class="argument-title">使用小型指令微调模型改写Web文档生成合成数据，可以实现预训练约3倍加速</span>
+                <span class="evidence-quality quality-强">强</span>
+            </div>
+            <ul class="evidence-list"><li>350M模型训练在15% C4+合成数据上，优于1.3B模型训练在完整C4上</li><li>首个检查点（10B tokens）的困惑度已低于C4训练15个检查点的结果</li><li>QA+C4-35B（35B真实token）的Pile困惑度低于C4-150B（150B真实token）</li></ul>
+        </div>
+        
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">2</span>
+                <span class="argument-title">合成改写数据不注入新知识，而是通过改善数据表达质量和多样性加速学习</span>
+                <span class="evidence-quality quality-强">强</span>
+            </div>
+            <ul class="evidence-list"><li>SimCSE余弦相似度分析显示真实-合成对相似度高于随机对</li><li>合成改写与MRPC语料库中真实改写具有相似的平均余弦相似度</li><li>TinyLlama用10倍计算仅获得与真实数据基线相当的性能，说明更多真实数据收益有限</li></ul>
+        </div>
+        
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">3</span>
+                <span class="argument-title">真实数据与合成数据的混合训练优于纯合成数据训练</span>
+                <span class="evidence-quality quality-强">强</span>
+            </div>
+            <ul class="evidence-list"><li>纯合成数据在Pile多个子域困惑度显著恶化（缺少特殊字符和标签）</li><li>真实数据帮助改善零样本性能，WRAP优于纯合成数据训练</li><li>保留真实数据的噪声特性使LLM能处理含拼写错误等的用户输入</li></ul>
+        </div>
+        
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">4</span>
+                <span class="argument-title">不同改写风格对不同下游域有不同效果，无单一风格在所有域最优</span>
+                <span class="evidence-quality quality-中">中</span>
+            </div>
+            <ul class="evidence-list"><li>StackExchange受益于Q/A风格</li><li>Oracle选择最佳风格可改善16%困惑度</li><li>组合多种风格在零样本任务上不优于单独Q/A+C4</li></ul>
+        </div>
+        
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">5</span>
+                <span class="argument-title">较小的改写模型（如1.8B参数）也能生成有效的合成改写数据</span>
+                <span class="evidence-quality quality-中">中</span>
+            </div>
+            <ul class="evidence-list"><li>Qwen-1.8B和Mistral-7B优于Vicuna-13B</li><li>微调的T5-base显著更差，但仍优于纯C4</li><li>Qwen-1.8B可获3倍更高吞吐量</li></ul>
+        </div>
+        
+        <div class="argument-card">
+            <div class="argument-header">
+                <span class="argument-num">6</span>
+                <span class="argument-title">合成改写数据与传统数据增强（同义词替换、随机删除）有本质区别</span>
+                <span class="evidence-quality quality-中">中</span>
+            </div>
+            <ul class="evidence-list"><li>同义词替换和随机删除增强远不如合成改写</li></ul>
+        </div>
+        
+
+  <h3 style='margin-top:32px;margin-bottom:16px;color:var(--accent-purple)'>关键图表</h3><div class='figures-grid'>
+        <div class="figure-card">
+            <div class="figure-id">Table/Figure - Pile困惑度对比</div>
+            <div class="figure-insight">350M模型用15% C4+合成数据优于1.3B模型在完整C4上训练；ArXiv和HackerNews困惑度降低近3倍</div>
+            <div class="figure-notes">覆盖21个子域，使用加权平均，但未明确报告方差或置信区间</div>
+        </div>
+        
+        <div class="figure-card">
+            <div class="figure-id">Table - 零样本任务结果</div>
+            <div class="figure-insight">Synthetic+C4 (85B) 平均49.4% vs C4 (85B) 47.4%；TruthfulQA改善最大（44.0% vs 36.8%）；专业知识任务与TinyLlama(1T tokens)相当</div>
+            <div class="figure-notes">与多个公开基线对比（Pythia、TinyLlama、RefinedWeb），但不同基线使用不同数据量，公平性需注意</div>
+        </div>
+        
+        <div class="figure-card">
+            <div class="figure-id">Appendix C - 语义属性分析</div>
+            <div class="figure-insight">Medium改写将阅读级别从7-8提升至10级（匹配Wikipedia）；QA降至6级；句法复杂度相应变化</div>
+            <div class="figure-notes">使用了多种标准NLP指标进行验证，分析较为全面</div>
+        </div>
+        
+        <div class="figure-card">
+            <div class="figure-id">数据泄漏分析图</div>
+            <div class="figure-insight">真实-合成对的相似度高于随机对和续写基线，证明改写保持语义而非注入新知识</div>
+            <div class="figure-notes">使用标准SimCSE嵌入，与MRPC真实改写对比分布，方法合理</div>
+        </div>
+        </div>
+</section>
+
+<!-- 创新分析 -->
+<section id="innovations">
+  <h2>创新点分析</h2>
+  <p class="section-desc">第三遍深度重现识别的真正创新</p>
+
+  <div class="innovations-grid">
+    
+        <div class="innovation-card">
+            <div class="innovation-title">将改写（而非生成）作为合成预训练数据的核心操作</div>
+            <div class="innovation-why">巧妙地解耦了数据质量（通过改写提升）和数据内容（由原始Web数据保证多样性），同时规避了知识偏差和高成本两大问题</div>
+            <div class="innovation-difficulty">难度: 中等——概念简洁但需要大量实验验证有效性</div>
+        </div>
+            
+        <div class="innovation-card">
+            <div class="innovation-title">多风格改写策略及其与下游性能关系的系统分析</div>
+            <div class="innovation-why">揭示了训练数据的'格式/风格'维度对OOD泛化的重要影响，提供了可操作的数据配方指导</div>
+            <div class="innovation-difficulty">难度: 中低——实验设计需要洞察力，但实现相对直接</div>
+        </div>
+            
+        <div class="innovation-card">
+            <div class="innovation-title">证明小模型改写大模型预训练数据的有效性（弱到强的数据增强）</div>
+            <div class="innovation-why">打破了'合成数据需要更强模型'的隐含假设，使方法在实践中可负担</div>
+            <div class="innovation-difficulty">难度: 低——验证性实验</div>
+        </div>
+            
+  </div>
+</section>
+
+<!-- 问题与假设 -->
+<section id="issues">
+  <h2>潜在问题与隐含假设</h2>
+  <p class="section-desc">批判性分析发现的问题</p>
+
+  
+        <div class="weakness-card severity-高">
+            <div class="weakness-header">
+                <span class="weakness-title">仅在1.3B参数以下的模型上验证，无法确认在更大规模模型上的效果</span>
+                <span class="severity-badge">高</span>
+            </div>
+            <div class="weakness-fix">需要在7B/13B/70B规模上验证，或提供理论分析说明为什么效果应该scale。当前scaling法则的研究方向可以补充这一gap</div>
+        </div>
+            
+        <div class="weakness-card severity-中">
+            <div class="weakness-header">
+                <span class="weakness-title">300 tokens截断导致改写数据只覆盖文档前部分，可能引入位置偏差</span>
+                <span class="severity-badge">中</span>
+            </div>
+            <div class="weakness-fix">可以尝试随机采样文档的不同段落进行改写，或使用支持更长上下文的改写模型处理完整文档</div>
+        </div>
+            
+        <div class="weakness-card severity-中">
+            <div class="weakness-header">
+                <span class="weakness-title">QA风格在零样本任务上表现最好可能是因为评估格式匹配而非真正的知识学习提升</span>
+                <span class="severity-badge">中</span>
+            </div>
+            <div class="weakness-fix">需要在非QA格式的评估任务（如文本生成质量、摘要、翻译）上验证，区分格式匹配效应和真实能力提升</div>
+        </div>
+            
+        <div class="weakness-card severity-中">
+            <div class="weakness-header">
+                <span class="weakness-title">改写模型可能引入模式坍缩——所有改写文本趋于相似的表达模式</span>
+                <span class="severity-badge">中</span>
+            </div>
+            <div class="weakness-fix">可以监控改写数据的多样性指标（如n-gram diversity、self-BLEU），或使用多个不同的改写模型增加多样性</div>
+        </div>
+            
+
+  <div class="list-box" style="margin-top:24px">
+    <h4>🔍 隐含假设</h4>
+    <ul><li><strong>改写模型不会系统性地丢失或扭曲原文的关键信息</strong>: 如果改写过程中信息损失严重，模型可能学到的世界知识会减少，虽然风格提升但内容覆盖下降</li><li><strong>改写模型的输出质量在大规模应用时保持一致</strong>: 如果改写模型对某些类型的输入（如代码、数学公式、表格数据）改写质量很差，可能引入噪声</li><li><strong>下游评估任务的分布可以被四种改写风格合理覆盖</strong>: 如果下游任务需要的数据格式（如代码、数学推理链、对话等）不在四种风格中，WRAP的优势可能消失</li><li><strong>C4的内容分布代表了通用预训练所需的知识覆盖</strong>: 如果应用于内容分布不同的语料库（如学术论文、多语言数据），效果可能不同</li><li><strong>Perplexity和零样本准确率是衡量预训练质量的充分指标</strong>: 模型可能在其他重要维度（如长文本生成能力、事实准确性、推理能力）没有同等改善</li></ul>
+  </div>
+</section>
+
+<!-- 知识收获 -->
+<section id="harvest">
+  <h2>知识收获</h2>
+  <p class="section-desc">从这篇文章学到的技巧和洞见</p>
+
+  <div class="list-box">
+    <h4>🛠 学到的技巧</h4>
+    <ul><li><strong>利用格式/风格转换作为数据增强手段，将低质量数据转化为高质量训练信号</strong> - 可用于: 任何数据质量受限的预训练场景，包括低资源语言、专业领域预训练、多模态预训练中的文本组件</li><li><strong>使用小模型为大模型'服务'——弱模型改写数据帮助强模型训练</strong> - 可用于: curriculum learning设计、数据flywheel构建、降低数据处理成本的任何场景</li><li><strong>将评估格式反馈到训练数据设计中（如QA格式匹配零样本评估）</strong> - 可用于: 任何需要特定下游格式的预训练/微调场景，如代码生成（改写为代码格式）、对话系统（改写为多轮对话）</li><li><strong>真实数据+合成数据混合训练策略——保持信息覆盖的同时提升质量</strong> - 可用于: 任何合成数据增强场景，避免over-reliance on synthetic data的通用策略</li><li><strong>通过多风格分析揭示训练数据组成与OOD性能的关系</strong> - 可用于: 数据配方(data recipe)研究、domain adaptation、transfer learning中的数据设计</li></ul>
+  </div>
+
+  <div class="list-box">
+    <h4>🚀 未来方向</h4>
+    <ul><li><strong>自适应改写策略：根据原始文档质量和类型动态选择是否改写及改写风格</strong> (可行性: 高——可以用质量分类器预筛选，已有相关工具)</li><li><strong>与DoReMi等数据混合策略结合：在改写后的多风格数据上学习最优混合权重</strong> (可行性: 高——两种方法正交互补)</li><li><strong>多语言WRAP：将方法扩展到非英语语言，可能包括跨语言改写</strong> (可行性: 中——需要多语言指令微调模型，且不同语言的改写质量需验证)</li><li><strong>领域特定改写风格：如科学论文风格、法律文档风格、代码注释风格</strong> (可行性: 高——只需设计新的prompt)</li><li><strong>迭代改写与质量过滤的循环：改写→过滤→再改写，逐步提升数据质量</strong> (可行性: 中——需要避免model collapse，需要质量控制机制)</li></ul>
+  </div>
+</section>
+
+<!-- 阅读指南 -->
+<section id="guide">
+  <h2>阅读指南</h2>
+  <p class="section-desc">如何高效阅读这篇文章</p>
+
+  <div class="guide-grid">
+    <div class="guide-card">
+      <h4>✅ 必读章节</h4>
+      <ul><li>Section 3 (WRAP方法)——理解核心方法设计和四种改写风格</li><li>Section 4 (困惑度评估)——核心加速结果和跨域对比</li><li>Section 5 (零样本评估)——实际下游任务性能验证</li><li>Section 6 (分析与消融)——六个研究问题回答关键疑问，尤其RQ1-RQ4</li><li>Section 7 (成本分析)——评估方法可行性的关键数据</li></ul>
+    </div>
+    <div class="guide-card">
+      <h4>⏭ 可跳过章节</h4>
+      <ul><li>Appendix G (改写示例)——仅需浏览1-2个示例了解改写质量</li><li>Section 2 (Related Work)——如果已熟悉Phi系列和数据缩放工作可快速略过</li><li>Appendix中的完整Pile子域详细数据——主文表格已涵盖关键信息</li></ul>
+    </div>
+    <div class="guide-card">
+      <h4>⏱ 预计时间</h4>
+      <span class="time-badge">精读核心内容约2-3小时，包含附录的完整阅读约4-5小时</span>
+    </div>
+  </div>
+
+  <div class="action-list" style="margin-top:24px">
+    <h4>📋 行动建议</h4>
+    <ul><li>在自己的预训练项目中试验WRAP方法：使用Qwen-1.8B或Mistral-7B对训练语料的子集进行改写，评估困惑度变化</li><li>设计面向目标任务的改写风格：如果目标是对话系统，尝试对话格式改写；如果是代码辅助，尝试代码注释格式</li><li>构建数据质量评估pipeline：集成Flesch-Kincaid、TTR等指标，监控改写前后数据质量变化</li><li>进行小规模验证实验：在128M模型上快速验证改写数据对特定下游任务的影响，确认方法在自己场景的有效性</li><li>评估计算成本权衡：根据自己的模型规模和训练计划，计算改写数据生成成本是否能被预训练加速覆盖</li><li>探索与现有数据过滤方法的结合：先用质量分类器筛选低质量文档，仅对这些文档进行改写，降低成本</li></ul>
+  </div>
+</section>
+
+</div>
+
+<footer>
+  渐进研读 (Three-Pass Reading) | 基于 Keshav 方法论 | 由 Claude 驱动 | 生成于 2026-07-08 23:06
+</footer>
+
+<script>
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+</script>
+</body>
+</html>

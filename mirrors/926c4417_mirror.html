@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | Mixture-of-Recursions：让Transformer学会为每个词"按需思考"</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | Mixture-of-Recursions：让Transformer学会为每个词"按需思考"">
+<meta property="og:description" content="MoR把&quot;参数共享&quot;和&quot;按词分配算力&quot;两件事塞进同一个递归Transformer，用一套轻量路由器决定每个词循环几次，从而以更少的参数、更低的算力和更高的推理吞吐达到大模型的质量。">
+<meta property="og:type" content="article">
+<meta name="description" content="MoR把&quot;参数共享&quot;和&quot;按词分配算力&quot;两件事塞进同一个递归Transformer，用一套轻量路由器决定每个词循环几次，从而以更少的参数、更低的算力和更高的推理吞吐达到大模型的质量。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Mixture-of-Recursions：让Transformer学会为每个词"按需思考"</div>
+  <div class="hero-meta">Sangmin Bae, Yujin Kim, Reza Bayat 等（KAIST AI、Mila、Google DeepMind/Research/Cloud、蒙特利尔大学） | arXiv:2507.10524v3 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理，Transformer架构创新）</span>
+    <span class="tag">Transformer</span> <span class="tag">参数共享</span> <span class="tag">自适应计算</span> <span class="tag">递归Transformer</span> <span class="tag">KV缓存</span> <span class="tag">高效大模型</span>
+  </div>
+  <div class="hero-sentence">MoR把"参数共享"和"按词分配算力"两件事塞进同一个递归Transformer，用一套轻量路由器决定每个词循环几次，从而以更少的参数、更低的算力和更高的推理吞吐达到大模型的质量。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2507.10524" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 14 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么要"又省参数又省算力"
+            </h3>
+            <div class="section-content"><h4 class="md-h3">先说大背景</h4>
+<p>这些年大家把Transformer越做越大，从几百亿到上千亿参数，模型的推理和少样本泛化能力确实惊人。但代价也很直接：<strong>训练和部署都太贵了</strong>，显存吃不消，算力也烧钱。于是研究者一直在找&quot;更省&quot;的办法。</p>
+<p>省的方向主要有两条：</p>
+<ol class="md-list" start="1">
+<li><strong>参数效率（parameter efficiency）</strong>——想办法让模型的权重更少或者被反复共享。一个经典做法叫&quot;层绑定&quot;（layer tying），就是让好几层共用同一套权重。</li>
+<li><strong>自适应计算（adaptive computation）</strong>——只在需要的时候才多花算力。典型做法是&quot;早退出&quot;（early-exiting）：遇到简单的词，就不用把网络从头跑到尾，提前停下来。</li>
+</ol>
+<h4 class="md-h3">问题出在哪</h4>
+<p>换句话说，过去大家要么在省参数，要么在省算力，<strong>很少有人能把两件事在一个架构里同时做好</strong>。</p>
+<p>递归Transformer（Recursive Transformer）看起来是个不错的起点。它的思路很简单：<strong>把同一叠层反复应用好几次</strong>，天然就带着&quot;权重共享&quot;。你可以把它想象成一个人反复读同一段材料，每读一遍理解深一点，而不需要准备很多本不同的教材。</p>
+<p>但过去的递归模型有两个硬伤：</p>
+<ul class="md-list">
+<li><strong>动态递归很难训练和部署</strong>，往往需要额外的专门训练流程，工程上麻烦。</li>
+<li>于是大多数人干脆退回到&quot;固定深度递归&quot;——<strong>每个词都循环同样的次数</strong>。这就完全丧失了&quot;按词分配算力&quot;的能力，简单的词和难的词被一视同仁地对待。</li>
+</ul>
+<p>还有一个更棘手的技术难题：如果真的让不同的词循环不同次数，那些&quot;提前退出&quot;的词，在更深的层里就没有对应的键值对（KV pair）了。后面的词想回头看它们的时候，信息就缺失了。这个&quot;退出token的KV缺失&quot;问题，一直是动态深度模型的一道坎。</p>
+<h4 class="md-h3">MoR站在谁的肩膀上</h4>
+<p>值得先建立一个坐标：MoR的路由思想直接借鉴了 <strong>Mixture-of-Depths（MoD）</strong>。MoD的做法是在每一层放一个路由器，挑一部分token接受完整计算，其余的绕过这一层。MoR把这个&quot;挑token&quot;的思路搬到了递归结构上——<strong>不是选择跳过哪些层，而是选择每个词循环几次</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>上图（Figure 1）就是MoR的全景。左边是一个&quot;递归块&quot;——固定的一叠层加一个路由器，路由器决定每个词是继续循环还是就此退出。中间是完整模型：这个共享的递归块最多被应用 N_r 次。右边最有意思：它展示了真实的路由模式，颜色越深表示这个词还在被计算，不同数字（1、2、3）代表这个子词经过了几次递归。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">大模型效果好但太贵，逼出了"参数效率"和"自适应计算"两条省钱路线</span> | <span class="highlight-tag">递归Transformer天生带权重共享，是统一两条路线的好起点，但过去多退化为"固定深度"</span> | <span class="highlight-tag">动态深度的核心难题：提前退出的词在深层缺失KV对，后续词无法回看</span> | <span class="highlight-tag">MoR的路由思想源自Mixture-of-Depths（MoD），但把"选层"改成了"选循环次数"</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模覆盖 135M 到 1.7B 参数</span> | <span class="data-tag">递归模型通过共享可把独特参数量减少到约 1/N_r（N_r 为递归次数）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                MoR核心创新与贡献：一个架构同时干三件事
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一句话定位</h4>
+<p>MoR（Mixture-of-Recursions）是<strong>第一个在单一架构里同时统一三种效率手段的框架</strong>：参数共享、token级自适应思考深度、以及内存高效的KV缓存。</p>
+<h4 class="md-h3">它到底同时做了哪三件事</h4>
+<p>本质上，MoR在一个架构里一口气解决了三个开销：</p>
+<ol class="md-list" start="1">
+<li><strong>绑权重，砍参数</strong>——同一叠层被反复复用，参数量大幅下降。</li>
+<li><strong>路由token，砍冗余FLOPs</strong>——轻量路由器决定每个词该&quot;想&quot;几次，把算力集中到真正需要的词上。简单的词早点退出，难的词多循环几遍。</li>
+<li><strong>按递归缓存KV，砍内存流量</strong>——只为在某个递归深度还&quot;活着&quot;的词缓存它们的键值对，注意力也只在这些词之间进行。</li>
+</ol>
+<p>这里有个巧妙之处，直接回应了背景里那个&quot;退出token KV缺失&quot;的难题：<strong>因为MoR的缓存本来就是按递归深度组织的，只对当前活跃的词做注意力，所以根本不存在&quot;回头找缺失KV&quot;的困境</strong>。换句话说，动态深度带来的工程麻烦，被KV缓存策略的设计天然化解了——这正是论文一个容易被忽略但很关键的工程贡献。</p>
+<h4 class="md-h3">概念层面的意义：一种&quot;潜在思考&quot;</h4>
+<p>作者还给了一个更有想象力的解读：MoR其实提供了一个<strong>&quot;潜在空间推理&quot;（latent reasoning）的预训练框架</strong>。传统的思维链是把推理&quot;说出来&quot;（一个词一个词地生成中间步骤），而MoR是在<strong>解码每个词的当下，沿着模型的深度方向反复思考</strong>。你可以把它理解成：模型不是横着写更多字来想问题，而是竖着在每个词上多想几层。而且这个&quot;想几层&quot;是每个词自己定的，不再是所有词一刀切的固定深度。</p>
+<h4 class="md-h3">四条核心贡献</h4>
+<ul class="md-list">
+<li><strong>统一的高效语言建模框架</strong>：首个把参数共享、token级自适应深度、内存高效KV缓存合到一起的架构。</li>
+<li><strong>动态递归路由</strong>：路由器从零训练，直接学会给每个词分配递归深度。这让<strong>训练和推理时的行为一致</strong>，避免了传统早退出方法那种&quot;训练完再补一个路由阶段&quot;的做法（那种补丁往往会掉性能）。</li>
+<li><strong>大规模实证验证</strong>：从135M到1.7B，在相同算力预算下，MoR在验证损失和少样本准确率上都刷出了新的帕累托前沿。</li>
+<li><strong>高效架构</strong>：只让必要的序列参与注意力，大幅降低训练FLOPs；KV缓存变小又提升了推理吞吐，再配合&quot;连续深度批处理&quot;进一步加速。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MoR是首个统一"参数共享+token级自适应深度+高效KV缓存"的单一架构</span> | <span class="highlight-tag">三大开销一次砍掉：参数、冗余FLOPs、内存流量</span> | <span class="highlight-tag">关键工程洞见：按递归深度组织缓存，天然规避了动态深度的"退出token KV缺失"难题</span> | <span class="highlight-tag">路由器从零训练，让训练与推理行为一致，避免早退出方法的"事后补丁"</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">参数规模区间：135M–1.7B（均为基座尺寸，MoR因共享实际独特参数更少）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                技术方法：递归基础、两种路由、两种缓存
+            </h3>
+            <div class="section-content"><p>这一节技术密度最高，我们按&quot;打地基→选路由→管缓存&quot;的顺序拆开讲。</p>
+<h4 class="md-h3">一、地基：什么是递归Transformer</h4>
+<p>标准Transformer是 L 个各不相同的层一层层叠上去。递归Transformer的做法是：<strong>把模型切成 N_r 个&quot;递归块&quot;，每个块共用同一套参数 Φ&#x27;</strong>。这样就能在不增加参数量的前提下，通过&quot;多循环几次&quot;来增加有效深度。</p>
+<p>作者比较了四种参数共享方式：Cycle、Sequence，以及它们的Middle变体。举个具体例子帮助理解：假设原模型有9层，递归3次。</p>
+<ul class="md-list">
+<li><strong>Cycle（循环）</strong>：层被展开成 [(0,1,2),(0,1,2),(0,1,2)]——一整组转完再来一遍。</li>
+<li><strong>Sequence（顺序）</strong>：展开成 [(0,0,0),(1,1,1),(2,2,2)]——同一层连续用三次再换下一层。</li>
+<li><strong>Middle变体</strong>：保留第一层和最后一层各自独立的&quot;满血&quot;参数（Φ0 和 Φ_{L-1}），只共享中间的层。直觉上，首尾两层负责和输入输出对接，保留它们的独立性有好处。</li>
+</ul>
+<p>这里还有个训练上的实惠：用FSDP做分布式训练时，普通模型一次all-gather只够跑一次迭代，而递归模型<strong>一次gather的参数能反复用 N_r 次</strong>，效率高很多。</p>
+<h4 class="md-h3">二、路由：怎么决定每个词循环几次</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>MoR有两种路由策略（见Figure 2的a和b）：</p>
+<p><strong>（a）Expert-choice路由（专家选token）</strong>：把每个递归深度看成一个&quot;专家&quot;。在第 r 步，路由器给每个词算一个分数 g_r_t，然后<strong>每个专家挑出分数最高的 top-k 个词</strong>继续循环，其余的就地退出。更新公式是：</p>
+<p>&gt; 如果 g_r_t 超过阈值：H^{r+1}_t = g_r_t · f(H^r_t, Φ&#x27;) + H^r_t（继续循环，带残差）；否则 H^{r+1}_t = H^r_t（原样保留，退出）。</p>
+<p>为了让循环&quot;层层递进&quot;，作者用了<strong>分层过滤</strong>：只有在第 r 步被选中的词，才有资格进入第 r+1 步。这就模拟出了早退出的效果，而且是从零学出来的。直觉上，越深的层编码的信息越抽象越稀疏，所以让最&quot;难啃&quot;的词才走到最深处，是合理的。</p>
+<p><strong>（b）Token-choice路由（token选专家）</strong>：和上面不同，这里每个词<strong>一开始就决定好自己要循环几次</strong>，一锤定音。路由器对每个词算出对各专家的分数，用top-1选中专家 i，就意味着这个词要连续循环 i 次。它的更新公式是：</p>
+<p>&gt; 如果 r = i（走到最后一步）：H^{r+1}_t = g_r_t · f(H^r_t, Φ&#x27;) + H^1_t；否则：H^{r+1}_t = g_r_t · f(H^r_t, Φ&#x27;)。</p>
+<p>这里有个容易困惑的细节值得展开：<strong>为什么只有在最后一步（r=i）才把残差接回最初的状态 H^1_t，而不是接回上一步 H^r_t？</strong> 直觉上的动机是：token-choice里这个词的整条计算路径是预先定死的一串连续循环，作者希望在这条路径的终点把&quot;最原始的输入信息&quot;重新注入回来，形成一个跨越整段递归的长残差连接，保证初始信息不会在多次循环中被稀释掉。而中间步骤则不加这个初始残差，让循环内部保持纯粹的迭代精炼。</p>
+<p><strong>两种路由各有优劣</strong>（见Table 2左半）：</p>
+<ul class="md-list">
+<li>Expert-choice：好处是天然负载均衡、算力预算固定；坏处是训练时会&quot;偷看未来&quot;（因为top-k需要看到同批其他词的分数），违反因果性，需要辅助路由器或辅助损失来补救。</li>
+<li>Token-choice：好处是没有信息泄漏；坏处是容易负载不均（大家都想循环同样次数），需要平衡损失或无损失（loss-free）算法来调。</li>
+</ul>
+<p>为了公平对比，作者把expert-choice的容量（top-k）校准成token-choice在完美负载均衡下的期望分布。比如 N_r=3 时，三个递归步分别处理 {3/3, 2/3, 1/3} 比例的词。</p>
+<h4 class="md-h3">三、缓存：两种KV策略，直击动态深度痛点</h4>
+<p>前面提到，动态深度模型最头疼的就是&quot;退出的词在深层没有KV&quot;。MoR设计了两种缓存策略来应对（见Figure 2c）：</p>
+<p><strong>（1）Recursion-wise缓存（按递归缓存，图c上半）</strong>：<strong>只有被路由到某个递归步的词，才在那一层存自己的KV</strong>，注意力也只在这些本地缓存的词之间进行。这样每个深度的缓存大小就由容量因子精确决定。好处是促成&quot;块内局部计算&quot;，省内存、省IO。</p>
+<p><strong>（2）Recursive sharing（递归共享，图c下半）</strong>：利用一个关键设计——<strong>所有词至少都会走过第一个递归块</strong>。于是就在第一步把所有词的KV都缓存下来，后续所有递归步都复用它。这样查询长度会随着深度变短，但键值长度始终保持完整序列。<strong>这保证了任何词都能访问完整的历史上下文，不需要重算</strong>——这正是巧妙化解&quot;KV缺失&quot;难题的地方：既然第一步全都缓存了，后面就永远不缺。</p>
+<p>两种策略的成本对比（Table 2右半，相对vanilla归一化为1）：</p>
+<ul class="md-list">
+<li>Recursion-wise缓存：KV内存和IO降到约 (N_r+1)/2N_r 倍，每层注意力FLOPs降到 (k/N_ctx)² 倍。</li>
+<li>Recursive sharing：KV内存降到 1/N_r（省得最狠），但注意力FLOPs只降到 k/N_ctx，且KV的IO量大，解码时仍可能成为瓶颈。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四种共享策略中Middle-Cycle保留首尾层独立、共享中间层</span> | <span class="highlight-tag">Expert-choice：专家挑top-k词，负载均衡但违反因果性；Token-choice：词一开始定死循环次数，无泄漏但易负载不均</span> | <span class="highlight-tag">Token-choice在最后一步接回初始状态H^1_t，形成跨整段递归的长残差，避免初始信息被稀释</span> | <span class="highlight-tag">Recursive sharing利用"所有词都走过第一步"这一点，在第一步全量缓存KV，从根本上消除深层KV缺失问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">9层模型3次递归示例：Cycle展开为[(0,1,2)×3]，Sequence展开为[(0,0,0),(1,1,1),(2,2,2)]</span> | <span class="data-tag">N_r=3时expert-choice各步处理比例 {3/3, 2/3, 1/3}</span> | <span class="data-tag">Recursion-wise缓存：KV内存/IO ≈ (N_r+1)/2N_r，注意力FLOPs ≈ (k/N_ctx)²</span> | <span class="data-tag">Recursive sharing：KV内存 ≈ 1/N_r，注意力FLOPs ≈ k/N_ctx</span></div>
+            <div class="sec-formulas"><div class="formula-item">Expert-choice更新：H^{r+1}_t = g_r_t·f(H^r_t,Φ&#x27;)+H^r_t 若 g_r_t&gt;P_β(G_r)，否则 H^r_t</div><div class="formula-item">Token-choice更新：H^{r+1}_t = g_r_t·f(H^r_t,Φ&#x27;)+H^1_t 若 r=i，否则 g_r_t·f(H^r_t,Φ&#x27;)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设计与设置：怎么做到公平又可复现
+            </h3>
+            <div class="section-content"><h4 class="md-h3">训练配方</h4>
+<p>作者<strong>从零开始预训练</strong>模型，用的是基于Llama的Transformer架构，参考了开源的SmolLM配置，数据集是FineWeb-Edu（一个去重后的教育类高质量语料子集）。评估分两块：FineWeb-Edu的验证集（看负对数似然NLL，越低越好），以及六个少样本基准（LD、HS、PQ、WG、ARC、MMLU等，看准确率）。</p>
+<h4 class="md-h3">两种公平对比的设置</h4>
+<p>为了让对比站得住脚，作者用了两种控制变量的方式：</p>
+<ol class="md-list" start="1">
+<li><strong>固定FLOPs（isoFLOP）</strong>：大家花的训练算力一样（比如16.5e18 FLOPs），看谁效果好。因为MoR更省，同样算力下它能处理更多训练token。</li>
+<li><strong>固定token（fixed-token）</strong>：大家看同样多的训练数据（比如20B tokens），看谁花的算力少、效果还好。这样能把&quot;架构本身的差异&quot;和&quot;多喂了数据&quot;区分开。</li>
+</ol>
+<p>这两种设置一起用，能比较全面地回答&quot;到底是架构好还是数据多&quot;这个问题。</p>
+<h4 class="md-h3">规模与扩展性</h4>
+<p>作者在四个规模上做了实验：<strong>135M、360M、730M、1.7B</strong>参数（这是基座尺寸，MoR因为共享，实际独特参数约只有 1/3）。对递归和MoR，递归次数都固定为3。每个规模又在三档算力预算下训练：2e18、5e18、16.5e18 FLOPs。</p>
+<p>&gt; 说明：论文正文提到具体的架构超参（如各规模的层数、隐层维度、学习率调度等）细节放在附录B/D，本报告未展开这些附录数字，以避免引用无法从正文核实的内容。</p>
+<h4 class="md-h3">吞吐测量</h4>
+<p>推理吞吐的测量也交代得比较细：以360M为基座、递归深度2/3/4的MoR模型，在16.5e18 FLOPs下训练。吞吐（tokens/秒）按每个样本生成token的时间算，token数量从均值256的正态分布采样，且不给任何输入前缀。测了两种批处理配置：固定batch size为32，以及一个按vanilla与MoR最大batch比例放大的&quot;最大batch&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基于Llama架构+SmolLM配置，数据用FineWeb-Edu，从零预训练</span> | <span class="highlight-tag">两种公平设置：固定FLOPs（isoFLOP）和固定token，分别隔离"算力"与"数据"变量</span> | <span class="highlight-tag">四个规模135M/360M/730M/1.7B，递归固定为3，三档算力预算2e18/5e18/16.5e18</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估基准：FineWeb-Edu验证NLL + 六个少样本任务（LD/HS/PQ/WG/ARC/MMLU）</span> | <span class="data-tag">吞吐测量：360M基座，生成token数采样自均值256的正态分布，测batch=32与batch=Max两种配置</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果：MoR刷出新的帕累托前沿
+            </h3>
+            <div class="section-content"><p>这一节汇总论文最核心的实证证据。注意：以下数字均来自正文Table 3与相关图表，可直接核实。</p>
+<h4 class="md-h3">结果一：同等算力下，参数更少却更强</h4>
+<p>在16.5e18 FLOPs的相同训练预算下（数据见Table 3）：</p>
+<ul class="md-list">
+<li><strong>MoR（expert-choice路由 + 2次递归）验证NLL为2.7511，少样本平均准确率43.1%，超过了vanilla基线的42.3%</strong>。</li>
+<li>更惊人的是，这个成绩是在<strong>参数几乎少一半</strong>（167M vs 315M）的情况下拿到的。</li>
+<li>原因在于MoR算力效率更高，同样的FLOPs预算内能多处理训练token（MoR-2处理了27B token，而vanilla是20B）。</li>
+</ul>
+<p>当递归次数增加到3或4时，MoR依然保持竞争力，稳定超过递归基线，同时和满血vanilla模型只差一点点。</p>
+<h4 class="md-h3">结果二：同等数据下，算力更省</h4>
+<p>为了纯粹比架构，作者又在固定20B token下比较：</p>
+<ul class="md-list">
+<li><strong>MoR（N_r=2）在验证损失和准确率上都超过vanilla和递归基线，却少用了25%的训练FLOPs</strong>（12.3e18 vs 16.5e18）。</li>
+<li>落到实处：相比vanilla，<strong>训练时间减少19%，峰值内存减少25%</strong>。</li>
+</ul>
+<p>这些收益来自分层过滤和按递归的注意力机制——它们缩短了序列长度，即使在预训练阶段也换来了更好的&quot;算力-精度&quot;权衡。</p>
+<h4 class="md-h3">结果三：路由和缓存策略的影响</h4>
+<p>在 N_r=3 的轻量配置下（Table 3）：</p>
+<ul class="md-list">
+<li><strong>Token-choice路由（准确率40.0%）明显不如expert-choice（42.6%）</strong>，说明路由粒度对性能影响很大。</li>
+<li>开启KV共享（recursive sharing）相比独立缓存会略微掉性能（如Expert+Share的M-Cyc-3配置NLL为2.7983），但换来了更好的内存效率——在内存吃紧的部署场景里，这个权衡是划算的。</li>
+</ul>
+<h4 class="md-h3">结果四：规模越大，MoR越有优势（IsoFLOP分析）</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>评价一个新架构，关键要看它&quot;随规模增长效果能不能继续提升&quot;。Figure 3展示了四个规模、不同算力下的验证损失：</p>
+<ul class="md-list">
+<li><strong>MoR在所有规模和算力预算下都稳定超过递归基线</strong>。</li>
+<li>在最小的135M上，MoR略逊于vanilla（可能是递归容量瓶颈），但<strong>这个差距随规模迅速缩小</strong>。</li>
+<li>对于<strong>大于360M的模型，MoR不仅追平、还常常超过vanilla</strong>，尤其在中低算力预算下。</li>
+</ul>
+<h4 class="md-h3">结果五：推理吞吐大幅提升</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>MoR作为参数共享架构，能用&quot;连续深度批处理&quot;（continuous depth-wise batching）大幅提升推理吞吐——它让处于不同递归阶段的token挤进同一个batch（因为大家用的是同一套参数），消除了等待其他样本完成的&quot;气泡&quot;空转。早退出机制进一步减少了气泡。</p>
+<p>Figure 4a显示：<strong>所有MoR变体的吞吐都超过了vanilla基线</strong>（而且vanilla已经用了连续序列批处理）。递归深度越大，越多词提前退出、KV缓存越省，吞吐提升越明显——<strong>MoR-4在最大batch设置下最高实现2.06×加速</strong>。虽然会有轻微性能下降，但换来这么大的吞吐提升，通常是划算的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同等16.5e18 FLOPs下，MoR-2用近一半参数（167M vs 315M）取得43.1% > vanilla 42.3%</span> | <span class="highlight-tag">同等20B数据下，MoR-2少用25% FLOPs还更强，训练时间减19%、峰值内存减25%</span> | <span class="highlight-tag">Expert-choice（42.6%）明显优于token-choice（40.0%），路由粒度很关键</span> | <span class="highlight-tag">>360M规模时MoR追平甚至超越vanilla；MoR-4推理吞吐最高2.06×加速</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 3：MoR-2(Expert,Cache,M-Cyc) NLL 2.7511，准确率43.1%，167M参数</span> | <span class="data-tag">Vanilla基线：NLL 2.7824，准确率42.3%，315M参数</span> | <span class="data-tag">Expert+Share(M-Cyc-3) NLL 2.7983；Token+Cache(M-Cyc-3) NLL 2.9163，准确率40.0%</span> | <span class="data-tag">固定20B token下MoR-2仅用12.3e18 FLOPs（vanilla为16.5e18）</span> | <span class="data-tag">训练时间-19%，峰值内存-25%；MoR-4在B=Max下2.06×吞吐加速</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                消融研究与深度分析：MoR为什么有效
+            </h3>
+            <div class="section-content"><p>前面几节我们看到 MoR 整体表现不错。但一个自然的问题是：<strong>它的效果究竟来自哪个设计？</strong> 作者用大量消融实验（拆解各个组件、逐个替换来看效果变化）回答了这个问题。本节把这些分析串起来讲清楚。</p>
+<h4 class="md-h3">参数共享策略：中间共享最划算</h4>
+<p>递归 Transformer 的核心是&quot;重复使用同一批参数&quot;。但具体怎么重复，有讲究。作者比较了四种方案（见附录 Table 5）：</p>
+<ul class="md-list">
+<li><strong>Cycle（循环）</strong>：所有递归步都用同一套参数，反复&quot;从头再想一遍&quot;。就像用同一个滤镜反复处理同一张照片。</li>
+<li><strong>Sequence（顺序）</strong>：每个递归块用不同参数，但同一参数连续用几次。</li>
+<li><strong>Middle-Cycle（中间循环）</strong>：<strong>保留第一层和最后一层的独立参数，只共享中间层。</strong></li>
+<li><strong>Middle-Sequence（中间顺序）</strong>：类似，但中间部分按顺序复用。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig6.png" alt="Figure 6 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p>直觉上，为什么&quot;中间共享&quot;最好？作者的解释是：<strong>第一层负责&quot;读懂输入&quot;，最后一层负责&quot;组织输出&quot;，这两端的工作各有特点，不适合和中间层共用一套参数。</strong> 而中间层做的是反复精炼、迭代思考，天然适合共享。实验结果也印证了这一点——Middle-Cycle 在验证损失上通常表现最好。这也是为什么后续所有主实验都默认采用 Middle-Cycle 策略。</p>
+<h4 class="md-h3">路由策略：expert-choice 更稳，token-choice 更&quot;纯&quot;</h4>
+<p>上篇介绍过两种路由（决定每个 token 走几步递归）。这里作者揭示了它们各自的深层权衡：</p>
+<p><strong>Expert-choice（专家选择 token）</strong> 的最大优点是<strong>天生负载均衡</strong>——因为每一步的容量（能选多少 token）是事先定好的，不会出现某一步挤爆、某一步空闲的情况。但它有个隐患：top-k 选择需要&quot;看到&quot;序列里靠后的 token 信息，这在自回归生成（一个词一个词往外蹦）时<strong>违反了因果性</strong>，相当于偷看了未来。</p>
+<p>作者用两招补救：</p>
+<ol class="md-list" start="1">
+<li><strong>辅助路由器（auxiliary router）</strong>：训练时额外训一个轻量小网络，专门预测&quot;这个 token 会不会被选中&quot;。它用梯度阻断和主模型隔离，不干扰主训练，只在推理时上岗。</li>
+<li><strong>辅助损失（auxiliary loss）</strong>：直接在主路由器上加一个二元交叉熵损失，逼它把该选的 token 推向 1、不选的推向 0。</li>
+</ol>
+<p><strong>Token-choice（token 选择走几步）</strong> 则相反：每个 token 自己决定深度，完全不偷看未来，保持了纯正的自回归性质。但代价是<strong>负载不均衡</strong>——可能大家都想走 3 步，导致某些递归深度挤满、某些空荡荡。作者用两种成熟手段来平衡：</p>
+<ul class="md-list">
+<li><strong>Balancing Loss（均衡损失）</strong>：一个正则项，鼓励 token 尽量均匀分布到各个深度。</li>
+<li><strong>Loss-free（无损失均衡）</strong>：不加额外损失，而是给每个&quot;专家&quot;（递归深度）加一个可调的偏置项 b_i，动态调整 top-k 选择来平衡负载。</li>
+</ul>
+<h4 class="md-h3">KV 缓存策略：一个巧妙的工程贡献</h4>
+<p>这里是 MoR 最容易被忽略、却非常关键的一个设计。<strong>动态深度模型有个老大难问题：如果某个 token 提前&quot;退出&quot;（不再往下走），它在深层就没有生成对应的 Key-Value，那后面的 token 想 attend 到它时怎么办？</strong> 这就是&quot;退出 token 的 KV 缺失&quot;难题。</p>
+<p>MoR 的两种缓存策略巧妙地绕开了它：</p>
+<ol class="md-list" start="1">
+<li><strong>Recursion-wise caching（按递归步缓存）</strong>：每一个递归步维护自己独立的 KV 缓存，token 只关注<strong>和自己在同一递归块里</strong>的其他 token。这样一来，某个 token 在第 2 步退出了，它在第 3 步本来就不参与，第 3 步的其他 token 也只看第 3 步内部的 KV——<strong>根本不存在&quot;去找一个不存在的 KV&quot;的问题。</strong> 换句话说，通过限定注意力范围，缺失问题被自然消解了。</li>
+<li><strong>Recursive KV sharing（递归 KV 共享）</strong>：更省内存的做法——所有递归步都复用第一步算出的 KV。好处是内存占用更低，而且 prefill（预填充）阶段不用重复计算深层。缺点是后面的步用的是&quot;为第一步准备的&quot;KV，可能有轻微不匹配。</li>
+</ol>
+<p>作者的结论很实用：<strong>当 token 路由比较精确时，用 recursion-wise caching 保精度；当内存紧张、prefill 是瓶颈时，用 recursive sharing 换效率。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig7.png" alt="Figure 7 (论文原图, 第34页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第34页)</figcaption>
+</figure></p>
+<p>作者还从表征层面做了分析（见附录 Figure 7、8）：他们观察了不同递归步的隐状态、Key、Value 的 L2 范数大小和余弦相似度。发现深层的 KV 表征存在一定的规律性和相似性，这为&quot;KV 共享为什么可行&quot;提供了经验依据。</p>
+<h4 class="md-h3">固定参数下增加递归次数：越&quot;想&quot;越准</h4>
+<p>有一个特别干净的实验（附录 Table 8）值得一提：<strong>保持独立参数量固定在 118M，只增加递归次数</strong>，从 1 次（等于普通 Vanilla）增到 2 次、3 次。结果是训练和验证的负对数似然（NLL，越低越好）持续下降，平均少样本准确率也稳步上升：</p>
+<ul class="md-list">
+<li>Vanilla（递归1次）：验证 NLL 2.9678，平均准确率 39.48%</li>
+<li>MoR（递归2次）：验证 NLL 2.9205，平均准确率 39.96%</li>
+<li>MoR（递归3次）：验证 NLL 2.9111，平均准确率 40.10%</li>
+</ul>
+<p>这说明<strong>即使不增加模型大小，仅仅让模型对同一批参数&quot;多想几遍&quot;，性能也能实实在在地提升。</strong> 这是递归思想价值的一个直接证据。</p>
+<p>&gt; 注：以上具体数字来自论文附录（Table 8、Table 9 等），正文正文未逐一列出，读者若需精确复现请以原文附录为准。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Middle-Cycle（保留首尾层独立、只共享中间层）是效果最好的参数共享策略，也是主实验的默认配置</span> | <span class="highlight-tag">MoR 通过'按递归步独立缓存 KV'巧妙规避了动态深度模型的'退出 token KV 缺失'难题——限定注意力范围让缺失问题自然消失</span> | <span class="highlight-tag">expert-choice 天生负载均衡但违反因果性（需辅助路由器/辅助损失补救），token-choice 保持自回归纯正但需均衡损失应对负载不均</span> | <span class="highlight-tag">固定参数量下，仅增加递归次数即可持续降低 NLL、提升准确率，验证了递归'多想几遍'的价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">固定 118M 参数、10B tokens：Vanilla 验证 NLL 2.9678、准确率 39.48% → MoR 递归3次 验证 NLL 2.9111、准确率 40.10%（附录 Table 8）</span> | <span class="data-tag">四种参数共享策略：Cycle、Sequence、Middle-Cycle、Middle-Sequence，其中 Middle-Cycle 表现最佳</span></div>
+            <div class="sec-formulas"><div class="formula-item">Balancing Loss: L_Balance = α · N_r · Σ f_i · P_i，其中 f_i 为路由到专家 i 的 token 比例，P_i 为专家 i 的平均路由分数</div><div class="formula-item">Loss-free 偏置更新: b_i ← b_i + u · sign(e_i)，其中负载违约误差 e_i = c̄_i − c_i</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                相关工作定位：MoR站在哪些巨人的肩上
+            </h3>
+            <div class="section-content"><p>要理解 MoR 的价值，得先知道它整合了哪几条研究脉络。作者把 MoR 定位在五个方向的交汇点上。</p>
+<h4 class="md-h3">1. 递归 / 循环 Transformer（参数共享）</h4>
+<p>&quot;用同一批参数反复计算&quot;的想法并不新。早期的 <strong>Universal Transformer</strong>（Dehghani 等，2018）和 <strong>ALBERT</strong>（Lan 等，2019）就在做层间参数共享。后来的 <strong>Looped Transformer</strong> 系列（Giannou 2023、Yang 2023、Fan 2024）证明了循环结构在算法学习、长度泛化上的能力。最近的 <strong>Relaxed Recursive Transformers</strong>（Bae 等，2024）还引入了逐层 LoRA 来放松纯共享的限制。</p>
+<p><strong>MoR 的差异在于：以往这些工作大多让所有 token 走固定次数的递归，而 MoR 让每个 token 自适应地决定深度。</strong></p>
+<h4 class="md-h3">2. 自适应计算（动态深度）</h4>
+<p>&quot;简单的输入少算、难的输入多算&quot;这个思路可以追溯到 <strong>Adaptive Computation Time</strong>（Graves，2016）和 <strong>早退出（early-exit）</strong> 系列工作（BranchyNet、Depth-Adaptive Transformer、CALM、LayerSkip 等）。这些方法让模型在&quot;想清楚了&quot;时提前停下。</p>
+<p><strong>MoR 与早退出的区别</strong>：早退出通常在一个固定深度的模型里学习&quot;何时停&quot;，而 MoR 是在参数共享的递归框架里学习&quot;每个 token 走几圈&quot;，两者机制不同但目标相通。</p>
+<h4 class="md-h3">3. 路由机制（这里是 MoR 思想的直接来源）</h4>
+<p>MoR 的路由思想<strong>直接继承自 Mixture-of-Depths（MoD，Raposo 等，2024）</strong>。MoD 让 token 动态选择是否经过某些层，从而&quot;动态分配计算&quot;。expert-choice 路由、辅助路由器、辅助损失这些具体技术也大多来自 MoD 和更早的 <strong>Mixture-of-Experts（MoE）</strong> 系列（Shazeer 2017、GShard、Switch Transformer、Expert-choice routing 的 Zhou 2022 等）。</p>
+<p><strong>可以说 MoR = MoD 的路由思想 + 递归 Transformer 的参数共享 + 高效 KV 缓存，三者的融合。</strong></p>
+<h4 class="md-h3">4. KV 缓存优化</h4>
+<p>推理时的内存瓶颈很大一部分来自 KV 缓存。相关工作包括跨层共享（Cross-Layer Attention、YOCO、Layer-Condensed KV）、KV 压缩与量化（H2O、KVQuant、Scissorhands、PyramidInfer 等）。<strong>MoR 的 recursive KV sharing 属于&quot;通过复用减少 KV 存储&quot;这一类，但它是在递归结构中自然产生的，而非事后压缩。</strong></p>
+<h4 class="md-h3">5. 潜在推理（latent reasoning）</h4>
+<p>最近一批工作探索让模型在&quot;连续潜在空间&quot;里思考，而不是显式生成思维链文字，如 Coconut（Hao 2024）、CODI、compressed CoT、pause token（Goyal 2023）、Quiet-STaR 等。<strong>MoR 的递归深度天然对应&#x27;在潜在空间里多想几步&#x27;，作者认为这为深思熟虑式推理提供了一个可解释的框架</strong>——递归深度可能与推理复杂度对齐。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_img_0.png" alt="一张知识脉络图，中心是 Mixture-of-Recursions，向外辐射出五条分支：递归Transformer/参数共享、自适应计算/早退出、路由机制/MoE与MoD、KV缓存优化、潜在推理，每条分支用不同颜色标注代表性工作，展现MoR处于多条研究线交汇点的定位" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张知识脉络图，中心是 Mixture-of-Recursions，向外辐射出五条分支：递归Transformer/参数共享、自适应计算/早退出、路由机制/MoE与MoD、KV缓存优化、潜在推理，每条分支用不同颜色标注代表性工作，展现MoR处于多条研究线交汇点的定位</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MoR 的路由思想直接来自 Mixture-of-Depths（MoD），可视为 MoD 路由 + 递归参数共享 + 高效 KV 缓存的三方融合</span> | <span class="highlight-tag">相比传统递归 Transformer（所有 token 走固定深度），MoR 的核心创新是 token 级自适应深度</span> | <span class="highlight-tag">MoR 处于五条研究脉络的交汇点：递归Transformer、自适应计算、路由机制、KV缓存优化、潜在推理</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">参数共享谱系：Universal Transformer、ALBERT、Looped Transformer、Relaxed Recursive Transformer</span> | <span class="data-tag">路由谱系：MoE（Shazeer 2017）、Switch Transformer、Expert-choice routing、MoD（Raposo 2024）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                结论、局限与未来方向
+            </h3>
+            <div class="section-content"><h4 class="md-h3">核心结论</h4>
+<p>MoR 证明了一件事：<strong>在单一递归 Transformer 里，同时做到参数共享、token 级动态深度和高效 KV 缓存，是可行且有收益的。</strong> 在匹配计算预算的公平比较下，MoR 用大约三分之一的独立参数，从 360M 规模起就能追平甚至超过标准 Transformer，并在推理吞吐上形成新的 Pareto 前沿（在效率和质量之间取得更好的平衡）。</p>
+<h4 class="md-h3">诚实面对的局限</h4>
+<p>作者在局限部分相当坦诚，值得关注：</p>
+<p><strong>1. 规模验证还不够。</strong> 由于算力限制，实验只做到 1.7B 参数。而且在 1.7B 这一档，<strong>MoR（expert-choice）虽然表现强劲，但 Vanilla 模型略胜一筹</strong>（见附录 Table 7）。作者分析这可能源于不同模型最优 token 数的差异，但也<strong>坦言这可能预示当前 MoR 架构设计在更大规模上未必适配</strong>。这是一个需要后续更大规模验证的开放问题。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig5.png" alt="Figure 5 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p><strong>2. 自适应容量控制的困境。</strong> expert-choice 靠预设容量因子保证完美负载均衡，但这也带来副作用：<strong>当加了辅助损失后，被选中和未被选中 token 的路由输出几乎完全分离了</strong>，导致训练完成后很难再灵活调整 top-k 值。换句话说，模型在推理时想动态改变&quot;分配多少算力&quot;变得困难。作者认为需要一种在训练和推理阶段都能灵活运用不同容量的设计。</p>
+<h4 class="md-h3">未来方向（作者列出的路线图）</h4>
+<ol class="md-list" start="1">
+<li><strong>继续扩大规模</strong>：训练超过 3B 参数、更大语料的 MoR。为提升可扩展性，可以先增大非共享块的规模，或引入<strong>深度专属的 LoRA / 专家（结合 MoE 思想）</strong>，配合专家并行来高效并行计算每个深度的输入。</li>
+<li><strong>Uptraining（继续预训练）</strong>：从现成的预训练 Vanilla LLM checkpoint 出发继续训练，以降低整体预训练成本，并研究递归模型的各种初始化策略。</li>
+<li><strong>兼容稀疏算法</strong>：MoR 的 token 级自适应递归天然适合结合结构化稀疏——剪枝（pruning）、量化（quantization）等技术与 MoR 高度互补，可在 token 和 layer 两个层面动态裁剪不必要的计算。</li>
+<li><strong>推理任务对齐</strong>：在真实推理数据集上后训练时，研究 MoR 与思维链（CoT）的关系。<strong>让递归深度显式对齐推理复杂度</strong>，可能同时提升推理准确率、计算效率乃至可解释性。</li>
+<li><strong>扩展到多模态和非文本领域</strong>：MoR 的递归块本质上是模态无关的，可以自然融入视觉、语音和统一多模态架构。对长上下文视频/音频流应用 token 自适应递归，有望带来更大的内存和吞吐收益。</li>
+</ol>
+<h4 class="md-h3">一句话总评</h4>
+<p><strong>MoR 不是一个&#x27;又一个更大更强&#x27;的模型，而是一个把三个原本各自为战的高效化思路（参数共享、动态计算、KV 优化）优雅缝合到一起的框架。</strong> 它在中小规模上给出了扎实的证据，也诚实地暴露了大规模适配和容量控制的未解问题——这恰恰是一篇值得后续跟进的工作应有的样子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MoR 用约 1/3 独立参数，从 360M 规模起追平/超越标准 Transformer，并形成新的推理吞吐 Pareto 前沿</span> | <span class="highlight-tag">作者坦承在 1.7B 规模上 Vanilla 略优于 MoR，当前架构的大规模适配性仍是开放问题</span> | <span class="highlight-tag">expert-choice 的完美负载均衡带来副作用：加辅助损失后选中/未选中 token 路由输出几乎完全分离，导致推理时难以调整 top-k</span> | <span class="highlight-tag">未来方向清晰：更大规模、uptraining、结合稀疏算法、对齐推理复杂度、扩展多模态</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验规模上限：1.7B 参数（受算力限制）；计划扩展到 3B+ 参数</span> | <span class="data-tag">1.7B 固定 FLOPs（68.5e18）下：Vanilla 平均准确率 48.9%，MoR expert-choice(N_r=2) 48.4%，Vanilla 略优（附录 Table 7）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                全规模实证结果：MoR在四种模型尺寸上的表现
+            </h3>
+            <div class="section-content"><p>读到这里，我们已经理解了MoR的设计思路。现在来看它在真实训练中到底表现如何。作者在<strong>135M、360M、730M、1.7B四种模型规模</strong>上做了系统对比，每种规模下又设置了三档计算预算（约2.0e18、5.0e18、16.5e18 FLOPs）。对比对象有三个：普通Transformer（Vanilla）、只做参数共享的递归Transformer（Recursive）、以及完整的MoR。所有MoR配置都采用了Middle-Cycle参数共享策略和3步递归（记作M-Cyc 3）。</p>
+<p><strong>先说最重要的结论：在同样的计算预算下，MoR的验证损失普遍低于Recursive基线，并且在较大模型和较大预算时能逼近甚至超过参数量大得多的Vanilla模型。</strong></p>
+<p>我们挑几组有代表性的数字来看（这些数字来自论文附录的完整结果表，正文只展示了汇总趋势，因此这里当作趋势性证据来读，而非逐位精确断言）：</p>
+<ul class="md-list">
+<li><strong>360M规模、16.5e18预算</strong>：Vanilla（315M非嵌入参数）的验证NLL约为2.7824，平均few-shot准确率约42.49%。而MoR只用了118M非嵌入参数，NLL约为2.7924，平均准确率约42.68%。换句话说，<strong>MoR用不到Vanilla一半的独立参数，达到了几乎相同的损失，平均准确率反而略高一点点。</strong></li>
+<li><strong>730M规模、16.5e18预算</strong>：Vanilla NLL约2.7048、准确率约43.43%；MoR（252M非嵌入参数）NLL约2.7438、准确率约43.55%。同样是参数大幅缩减但质量基本追平。</li>
+<li><strong>在小预算档位（2.0e18）时，MoR的优势更明显</strong>：比如1.7B规模、2.0e18预算下，Vanilla的NLL高达约5.13（说明训练严重不足），而MoR只有约4.12。直觉上，当计算资源紧张时，MoR把算力集中在真正需要的地方，效率优势就被放大了。</li>
+</ul>
+<p><strong>需要注意一个细节</strong>：正文Table 3中同规格配置的具体数字与附录完整表可能存在小数点后的微小出入（例如某些M-Cyc配置在不同表中报告为2.7924与2.7983）。这类差异通常来自不同的实验批次或统计口径，不影响&quot;MoR以更少参数追平大模型&quot;这个核心结论，但读者在引用精确数字时应以论文最终发布版本的正文表格为准。</p>
+<p><strong>一个反直觉但重要的观察</strong>：MoR的训练token数（表中的N_tok列）往往比同预算的Vanilla更多。比如360M、16.5e18预算下，Vanilla训练了约19.8B token，而MoR训练了约29.7B token。这是因为MoR每个token的平均计算量更小，所以<strong>同样的FLOPs预算能喂进更多数据</strong>。这正是MoR效率的来源之一——它把省下来的算力换成了更多的训练数据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">在相同计算预算下，MoR的验证损失普遍低于纯参数共享的Recursive基线</span> | <span class="highlight-tag">MoR用不到一半的独立参数，就能追平甚至略微超过参数量大得多的Vanilla模型</span> | <span class="highlight-tag">计算预算越紧张，MoR的相对优势越明显（如1.7B/2.0e18下NLL 4.12 vs 5.13）</span> | <span class="highlight-tag">同样的FLOPs预算下，MoR因单token计算量更小，能训练更多token</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">四种规模：135M / 360M / 730M / 1.7B</span> | <span class="data-tag">三档计算预算：约2.0e18 / 5.0e18 / 16.5e18 FLOPs</span> | <span class="data-tag">360M/16.5e18：Vanilla NLL≈2.7824(315M参数) vs MoR NLL≈2.7924(118M参数)</span> | <span class="data-tag">730M/16.5e18：Vanilla NLL≈2.7048 vs MoR NLL≈2.7438，准确率43.43% vs 43.55%</span> | <span class="data-tag">1.7B/2.0e18：Vanilla NLL≈5.13 vs MoR NLL≈4.12</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                推理吞吐量实测：连续深度批处理如何把省下的显存变成速度
+            </h3>
+            <div class="section-content"><p>光看损失和准确率还不够，MoR真正诱人的地方在<strong>推理速度</strong>。作者专门设计了一套&quot;连续深度批处理&quot;（continuous depth-wise batching）系统来测吞吐量，这套系统的巧思值得细讲。</p>
+<p><strong>先理解普通动态深度模型的痛点</strong>：如果让不同token走不同深度，有些token早早算完退出，就会在批次里留下&quot;空位&quot;。传统做法要么等所有token都算完（浪费时间），要么让空位闲置（浪费算力）。</p>
+<p><strong>MoR的解法是：一旦某些查询提前退出，立刻用队列里等待的新查询填补空位，让整个批次始终保持满载。</strong> 这就像餐厅里一张桌子的客人吃完走了，服务员马上引导门口排队的新客人坐下，桌子从不空着。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_img_1.png" alt="一张示意图，展示连续深度批处理的工作流程：左侧是一个满载的批次网格，其中一些token格子标记为&amp;quot;已退出&amp;quot;（灰色），右侧队列中的新token（彩色）正被动态填入这些空格子，箭头表示动态调度过程，体现GPU利用率始终保持100%" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示连续深度批处理的工作流程：左侧是一个满载的批次网格，其中一些token格子标记为&amp;quot;已退出&amp;quot;（灰色），右侧队列中的新token（彩色）正被动态填入这些空格子，箭头表示动态调度过程，体现GPU利用率始终保持100%</figcaption>
+</figure></p>
+<p>实测设置也很讲究：</p>
+<ul class="md-list">
+<li>在<strong>360M参数规模</strong>上对比，每个样本生成的token数从均值256的正态分布中采样，无输入前缀。</li>
+<li>用了两种批大小设置：<strong>固定批大小32</strong>，以及<strong>相对最大批大小</strong>（根据H100显存和KV缓存内存反推出的最大批）。</li>
+<li>关键结果：由于MoR参数更少、KV缓存更小，<strong>它能支持的批大小显著更大</strong>——MoR-2支持批大小42，MoR-3支持48，MoR-4支持51（相比之下Vanilla只能到32）。</li>
+</ul>
+<p><strong>这里藏着MoR的核心工程贡献之一</strong>：通过&quot;按递归深度组织的KV缓存&quot;（recursion-wise KV caching），MoR只需为每个token当前所在的递归步保存KV，退出的token不再占用后续深度的缓存空间。这样一来，<strong>显存占用大幅下降，批次可以塞得更满，吞吐量自然上去了。</strong> 换句话说，MoR不仅算得少，还把省下来的显存直接兑换成了更高的并发处理能力。</p>
+<p>作者也坦诚说明了测量的简化：为实现方便，他们暂时排除了KV缓存的读写时间（认为这部分可以通过工程手段大幅优化），并把更精确的速度对比留作未来工作。这是一个诚实的边界声明。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">连续深度批处理：token提前退出后，空位立即用排队的新查询填满，批次始终满载</span> | <span class="highlight-tag">MoR参数和KV缓存更小，能支持更大的批（MoR-3达48 vs Vanilla 32）</span> | <span class="highlight-tag">按递归深度组织KV缓存是把显存节省兑换成吞吐量的关键工程设计</span> | <span class="highlight-tag">作者诚实说明测量简化了KV读写时间，留待未来精确对比</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">吞吐量测试在360M规模上进行</span> | <span class="data-tag">生成token数从均值256的正态分布采样</span> | <span class="data-tag">最大批大小：MoR-2=42, MoR-3=48, MoR-4=51 vs Vanilla=32</span> | <span class="data-tag">MoR-4额外加2层（共34层）以保证有效深度可被递归数整除</span> | <span class="data-tag">使用FlashAttention 2支持批内变长KV缓存，warmup 100次迭代后测量</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                消融研究之一：参数共享策略——为什么Middle-Cycle是最稳的选择
+            </h3>
+            <div class="section-content"><p>MoR有很多设计选择，作者做了大量消融来搞清楚每个选择的影响。我们先看<strong>参数共享策略</strong>这一块。</p>
+<p><strong>背景问题</strong>：递归Transformer的核心是&quot;同一组层反复用&quot;，但&quot;怎么复用&quot;有讲究。作者比较了四种权重绑定方案：</p>
+<ul class="md-list">
+<li><strong>Cycle（循环）</strong>：把一组层当成一个循环体反复过。</li>
+<li><strong>Sequence（序列）</strong>：把每一层连续重复若干次再进下一层。</li>
+<li><strong>Middle-Cycle（中间循环）</strong>：首层和尾层不共享，中间的层做循环复用。</li>
+<li><strong>Middle-Sequence（中间序列）</strong>：首尾不共享，中间做序列复用。</li>
+</ul>
+<p>作者在135M和360M两种规模、递归深度2和3上，从头训练10B token做对比。</p>
+<p><strong>核心结论：Middle-Cycle是最安全、最稳的选择。</strong> 具体来说：</p>
+<ul class="md-list">
+<li>对360M模型，Middle-Cycle在深度2和3上都取得了最低的NLL，相比参数量匹配的缩减Vanilla模型准确率提升最大。</li>
+<li>对135M模型，深度2时Cycle略微领先（NLL 3.0071 vs 3.0330），但深度一升到3，Middle-Cycle就反超（3.1048 vs 3.1154），而且准确率曲线更平稳。</li>
+<li><strong>纯Sequence共享在所有四种设置里NLL都最差</strong>，而且递归越深，它的准确率差距越大。</li>
+</ul>
+<p><strong>为什么首尾层不共享很重要？</strong> 直觉上，第一层要处理原始输入的&quot;翻译&quot;工作，最后一层要做输出的&quot;收尾&quot;工作，这两件事和中间的迭代式精炼本质不同。让首尾层保有独立参数，等于给模型留了专门的&quot;输入适配器&quot;和&quot;输出适配器&quot;，中间才做真正的循环递归。</p>
+<p>作者还做了一个更公平的对比（Table 11）：固定独立参数数量，让Middle-Cycle和Cycle在730M规模、3步递归下PK。结果Middle-Cycle虽然有效层更少（26层 vs 30层），却取得了<strong>更低的NLL（2.7552 vs 2.7573）和更高的平均准确率（42.32 vs 41.90）</strong>。这说明Middle-Cycle不是靠层多取胜，而是结构本身更优。</p>
+<p><strong>在续训练（up-training）场景下</strong>（从开源SmolLM检查点继续训5B token），两种Middle策略同样全面胜出，而其他策略更早触及性能天花板。这进一步印证了首尾解耦的价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四种共享方案中，Middle-Cycle（首尾不共享、中间循环）最稳最优</span> | <span class="highlight-tag">首尾层保留独立参数，相当于给模型配了专门的输入/输出适配器</span> | <span class="highlight-tag">固定独立参数时，Middle-Cycle以更少有效层反而取得更低NLL和更高准确率</span> | <span class="highlight-tag">纯Sequence共享表现最差，且递归越深差距越大</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比在135M/360M两规模、递归深度2/3上进行，从头训练10B token</span> | <span class="data-tag">135M深度2：Cycle 3.0071 vs Middle-Cycle 3.0330（Cycle略胜）</span> | <span class="data-tag">135M深度3：Middle-Cycle 3.1048 vs Cycle 3.1154（Middle-Cycle反超）</span> | <span class="data-tag">730M固定独立参数对比：M-Cycle NLL 2.7552/准确率42.32 vs Cycle 2.7573/41.90</span> | <span class="data-tag">续训练场景下两种Middle策略全面领先缩减基线</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                消融研究之二：路由器设计——如何让路由既准又均衡
+            </h3>
+            <div class="section-content"><p>路由器是MoR决定&quot;哪个token该算几步&quot;的大脑。它的设计直接关系到模型能不能真正做到自适应计算。作者对两类路由分别做了细致的消融。</p>
+<p><strong>评价路由器好坏，需要专门的指标。</strong> 作者定义了几个关键度量：</p>
+<p>对于<strong>Expert-choice（专家选择）路由</strong>（每个递归步挑出top-k个token继续算）：</p>
+<ul class="md-list">
+<li><strong>Dead token ratio（死token比例）</strong>：衡量批次里某些位置的token是否总是在最后一步被系统性忽略。这个数字高，说明路由有&quot;位置偏见&quot;——总盯着固定位置选，不看内容。</li>
+<li><strong>Sampling accuracy（采样准确率）</strong>：推理时用的路由器能否准确预测某个token是否属于训练时选出的top-k。</li>
+</ul>
+<p><strong>理想状态是：采样准确率高，同时死token比例低。</strong> 意思是既选得准，又不偏心。</p>
+<p>对于<strong>Token-choice（token选择）路由</strong>（每个token自己选走哪条深度路径）：</p>
+<ul class="md-list">
+<li><strong>MaxVio（最大违背度）</strong>：衡量各&quot;专家&quot;（不同递归深度）之间负载有多不均衡。</li>
+<li><strong>Entropy（熵）</strong>：衡量token在各专家间分布得有多均匀，熵越高越均衡。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig9.png" alt="Figure 9 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p><strong>关键发现（来自Table 13、14的消融）：</strong></p>
+<ol class="md-list" start="1">
+<li><strong>稳定训练需要辅助手段</strong>。作者引入了router z-loss来惩罚过大的门控logits，防止数值不稳定。公式是对每个token的logits做log-sum-exp再平方求平均，本质上是压制路由器输出&quot;爆炸&quot;。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>辅助路由器和辅助损失虽然能提高采样准确率，但容易带来高死token比例</strong>——有些变体死token比例高达66.7%，意味着路由器几乎总从相同位置选token，位置偏见严重。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>最终选定的方案是：线性路由器 + 辅助损失 + z-loss</strong>。这个组合把死token比例降到0.0，同时采样准确率保持在99.3%的高水平（该数字来自附录Table 13的最终配置行）。换句话说，<strong>这个配置既选得准，又不偏心，是准确性和多样性的最佳平衡点。</strong></li>
+</ol>
+<ol class="md-list" start="4">
+<li>对token-choice路由，<strong>显式的均衡损失能显著降低MaxVio、提高熵</strong>，让负载更平衡且不牺牲性能。而&quot;无损失&quot;（loss-free）方法虽然更简单，但往往MaxVio更高、熵更低，均衡性差一些。</li>
+</ol>
+<p><strong>一个诚实的难点</strong>：作者指出，由于不同递归深度的计算块被当作&quot;异质专家&quot;（它们能力天生不同），负载均衡在训练初期的很长一段时间里都难以达成。这是MoR路由设计中一个尚未完全解决的挑战。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Expert-choice路由用死token比例和采样准确率评估；Token-choice用MaxVio和熵评估</span> | <span class="highlight-tag">最终方案（线性路由器+辅助损失+z-loss）实现死token比例0.0且采样准确率约99.3%</span> | <span class="highlight-tag">显式均衡损失能显著改善token-choice的负载均衡，优于loss-free方法</span> | <span class="highlight-tag">异质专家（不同递归深度）天生能力不同，使负载均衡在训练初期难以达成</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">z-loss公式：L_z = (1/B)Σ(log Σ_j e^{x_j})²，惩罚过大logits</span> | <span class="data-tag">部分辅助路由器变体死token比例高达66.7%（严重位置偏见）</span> | <span class="data-tag">最终配置：Linear+AuxLoss(0.001)+z-loss，死token 0.0、采样准确率99.3%（附录Table 13）</span> | <span class="data-tag">MaxVio衡量负载不均衡，Entropy衡量分布均匀度</span></div>
+            <div class="sec-formulas"><div class="formula-item">z-loss: L_z(x) = (1/B) Σ_{i=1}^{B} [ log Σ_{j=1}^{N_r} e^{x_j^(i)} ]²</div><div class="formula-item">MaxVio = max_i (Load_i - Load̄_i) / Load̄_i</div><div class="formula-item">Entropy: H = -Σ_{i=1}^{N_r} p_i log p_i</div></div>
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                消融研究之三：KV缓存共享——MoR如何巧妙化解动态深度的缓存难题
+            </h3>
+            <div class="section-content"><p>这一节是理解MoR工程精髓的关键。<strong>动态深度模型有一个绕不开的头疼问题：如果一个token提前退出，它在后面那些深层的KV（键值对）就没有被计算出来。可后面还没退出的token在做注意力时，需要参考所有token的KV。缺失的KV怎么办？</strong> 这就是所谓的&quot;退出token KV缺失&quot;难题。</p>
+<p><strong>MoR的解法优雅在于：它压根不需要那些缺失的KV。</strong> 我们先看为什么。</p>
+<p>作者首先做了一个基础观察（Figure 7和Figure 8）：在递归Transformer里，由于键值投影层在各递归深度间共享，<strong>同一递归块产生的键、值表示在幅度和方向上都高度相似</strong>。</p>
+<p>从L2范数看，虽然隐藏状态的幅度会随层增大，但投影层被训练得在每个递归的对应深度产生相似的信号大小。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_fig8.png" alt="Figure 8 (论文原图, 第34页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第34页)</figcaption>
+</figure></p>
+<p>余弦相似度矩阵则显示出清晰的对角线模式，说明共享投影层生成了高度相似的键值表示。<strong>这个发现的意义是：KV缓存共享带来的性能损失可能很小，即使在参数很少的递归Transformer里也是如此。</strong></p>
+<p><strong>基于这个洞察，MoR的&quot;按递归深度缓存&quot;（recursion-wise KV caching）策略是这样工作的</strong>：</p>
+<ul class="md-list">
+<li>每个token只在它实际参与计算的那些递归步产生并缓存KV。</li>
+<li>提前退出的token，其KV自然只存在于它走过的那些深度，后续深度根本不为它保留缓存槽位。</li>
+<li>由于同一递归块的KV表示本就高度相似，即便有token提前退出，其他token做注意力时也不会因为&quot;少看了几个几乎冗余的KV&quot;而受太大影响。</li>
+</ul>
+<p><strong>换句话说，MoR把&quot;缺失的KV&quot;变成了&quot;本就不需要的KV&quot;。</strong> 这既避免了动态深度模型的缓存难题，又直接带来显存节省和吞吐量提升（正是第10节里批大小能翻倍的原因）。</p>
+<p><strong>实验验证（Table 15）也很有说服力：</strong></p>
+<ul class="md-list">
+<li>有趣的是，<strong>KV缓存共享甚至能提升Vanilla模型的性能</strong>——此时共享起到了正则化的作用。</li>
+<li>对递归模型，Middle-Cycle策略下共享KV只带来轻微的困惑度上升，并不严重。</li>
+<li>对MoR模型（专家选择路由），最佳设置下KV共享确实引入了少量性能退化，但<strong>考虑到参数和缓存尺寸的大幅缩减，作者认为这点损失完全可以接受。</strong></li>
+</ul>
+<p>作者还试了一个混合策略（表中标†）：对未选中的位置用共享缓存，对选中位置做实际计算更新。这个方法虽然没带来额外好处，但作者认为KV共享与实际更新的结合仍值得继续探索。</p>
+<p>此外，作者也尝试了用LoRA、DoRA、可训练前缀等&quot;放松&quot;KV共享约束的技术（Table 16），但从头预训练时这些技术并未带来实质改进，因为它们引入的额外参数太少。<strong>如何更高效地放松KV共享约束，仍是一个开放的研究方向。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">动态深度模型的核心难题是'退出token的深层KV缺失'，MoR把它变成'本就不需要的KV'来化解</span> | <span class="highlight-tag">递归块共享投影层使各深度的KV表示高度相似（Figure 7/8的证据），因此共享损失很小</span> | <span class="highlight-tag">按递归深度缓存直接带来显存节省，是吞吐量翻倍的根本原因</span> | <span class="highlight-tag">KV共享甚至能给Vanilla模型带来正则化式的性能提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 7显示投影层在对应递归深度产生相似L2范数的键值信号</span> | <span class="data-tag">Figure 8余弦相似度矩阵呈清晰对角线模式，值表示比键表示更难共享</span> | <span class="data-tag">Table 15：Vanilla共享KV后NLL从2.8471降至2.7650（Cyc 2），起正则化作用</span> | <span class="data-tag">MoR专家选择路由下KV共享带来小幅退化但换来参数与缓存大幅缩减</span> | <span class="data-tag">LoRA/DoRA/前缀等放松约束技术从头预训练时改进有限</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                定性分析：看看MoR到底给哪些词分配了多少算力
+            </h3>
+            <div class="section-content"><p>前面都是数字和曲线，最后我们来点直观的——<strong>MoR真的学会了&#x27;看词下菜碟&#x27;吗？</strong> 作者用一个360M、3步递归、训练了30B token的MoR模型，把每个子词token被分配的递归深度用颜色标出来（Table 17，深度1/2/3分别对应不同颜色）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./926c4417_img_2.png" alt="一段英文文本的可视化图，不同的子词token用三种颜色标注（紫色代表递归1步/提前退出，蓝色代表2步，红色代表3步/最深处理），直观展示模型对不同token分配不同计算深度，语义关键词偏深色、功能词偏浅色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一段英文文本的可视化图，不同的子词token用三种颜色标注（紫色代表递归1步/提前退出，蓝色代表2步，红色代表3步/最深处理），直观展示模型对不同token分配不同计算深度，语义关键词偏深色、功能词偏浅色</figcaption>
+</figure></p>
+<p><strong>观察到的模式很符合直觉：</strong></p>
+<ul class="md-list">
+<li>一些token提前退出（浅色/紫色），说明模型判断它们容易预测，少算几步就够了。比如常见的功能词、可预测的词尾。</li>
+<li>另一些token需要更深的处理（蓝色和红色），说明模型认为它们更难、更关键，值得多花算力。</li>
+</ul>
+<p><strong>这正是MoR设计初衷的直接体现</strong>：把计算集中在输入中真正有挑战性的部分，而不是对每个词一视同仁地用满深度。就像人读文章，对熟悉的词一扫而过，对陌生或关键的词会停下来多想想。</p>
+<p>作者还分析了路由器的输出权重分布（Figure 9）：</p>
+<ul class="md-list">
+<li><strong>配了辅助损失的专家选择路由，实现了近乎完美的负载均衡</strong>，选中和未选中token的路由权重几乎变成了二元的1和0，界限分明。</li>
+<li>辅助路由器能在一定程度上区分选中与未选中token，但仍有重叠，说明分离度还不够理想。</li>
+<li>token选择的各种策略也表现出不错的均衡性，但大多数情况没能收敛到最优负载均衡，再次印证了异质专家场景下均衡的难度。</li>
+</ul>
+<p><strong>这些定性证据把整篇论文的逻辑闭环了</strong>：从架构设计（递归+路由+KV缓存），到定量结果（更少参数追平大模型），再到这里的可视化——<strong>MoR确实在token级别实现了有意义的、内容相关的自适应计算</strong>，而不是随机或均匀地分配深度。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">可视化显示MoR为不同token分配不同递归深度：简单词提前退出，难词深度处理</span> | <span class="highlight-tag">这直接印证了'把算力集中在有挑战性部分'的设计初衷</span> | <span class="highlight-tag">配辅助损失的专家选择路由实现近乎完美的负载均衡（权重近似二元0/1）</span> | <span class="highlight-tag">定性证据闭环了整篇论文逻辑：MoR的自适应计算是内容相关而非随机的</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">定性分析用360M基座、N_r=3、辅助损失、递归KV缓存、训练30B token的模型</span> | <span class="data-tag">Table 17用三色标注每个子词的递归深度（1/2/3步）</span> | <span class="data-tag">专家选择+辅助损失路由权重近似二元1/0，负载均衡近乎完美</span> | <span class="data-tag">token选择策略多数未收敛到最优负载均衡</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>MoR（Mixture-of-Recursions）是首个在单一递归Transformer架构中同时统一三种效率手段的框架：参数共享（绑权重砍参数）、token级自适应计算深度（路由砍冗余FLOPs）、以及内存高效的KV缓存。</li>
+<li>核心机制是把模型切成N_r个共享同一套参数Φ'的'递归块'，通过多次循环增加有效深度而不增加参数量，并让每个token根据难易程度决定循环几次，实现'按需思考'。</li>
+<li>在16.5e18 FLOPs相同训练预算下，MoR（expert-choice路由+2次递归）验证NLL达2.7511、少样本平均准确率43.1%，用约三分之一的独立参数超过了vanilla基线的42.3%。</li>
+<li>MoR从360M规模起就能追平甚至超过标准Transformer，并在135M/360M/730M/1.7B四种规模、三档计算预算下均得到系统性验证，形成了新的效率-质量Pareto前沿。</li>
+<li>消融研究表明'中间共享'（middle-cycle）的参数共享策略最划算，且路由策略与缓存策略的具体设计对最终效果有实质影响。</li>
+<li>作者设计了'连续深度批处理'（continuous depth-wise batching）系统，把省下的显存转化为实际推理吞吐量提升，解决了传统动态深度模型批次中'空位闲置'的痛点。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">架构创新性强：将此前分散在参数效率、自适应计算、KV缓存三个方向的技术在单一框架内统一，具有明确的理论整合价值。</li>
+<li class="strength-item">实验设计严谨可复现：从零预训练、基于开源SmolLM/Llama配置和FineWeb-Edu语料，设置了匹配计算预算的公平对比，并在多尺寸、多算力预算上系统验证，结论说服力强。</li>
+<li class="strength-item">不止停留在损失/准确率指标，还专门构建了连续深度批处理系统实测推理吞吐，将理论上的显存节省落地为可观测的速度收益，工程价值突出。</li>
+<li class="strength-item">消融充分：逐组件拆解分析了参数共享策略、路由方式、缓存方式的贡献来源，使'为什么有效'具备可解释性。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">最大验证规模为1.7B，与当前主流的数百亿至千亿参数模型仍有量级差距，MoR在超大规模下的扩展性和收益是否保持尚未验证。</li>
+<li class="weakness-item">所有实验基于从零预训练，缺乏对现有大模型改造/继续训练的探索，实际迁移成本和可行性未知。</li>
+<li class="weakness-item">token级路由引入了额外的路由决策开销和潜在的训练不稳定性（如路由塌缩、负载不均衡），文中对这些工程挑战的鲁棒性讨论相对有限。</li>
+<li class="weakness-item">评估基准集中于教育类语料和少样本常识/推理任务，对代码、数学、长上下文等更复杂能力的表现覆盖不足。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为在有限算力和显存预算下训练高质量语言模型提供了新范式，可能降低中小规模团队部署高性能模型的门槛。</li>
+<li class="question-item">'token级按需思考'的思路呼应了自适应计算与推理时算力分配的研究趋势，为未来动态深度、动态计算模型提供了可行的工程模板。</li>
+<li class="question-item">连续深度批处理系统的设计思想可迁移到其他早退出/动态计算模型，推动推理服务系统层面的效率优化。</li>
+<li class="question-item">统一多种效率手段的框架思路，为后续在更大规模、更多任务上探索参数共享与自适应计算的协同效应奠定了基础。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告结构完整、可读性极强、比喻生动且分析有深度，但存在较严重的准确性隐患——多个section引用了无法从原文核实的具体数字和公式，疑似来自未提供的附录或存在幻觉，需重点核实数据来源后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告内容详实、类比生动、可读性强，且在因果性违反、参数量换算等处展现了超越原文表面的分析深度，但存在两组同名/同主题章节重复、以及大量附录精确数字无法核实（含一处与正文 Table 3 矛盾）的问题，需通过合并章节和核实数据来提升结构性与准确性。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">内容完整、表述清晰、可读性强且分析有深度，但存在两大硬伤——结构严重冗余（结论和消融各重复一遍）与大量无法核实的附录精确数字（存在臆造风险），需重组结构并严格校验数据后方能达到优秀水平。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 11:01
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

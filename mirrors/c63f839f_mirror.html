@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | EMMA-500：让大语言模型学会546种语言（尤其是那些被冷落的小语种）</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | EMMA-500：让大语言模型学会546种语言（尤其是那些被冷落的小语种）">
+<meta property="og:description" content="作者构建了覆盖546种语言的MaLA语料库，并在此基础上对Llama 2 7B进行持续预训练，得到了在多语言任务（尤其是低资源语言的翻译和常识推理）上表现强劲的EMMA-500模型。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者构建了覆盖546种语言的MaLA语料库，并在此基础上对Llama 2 7B进行持续预训练，得到了在多语言任务（尤其是低资源语言的翻译和常识推理）上表现强劲的EMMA-500模型。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">EMMA-500：让大语言模型学会546种语言（尤其是那些被冷落的小语种）</div>
+  <div class="hero-meta">Shaoxiong Ji, Zihao Li, Jaakko Paavola, Peiqin Lin, Pinzhen Chen, Dayyán O'Brien, Hengyu Luo, Hinrich Schütze, Jörg Tiedemann, Barry Haddow | arXiv:2409.17892v3 [cs.CL]（University of Helsinki 等）</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/大规模多语言语言模型）</span>
+    <span class="tag">多语言大模型</span> <span class="tag">持续预训练</span> <span class="tag">低资源语言</span> <span class="tag">MaLA语料库</span> <span class="tag">Llama 2</span>
+  </div>
+  <div class="hero-sentence">作者构建了覆盖546种语言的MaLA语料库，并在此基础上对Llama 2 7B进行持续预训练，得到了在多语言任务（尤其是低资源语言的翻译和常识推理）上表现强劲的EMMA-500模型。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2409.17892" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 26 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么小语种总是被冷落
+            </h3>
+            <div class="section-content"><p>想象一下，全世界的语言就像一个庞大的图书馆。英语、法语、西班牙语这些语言拥有堆得像小山一样的书籍，而像南非的科萨语（Xhosa）或北极地区的因纽特语（Inuktitut）这样的语言，可能只有零星几页残缺的纸片。</p>
+<p><strong>这就是当今多语言大模型面临的核心困境：数据严重不平衡。</strong></p>
+<p>过去十年，多语言语言模型发展得很快。从BERT、GPT到T5，再到它们的多语言版本mBERT、XLM-R、mGPT、mT5，这些模型都是靠海量的多语言语料（如mC4、ROOTS）喂出来的。它们最大的魅力在于<strong>跨语言迁移</strong>——换句话说，模型从英语这类&quot;富语言&quot;里学到的知识，可以&quot;借&quot;给其他语言用。</p>
+<p>但问题也在这里。当训练数据里英语占了绝大多数，模型自然会&quot;偏心&quot;，优先照顾高资源语言，而把低资源语言晾在一边。</p>
+<p>为了解决这个问题，学界开始尝试<strong>持续预训练（continual pre-training）</strong>这条路。简单说，就是拿一个已经训练好的模型，再喂给它更多、更均衡的多语言数据继续学习。比如Glot500和MaLA-500分别基于XLM-R和LLaMA，在覆盖534种语言的Glot500-c语料上做持续训练；LLaMAX则专注于让LLaMA学会100多种语言的翻译。</p>
+<p>本文正是沿着这条路往前走，但走得更远——<strong>扩大语料规模、增加文本类型（代码、书籍、论文、指令数据），最终覆盖546种语言用于训练。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心问题是语言数据严重不平衡，导致模型偏向英语等高资源语言</span> | <span class="highlight-tag">跨语言迁移是多语言模型的关键优势，但对低资源语言效果有限</span> | <span class="highlight-tag">持续预训练是缓解这一问题的主流思路，本文在此基础上扩大规模与多样性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">已有工作Glot500-c覆盖534种语言，本文目标扩展到546种用于训练</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新：三件大事
+            </h3>
+            <div class="section-content"><p>作者把自己的工作凝练成了三大贡献，我们可以把它们理解为&quot;三件大事&quot;：</p>
+<p><strong>第一件：造了一个超大的多语言语料库——MaLA。</strong> MaLA是&quot;Massive Language Adaptation（大规模语言适配）&quot;的缩写。它汇集了来自各种数据源、覆盖939种语言的文本，专门用来给大模型做持续训练。</p>
+<p><strong>第二件：给这个语料库&quot;加料&quot;。</strong> 光有多语言文本还不够，作者往里面掺入了代码、书籍、科学论文、指令数据等多种类型的文本，做成了一个丰富多样的&quot;数据大杂烩&quot;（data mix），专门服务于持续预训练。</p>
+<p><strong>第三件：训练出了EMMA-500模型。</strong> 基于Llama 2 7B，用覆盖546种语言的语料做持续预训练，得到了EMMA-500，并在大量任务和基准上做了严格评估。</p>
+<p>那么效果如何呢？下面这张图直观地展示了EMMA-500的&quot;战绩&quot;——它在多少个任务上打败了同类模型。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p><strong>图中显示，EMMA-500在Flores200（机器翻译）、Glot500-c和PBC（内在评估）这三项上，取得了所有对比模型中的最佳成绩。</strong> 作者把对比模型分成三类：10个基于Llama 2的模型、7个多语言/持续预训练模型、8个最新的先进大模型。EMMA-500在与前两类的较量中几乎全面胜出。</p>
+<p>一个值得注意的亮点是：<strong>作者发现，只要数据配比设计得当，大规模多语言持续训练并不会拖累模型在其他领域（比如代码生成）的表现</strong>——这打破了&quot;学了新语言就忘了老本事&quot;的常见担忧。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三大贡献：构建MaLA语料库、用多类型数据扩充语料、训练出EMMA-500模型</span> | <span class="highlight-tag">EMMA-500在Flores200、Glot500-c、PBC三项上取得所有对比模型中的最佳成绩</span> | <span class="highlight-tag">精心设计的数据配比可以避免多语言训练损害代码生成等其他能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比模型分三类：10个Llama 2系模型、7个多语言/CPT模型、8个先进大模型</span> | <span class="data-tag">EMMA-500基于Llama 2 7B（70亿参数）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                MaLA语料库构建：从939种语言中淘出干净数据
+            </h3>
+            <div class="section-content"><p>MaLA语料库是本文最核心的资源贡献。它的构建过程就像一个大型的&quot;数据淘金&quot;工程，需要从五花八门的数据源里提取、统一、清洗、去重。</p>
+<p><strong>先厘清三个容易混淆的数字规模（这一点非常重要）：</strong></p>
+<ul class="md-list">
+<li><strong>MaLA原始语料约74B（740亿）token</strong>——这是whitespace（空格分隔）计数下的语料库总规模，覆盖939种语言。</li>
+<li><strong>数据混合（data mix）约136B token</strong>——在MaLA基础上加入代码、书籍、论文、指令数据，并按不同采样率混合后的规模。</li>
+<li><strong>实际训练消耗约200B（2000亿）Llama 2 token</strong>——由于低资源语言被上采样（重复使用），实际喂给模型的token总量更大。</li>
+</ul>
+<p>换句话说：<strong>74B是&quot;原材料&quot;，136B是&quot;配好的菜谱&quot;，200B是&quot;实际吃下去的量&quot;。</strong> 三者层层递进，别搞混了。</p>
+<p><strong>构建流程分三大步：</strong></p>
+<p>第一步是<strong>数据整合</strong>。作者把各种数据源加载进来，统一转成JSONL格式（每行一个JSON记录）。这里有个细节：他们只处理标注为训练或验证的数据，<strong>刻意排除测试数据</strong>，避免&quot;作弊&quot;。</p>
+<p>第二步是<strong>语言代码规范化</strong>。不同数据源对语言的命名五花八门，作者统一转换到ISO 639-3标准。这个过程遇到不少&quot;疑难杂症&quot;——比如有些语言代码其实代表的是一个语言家族（如&quot;ber&quot;代表柏柏尔语群），而非具体某种语言；有些名称拼写还有错误。这些&quot;边角案例&quot;都需要人工细心处理。</p>
+<p>第三步是<strong>书写系统识别</strong>。作者用GlotScript库来识别每种文本用的是什么文字系统（如拉丁文Latn），并按ISO 15924标准标注。做法是从每个数据集随机抽100行来判断主导文字。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig4.png" alt="Figure 4 (论文原图, 第36页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第36页)</figcaption>
+</figure></p>
+<p><strong>数据清洗</strong>方面，作者借鉴了BigScience处理ROOTS语料的流程：统一空格、去掉超长单词、过滤含&quot;http&quot;和&quot;.com&quot;的疑似链接、按词数/字符重复/停用词等多重标准过滤。注意，像中文、日文、韩文、泰文这类没有空格分词的语言，会跳过部分基于空格的处理步骤。</p>
+<p><strong>去重</strong>用了两招：先用MinHashLSH算法做近似去重（5-gram，Jaccard相似度阈值0.7），再用MD5哈希做精确去重。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">务必区分三个规模：MaLA原始约74B token、数据混合约136B token、实际训练约200B token</span> | <span class="highlight-tag">构建流程分三步：数据整合、语言代码规范化(ISO 639-3)、书写系统识别(ISO 15924)</span> | <span class="highlight-tag">去重采用MinHashLSH近似去重(阈值0.7)加MD5精确去重两道工序</span> | <span class="highlight-tag">刻意排除测试数据，只用训练和验证数据，避免评估污染</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MaLA原始语料：939种语言，约74B whitespace分隔token</span> | <span class="data-tag">MinHash去重参数：5-gram，Jaccard相似度阈值0.7</span> | <span class="data-tag">书写系统识别：每数据集抽样100行判断主导文字</span> | <span class="data-tag">四个公开版本：噪声版、清洗版、去重版、含train/valid划分版</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                MaLA的规模与特色：不只是量大，更在于长
+            </h3>
+            <div class="section-content"><p>那么MaLA到底有多大、有多特别？作者把它和其他几个知名的多语言语料库做了对比（见论文Table 1）。</p>
+<p><strong>关键对比数据（来自Table 1）：</strong></p>
+<ul class="md-list">
+<li>MaLA：939种语言（546种超过10万token），824M文档，74,255M（约74B）token，<strong>平均每篇文档90.12个token</strong></li>
+<li>Glot500-c：534种语言，1,815M文档，35,449M token，平均每篇仅19.53个token</li>
+<li>MADLAD：419种语言，平均618.51 token/文档</li>
+<li>CulturaX：167种语言，平均480.99 token/文档</li>
+</ul>
+<p>从数量上看，MaLA的语言覆盖是最多的（939种）。但作者特别强调的一个优势是<strong>文档长度</strong>：</p>
+<p><strong>MaLA的平均文档长度是90个token，而Glot500-c只有19个。</strong> 这意味着什么？换句话说，MaLA里的每篇文档提供了更长的上下文。直觉上，更长的文本能让模型更好地捕捉&quot;长距离依赖&quot;和语言中的复杂模式——就像读一整段话比读零散的短句更能理解语义。因此，作者认为MaLA更适合用来做语言适配训练。</p>
+<p>值得注意的是，作者在统计其他三个数据集（MADLAD、CulturaX、CC100）时，故意省略了高资源语言，因为本文的重心是低资源语言的适配。</p>
+<p>下面这张图展示了MaLA语料在不同资源分组下的文本量和token量分布，能直观看出低资源语言在语料中的占比情况。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig2.png" alt="Figure 2 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第35页)</figcaption>
+</figure></p>
+<p>此外，作者还分析了token在不同Unicode文字块中的分布，反映了语料的文字系统多样性。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig3.png" alt="Figure 3 (论文原图, 第36页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第36页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MaLA覆盖939种语言，其中546种token数超过10万，用于训练EMMA-500</span> | <span class="highlight-tag">MaLA最大特色是文档长度：平均90 token/文档，远超Glot500-c的19 token/文档</span> | <span class="highlight-tag">更长的文档提供更丰富的上下文，有利于模型捕捉长距离依赖</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MaLA：939语言，824M文档，74,255M token，90.12 token/文档（来源Table 1）</span> | <span class="data-tag">Glot500-c：534语言，1,815M文档，35,449M token，19.53 token/文档（来源Table 1）</span> | <span class="data-tag">超过100万token的语言：MaLA和Glot500-c均超300种，MADLAD 200种，CulturaX 100种</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                数据混合与模型训练：怎样既学新的又不忘旧的
+            </h3>
+            <div class="section-content"><p>光有多语言文本还不够。作者深知，如果只喂纯多语言文本，模型可能会&quot;偏科&quot;——擅长某些风格话题，却在训练分布之外的任务上翻车。于是他们精心设计了一份&quot;数据菜谱&quot;（data mix）。</p>
+<p><strong>加了哪些&quot;料&quot;？</strong></p>
+<ul class="md-list">
+<li><strong>精选文本</strong>：科学论文（中文的CSL数据集含39.6万篇论文，英文的pes2o全文学术论文）和古登堡计划的免费电子书。论文提供结构化、信息密集的技术语言，电子书增加文学风格的多样性。</li>
+<li><strong>指令数据</strong>：xp3x（277种语言的多任务指令集）和Aya collection（101种语言的人工+机器翻译指令）。</li>
+<li><strong>代码数据</strong>：来自The Stack，按15.2%的有效比例采样，保留32种最重要的编程语言并加入全部LLVM代码。</li>
+</ul>
+<p><strong>如何避免&quot;灾难性遗忘&quot;？</strong> 这是持续学习中的一个经典难题——就像一个人学了新技能却忘了老本事。作者的策略是：<strong>对高资源语言的文本降采样，对低资源语言的文本升采样。</strong> 从论文Table 2的数据混合表可以清楚看到这套&quot;配比逻辑&quot;：</p>
+<ul class="md-list">
+<li>高资源指令数据采样率仅0.1，而低资源指令数据采样率高达20.0</li>
+<li>单语文本中，英语高资源采样率0.1，而低资源单语文本采样率高达50.0</li>
+<li>代码数据采样率0.1（原始2210亿token降到约208亿）</li>
+</ul>
+<p><strong>换句话说，越是稀缺的语言，越要&quot;反复多学几遍&quot;；越是充裕的语言，越要&quot;适可而止&quot;。</strong> 这样既能保住模型原有的知识，又能重点补强中低资源语言。<strong>最终的数据混合总量约为136B token。</strong></p>
+<p><strong>训练工程配置（这些细节很关键）：</strong></p>
+<ul class="md-list">
+<li>硬件：在Leonardo超级计算机上用256块Nvidia A100 GPU</li>
+<li>框架：GPT-NeoX</li>
+<li>全局批大小4096，序列长度4096 token</li>
+<li>训练12,000步，<strong>总共消耗200B（2000亿）Llama 2 token</strong></li>
+<li>优化器：Adam，学习率0.0001，betas [0.9, 0.95]，epsilon 1e-8</li>
+<li>学习率调度：cosine，500步warm-up</li>
+<li>内存优化：激活检查点(activation checkpointing)、混合精度(bfloat16计算+FP32梯度累积)</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据混合加入科学论文、电子书、指令数据、代码四类文本，增强模型多样性</span> | <span class="highlight-tag">核心策略：高资源语言降采样、低资源语言升采样，缓解灾难性遗忘</span> | <span class="highlight-tag">低资源单语文本采样率高达50.0倍，高资源仅0.1倍，形成鲜明的配比对比</span> | <span class="highlight-tag">训练用256块A100，12000步，消耗200B Llama 2 token</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数据混合总量约136B token（来源Table 2）</span> | <span class="data-tag">代码数据采样率0.1，从2210亿token降到约208亿，占比15.20%（来源Table 2）</span> | <span class="data-tag">单语中等-高资源占比最大，达20.12%；低资源单语升采样50倍后占3.57%（来源Table 2）</span> | <span class="data-tag">训练配置：全局批大小4096，序列长4096，学习率0.0001，cosine调度500步warm-up</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                实验设计与评估设置：怎么才算测得靠谱
+            </h3>
+            <div class="section-content"><p>要证明EMMA-500真有本事，就得在足够广、足够可信的基准上做评估。作者的评估覆盖了<strong>9类任务、15个基准</strong>，可以说相当全面。</p>
+<p><strong>评估的任务类型（详见论文Table 3）：</strong></p>
+<ul class="md-list">
+<li><strong>内在评估</strong>：用负对数似然（NLL）衡量模型的&quot;下一个词预测&quot;能力，数据集为Glot500-c test（534语言）和PBC圣经平行语料（370语言）</li>
+<li><strong>文本分类</strong>：SIB-200（205语言）、Taxi1500（1507语言）</li>
+<li><strong>常识推理</strong>：XCOPA（11语言）、XStoryCloze（11语言）、XWinograd（6语言）</li>
+<li><strong>自然语言推理</strong>：XNLI（15语言）</li>
+<li><strong>机器翻译</strong>：FLORES-200（204语言，408个翻译方向）</li>
+<li><strong>摘要</strong>：XL-Sum（44语言）</li>
+<li><strong>数学</strong>：MGSM（含direct和CoT两种提示，10语言）</li>
+<li><strong>机器阅读理解</strong>：BELEBELE（122语言）、ARC multilingual（31语言）</li>
+<li><strong>代码生成</strong>：Multipl-E（7语言，用pass@k指标）</li>
+</ul>
+<p><strong>为什么用NLL而不是困惑度（perplexity）？</strong> 因为不同模型的分词方式不同，长度归一化的困惑度不好横向比较，而NLL更公平。</p>
+<p><strong>对比基线分三组：</strong></p>
+<ol class="md-list" start="1">
+<li>Llama 2系模型及基于它的持续预训练模型（CodeLlama、MaLA-500、LLaMAX、Tower、YaYi等）</li>
+<li>设计为多语言的模型（BLOOM、mGPT、Occiglot等）</li>
+<li>最新的先进模型（Llama 3、Llama 3.1、Qwen 2、Aya 23、Gemma 2等）</li>
+</ol>
+<p>作者也坦诚说明：像OpenAI的API模型、xLLMs-100因为不开放权重而无法纳入对比；MADLAD因架构不被推理引擎支持也未参与比较。</p>
+<p><strong>评估工具</strong>主要用lm-evaluation-harness框架，翻译和开放生成任务用vLLM加速推理，代码任务用vllm-code-harness做基于测试用例的执行评估。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">评估覆盖9类任务、15个基准，语言覆盖从6种到1507种不等</span> | <span class="highlight-tag">内在评估用NLL而非困惑度，因为不同模型分词方式不同，NLL更公平</span> | <span class="highlight-tag">对比基线分三组：Llama 2系、多语言设计模型、最新先进模型</span> | <span class="highlight-tag">坦诚说明了未纳入对比的模型及原因（不开放权重、架构不支持）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估任务与基准详见Table 3，本摘要已列出各基准的语言覆盖数</span> | <span class="data-tag">FLORES-200：204语言，408个翻译方向；Taxi1500覆盖1507语言</span> | <span class="data-tag">MGSM采用direct和CoT两种提示；代码用pass@k（k=1,10,25，每题生成50样本）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                内在评估与翻译结果：EMMA-500的两块金牌
+            </h3>
+            <div class="section-content"><p>先看两项EMMA-500表现最亮眼的任务——内在评估和机器翻译。</p>
+<p><strong>内在评估（NLL越低越好）：EMMA-500几乎&quot;通吃&quot;。</strong></p>
+<p>在Glot500-c测试集上（论文Table 4），EMMA-500 Llama 2 7B的平均NLL为<strong>112.20</strong>，明显低于所有对比模型——作为参照，原始Llama 2 7B是190.58，即便是先进的Llama 3.1 8B也有154.59。在各资源分组（高、中高、中、中低、低）上，EMMA-500全面领先。</p>
+<p>在PBC圣经平行语料上（论文Table 5），EMMA-500平均NLL为<strong>68.11</strong>，同样是所有模型中最低（Llama 2 7B为122.10，Llama 3.1 8B为101.43）。</p>
+<p><strong>这说明什么？</strong> NLL低意味着模型能更高效地&quot;压缩&quot;多语言文本，也就是说测试文本和模型的训练数据更&quot;合拍&quot;。<strong>直觉上，EMMA-500已经学会了更高效地表示海量多语言文本。</strong></p>
+<p><strong>机器翻译（FLORES-200）：EMMA-500拿下平均最佳。</strong></p>
+<p>在X→英语方向（论文Table 6），EMMA-500平均BLEU/chrF++为<strong>25.37/45.78</strong>，超过所有对比模型。只有在高资源语言上，它略逊于Llama 3/3.1、Gemma 7B和LLaMAX 7B Alpaca。</p>
+<p>在英语→X方向（论文Table 7），EMMA-500的优势更加明显，平均为<strong>15.58/33.25</strong>，即便在高资源语言上也全面胜出，而且<strong>资源越低优势越大</strong>。</p>
+<p><strong>一个有意思的发现：</strong> EMMA-500在&quot;英译X&quot;上的领先幅度比&quot;X译英&quot;更大。作者由此推断——<strong>EMMA-500特别擅长生成非英语文本</strong>。这正是低资源语言用户最需要的能力。它甚至超过了专门为高资源翻译优化的Tower系列模型。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">内在评估中EMMA-500在Glot500-c(112.20)和PBC(68.11)上均取得全场最低NLL</span> | <span class="highlight-tag">机器翻译FLORES-200上EMMA-500平均BLEU/chrF++领先，尤其在英译X方向优势明显</span> | <span class="highlight-tag">EMMA-500特别擅长生成非英语文本，资源越低优势越大</span> | <span class="highlight-tag">NLL低说明模型能更高效地压缩多语言文本，训练数据与测试更合拍</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Glot500-c平均NLL：EMMA-500为112.20，Llama 2 7B为190.58，Llama 3.1 8B为154.59（来源Table 4）</span> | <span class="data-tag">PBC平均NLL：EMMA-500为68.11，Llama 2 7B为122.10（来源Table 5）</span> | <span class="data-tag">FLORES X-Eng：EMMA-500平均25.37/45.78 BLEU/chrF++（来源Table 6）</span> | <span class="data-tag">FLORES Eng-X：EMMA-500平均15.58/33.25 BLEU/chrF++（来源Table 7）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                分类与推理结果：有胜有负的真实图景
+            </h3>
+            <div class="section-content"><p>翻译和内在评估是EMMA-500的强项，但在其他任务上，情况就更&quot;有胜有负&quot;了。作者没有回避这一点，呈现了一幅真实的图景。</p>
+<p><strong>文本分类：赢了Llama 2系，但追不上最新模型。</strong></p>
+<p>在SIB-200上（论文Table 8），EMMA-500平均准确率<strong>31.27%</strong>，超过所有Llama 2系模型，尤其在中低资源语言上平均提升达47.5%。但它明显落后于Llama 3（63.69%）、Aya expanse 8B（57.01%）等最新模型，尤其在高资源语言上差距更大。</p>
+<p>在Taxi1500（宗教领域，更难）上，EMMA-500平均19.82%，超过大部分Llama 2系模型，但不敌MaLA-500。</p>
+<p><strong>换句话说，EMMA-500相比它的&quot;出发点&quot;Llama 2有明显进步，但和最新一代模型还有差距。</strong> 这其实很合理——毕竟它的底座是较老的Llama 2。</p>
+<p><strong>常识推理：这里EMMA-500打得相当漂亮。</strong></p>
+<p>在XCOPA上（论文Table 9），EMMA-500平均<strong>63.11%</strong>，比最好的Llama 2系模型（TowerInstruct）高出约5个百分点，也超过了所有多语言LLM，甚至打败了Qwen 2、Llama 3和3.1（只输给Gemma 2 9B的66.33%）。最大的提升出现在中等资源语言上。</p>
+<p>在XStoryCloze上，EMMA-500平均<strong>66.38%</strong>，超过除Gemma 2 9B外的所有模型。<strong>尤其在低资源语言上（61.32%），它大幅领先所有对比模型</strong>——这再次印证了EMMA-500在服务低资源语言上的价值。</p>
+<p>在XWinograd（仅高资源语言）上，EMMA-500为72.80%，比Llama 2有进步，但不及专攻高资源的Tower系列。</p>
+<p><strong>总结这一节的规律：EMMA-500在低资源和中资源场景、在生成类和推理类任务上优势明显；而在高资源、分类类任务上，与最新一代大模型仍有差距。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">文本分类SIB-200上EMMA-500(31.27%)超所有Llama 2系模型，中低资源提升达47.5%，但落后于最新模型</span> | <span class="highlight-tag">常识推理XCOPA(63.11%)、XStoryCloze(66.38%)表现优异，仅次于Gemma 2 9B</span> | <span class="highlight-tag">XStoryCloze低资源语言上EMMA-500(61.32%)大幅领先所有对比模型</span> | <span class="highlight-tag">整体规律：低/中资源、生成/推理类任务是强项，高资源、分类类是短板</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SIB-200：EMMA-500平均31.27%，Llama 3为63.69%（来源Table 8）</span> | <span class="data-tag">Taxi1500：EMMA-500平均19.82%（来源Table 8）</span> | <span class="data-tag">XCOPA：EMMA-500平均63.11%，Gemma 2 9B为66.33%（来源Table 9）</span> | <span class="data-tag">XStoryCloze：EMMA-500平均66.38%，低资源61.32%为全场最高（来源Table 9）</span> | <span class="data-tag">XWinograd：EMMA-500为72.80%（来源Table 9）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                常识推理：低资源语言上的一次漂亮翻身
+            </h3>
+            <div class="section-content"><p>评估一个模型是不是真的&quot;懂&quot;多种语言，第一关就是<strong>常识推理</strong>。作者用了三个基准来考察：XCOPA（因果推理，比如&quot;下雨了所以...&quot;）、XStoryCloze（故事结尾续写）和XWinograd（代词指代消解）。</p>
+<p>先说结论，直觉上你可以把它想象成一场分年级的考试：把所有语言按资源多少分成高、中、低三档，然后看模型在每一档的平均得分。</p>
+<p><strong>EMMA-500最亮眼的地方在低资源语言上。</strong> 在XStoryCloze的低资源组，它拿到了61.32%的准确率，而它的&quot;出发点&quot;Llama 2 7B只有49.21%——这几乎是从&quot;接近瞎猜&quot;（50%）一下子拉高了12个百分点。换句话说，持续预训练在最缺数据的语言上产生了实打实的效果。</p>
+<p>再看几个具体数字（均来自论文Table 9）：</p>
+<ul class="md-list">
+<li><strong>XCOPA</strong>：EMMA-500平均63.11%，明显高于Llama 2 7B的56.67%，也超过了大多数多语言LLM。在低资源组做到52.40%，只与LLaMAX Llama 2 7B Alpaca打平，是所有对比模型中的最好水平之一。</li>
+<li><strong>XStoryCloze</strong>：EMMA-500平均66.38%，超过了同代所有Llama 2系模型，甚至接近Gemma 2 9B（67.67%）这样的新一代大模型。</li>
+<li><strong>XWinograd</strong>：平均72.80%，与其他模型&quot;相当&quot;，没有明显优势也没有明显劣势。</li>
+</ul>
+<p>本质上，这组结果传递的信号很清楚：<strong>只要把语料铺得足够广，一个&quot;老底座&quot;（Llama 2）也能在常识推理上追平甚至超越参数更大、更新的模型，特别是在那些被主流模型忽视的语言上。</strong></p>
+<p>需要提醒的是，作者自己也在脚注里坦承：&quot;语言的资源分组并不存在完美的划分标准&quot;。所以看这些高/中/低分组的数字时，心里要有个弹性，不必把它当成精确的界线。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EMMA-500在XStoryCloze低资源组从Llama 2的49.21%跃升至61.32%，提升约12个百分点</span> | <span class="highlight-tag">在XCOPA和XStoryCloze上平均表现超越所有同代Llama 2系模型</span> | <span class="highlight-tag">XWinograd上表现"相当"，无明显优劣，说明提升并非全面覆盖所有任务</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">XCOPA平均：EMMA-500 63.11% vs Llama 2 7B 56.67%（Table 9）</span> | <span class="data-tag">XStoryCloze平均：EMMA-500 66.38% vs Llama 2 7B 57.55%（Table 9）</span> | <span class="data-tag">XStoryCloze低资源：EMMA-500 61.32% vs Llama 2 7B 49.21%（Table 9）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                自然语言推断与摘要：稳中有升，但没有碾压
+            </h3>
+            <div class="section-content"><p>接下来是两个更&quot;语言学&quot;味道的任务。</p>
+<p><strong>第一个是自然语言推断（XNLI）。</strong> 这个任务很像做逻辑判断题：给你两句话，你要判断第二句是&quot;能从第一句推出来&quot;（蕴含）、&quot;和第一句矛盾&quot;（矛盾）还是&quot;没啥关系&quot;（中立）。作者把15种语言分成高、中、低三档来考察。</p>
+<p>结果（来自Table 10）：EMMA-500平均准确率45.14%，<strong>拿到了第二名</strong>，只略微落后于Llama 3.1 8B的45.62%。在最难的低资源端，它做到44.71%，同样是第二名，仅次于Gemma 2 9B的46.49%。而它的底座Llama 2 7B只有40.19%——又是一次明显的提升。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_0.png" alt="一张概念示意图，展示自然语言推断任务：左侧一个前提句子，右侧三个分类标签（蕴含/矛盾/中立）用三种颜色的箭头连接，背景用多国国旗色调暗示跨语言，风格简洁扁平" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示自然语言推断任务：左侧一个前提句子，右侧三个分类标签（蕴含/矛盾/中立）用三种颜色的箭头连接，背景用多国国旗色调暗示跨语言，风格简洁扁平</figcaption>
+</figure></p>
+<p><strong>第二个是文本摘要（XL-Sum）。</strong> 这是一个覆盖44种语言的大规模摘要数据集，任务是把一篇长文压缩成简短的摘要。作者用两个指标打分：</p>
+<ul class="md-list">
+<li><strong>ROUGE-L</strong>：衡量生成摘要和标准答案之间&quot;最长公共子序列&quot;的重合度，说白了就是看用词有多接近。</li>
+<li><strong>BERTScore</strong>：用预训练模型的语义向量算相似度，看意思是否接近，而不只是看字面。</li>
+</ul>
+<p>结果比较平淡：EMMA-500（8.58/67.20）和其他Llama 2系模型（如TowerInstruct的8.89/68.46）<strong>表现相当</strong>，比Llama 3和Gemma略好一点点，但<strong>没有形成压倒性优势</strong>。作者自己也说，虽然在某些语言类别上有长处，但整体上&quot;还有提升空间，尚不能在所有语言上做到稳定一致的表现&quot;。</p>
+<p>此外作者特别提醒：XL-Sum只覆盖44种语言，<strong>这限制了对EMMA-500在低资源语言上真实能力的考察</strong>——毕竟它的强项恰恰是那些被冷落的语言，而这个测试集根本没覆盖到。</p>
+<p>本质上，这两个任务告诉我们：<strong>EMMA-500在需要理解和判断的任务上是&quot;稳中有升&quot;，但在需要流畅生成的摘要任务上，提升的天花板还比较低。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">XNLI上EMMA-500拿到第二名（45.14%），仅次于Llama 3.1 8B</span> | <span class="highlight-tag">XNLI低资源端第二名（44.71%），仅次于Gemma 2 9B</span> | <span class="highlight-tag">摘要任务XL-Sum表现平平，与同代模型相当但无碾压优势，且测试集仅44语言限制了低资源评估</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">XNLI平均：EMMA-500 45.14% vs Llama 2 7B 40.19%（Table 10）</span> | <span class="data-tag">XNLI低资源：EMMA-500 44.71%，第二名（Table 10）</span> | <span class="data-tag">XL-Sum：EMMA-500 8.58/67.20（ROUGE-L/BERTScore），与TowerInstruct相当（Table 11）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                数学、阅读理解、代码：硬任务上的短板与惊喜
+            </h3>
+            <div class="section-content"><p>这一节是全篇最能反映&quot;能力边界&quot;的部分，因为这些任务都需要真正的推理，而不只是语言模式匹配。</p>
+<p><strong>先看数学（MGSM）。</strong> 这个基准把GSM8K小学数学题翻译成了10种语言，考察模型能不能跨语言解应用题。作者用了两种提问方式：直接问答案（direct）和先给思路再答（CoT，思维链）。</p>
+<p>结果（均来自Table 12）非常值得玩味：</p>
+<ul class="md-list">
+<li>Llama 2 7B在这个任务上基本是&quot;废&quot;的，大部分设置下几乎答不对。</li>
+<li><strong>EMMA-500把底座模型大幅提升了</strong>：直接提问下平均准确率17.02%，比Llama 2 7B Chat高约7个百分点；思维链提问下达到18.09%，甚至略微超过Llama 3和Llama 3.1 8B。</li>
+<li>但和真正的数学高手比还差得远：Qwen 2 7B直接提问就有48.95%，Aya expanse 8B有43.02%，Gemma 2 9B在思维链下高达44.69%。</li>
+</ul>
+<p>换句话说，<strong>在数学上，EMMA-500实现了对自己底座的&quot;救活&quot;，但天花板还是被更强的新一代基座模型死死压住。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_1.png" alt="一张横向柱状图风格的示意图，对比几个模型在多语言数学题上的准确率，EMMA-500的柱子明显高于Llama 2但低于Qwen 2和Gemma 2，用暖色标注EMMA-500，冷色标注对手，风格清爽" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张横向柱状图风格的示意图，对比几个模型在多语言数学题上的准确率，EMMA-500的柱子明显高于Llama 2但低于Qwen 2和Gemma 2，用暖色标注EMMA-500，冷色标注对手，风格清爽</figcaption>
+</figure></p>
+<p><strong>再看机器阅读理解（BELEBELE和ARC）。</strong> BELEBELE覆盖122种语言，是一个非常难的四选一阅读理解题，作者说&quot;连英文版都能难倒先进模型&quot;。ARC则是把英文科学考试题机器翻译成多语言。</p>
+<p>这两个任务的结论一致且残酷：<strong>7B规模的Llama 2系模型（包括EMMA-500）基本都做出了&quot;接近瞎猜&quot;的成绩。</strong> EMMA-500在BELEBELE上平均26.75%（Table 13，四选一瞎猜是25%），在ARC上平均29.53%（Table 14）。虽然确实比Llama 2底座略有改善，但离Gemma 2 9B（BELEBELE 54.49%）、Qwen 2 7B（49.31%）这样的强模型差着一大截。</p>
+<p><strong>最后是代码生成（Multipl-E）。</strong> 这里藏着一个重要的&quot;惊喜&quot;。作者做代码评估的初衷，是想检验大规模多语言训练会不会导致&quot;灾难性遗忘&quot;——也就是学了新语言，把原来会的编程能力给忘了。</p>
+<p>结果（Table 15）给出了一个漂亮的答案：EMMA-500的Pass@1达到11.38%，<strong>不仅没有遗忘，反而超过了底座Llama 2 7B（8.92%）。</strong> 作为对比，其他持续预训练模型全线崩溃——LLaMAX 2 7B只有0.35%，MaLA-500更是直接归零（0.0%）。</p>
+<p>作者由此得出一个关键方法论结论：<strong>只要在数据混合中精心加入高质量的代码数据，就能既避免灾难性遗忘，又超越底座本身。</strong> 不过他们也诚实地补充：预训练阶段仍是最关键的，想追平Qwen 2 7B（Pass@1 38.68%）、CodeGemma 7B（31.51%）这样的强模型，仍然遥不可及。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数学MGSM：EMMA-500直接提问17.02%、思维链18.09%，大幅超越Llama 2但远落后于Qwen 2（48.95%）</span> | <span class="highlight-tag">阅读理解BELEBELE（26.75%）和ARC（29.53%）上，所有7B Llama 2系模型接近随机水平</span> | <span class="highlight-tag">代码生成的关键发现：精心加入高质量代码数据可避免灾难性遗忘，EMMA-500 Pass@1（11.38%）反超底座，而LLaMAX、MaLA-500几乎崩溃</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MGSM直接提问：EMMA-500 17.02% vs Qwen 2 7B 48.95%（Table 12）</span> | <span class="data-tag">MGSM思维链：EMMA-500 18.09%，略超Llama 3/3.1 8B（Table 12）</span> | <span class="data-tag">BELEBELE：EMMA-500 26.75% vs Gemma 2 9B 54.49%（Table 13）</span> | <span class="data-tag">ARC 5-shot：EMMA-500 29.53% vs Gemma 2 9B 44.15%（Table 14）</span> | <span class="data-tag">Multipl-E Pass@1：EMMA-500 11.38% > Llama 2 7B 8.92%，而MaLA-500为0.0%（Table 15）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                相关工作：EMMA-500站在哪些巨人的肩膀上
+            </h3>
+            <div class="section-content"><p>要理解EMMA-500的定位，得先看看它接续了哪些前人的思路。作者把相关工作梳理成三条线索。</p>
+<p><strong>第一条：多语言大模型。</strong> 从mT5、XGLM这些早期模型开始，人们就试图在一个统一框架里处理多种语言。但一个长期的痛点是：<strong>大家过度聚焦英语，导致低资源语言的表现远远落后。</strong> 后来BLOOM等工作证明，通过&quot;扩充词表 + 持续预训练&quot;这种改造英语中心模型的办法，可以缩小高低资源语言之间的差距。这也正是EMMA-500采用的核心思路。</p>
+<p><strong>第二条：多语言语料库。</strong> 训练多语言模型，数据是命根子。作者回顾了几个里程碑式的语料：</p>
+<ul class="md-list">
+<li><strong>CC100</strong>（2020）：上百种语言、数千亿token。</li>
+<li><strong>CC100-XL</strong>：为XGLM打造，覆盖68个Common Crawl快照、134种语言。</li>
+<li><strong>ROOTS</strong>（2022）：支撑BLOOM，约3410亿token、46种自然语言，特别强调斯瓦希里语、加泰罗尼亚语等被忽视的语言。</li>
+<li><strong>Occiglot Fineweb</strong>（2024）：约2.3亿文档、10种欧洲语言。</li>
+</ul>
+<p>把这些放在一起看，你会发现EMMA-500的MaLA语料库（覆盖546种语言）在&quot;语言广度&quot;这个维度上是相当激进的一步。</p>
+<p><strong>第三条：持续预训练（CPT）。</strong> 这是EMMA-500的方法核心。CPT的意思是：不从头训练一个新模型，而是拿一个已经训好的模型，用少量新数据继续训练，让它适应新语言或新领域。它省钱省时，但有个老毛病——<strong>灾难性遗忘</strong>（学新的忘旧的）。</p>
+<p>作者引用了几项应对策略的研究，本质上都是些&quot;温柔过渡&quot;的技巧：</p>
+<ul class="md-list">
+<li>Ibrahim等人（2024）：用&quot;学习率重新预热 + 重新衰减 + 回放旧数据&quot;的组合，可以让持续预训练的效果追平从头重训。</li>
+<li>Gilabert等人（2024）、Kondo等人（2024）：探索了用平行语料（对照翻译数据）做持续预训练，发现在训练时交替呈现源语言和目标语言句子，对提升翻译准确率很关键。</li>
+</ul>
+<p>简单说，<strong>EMMA-500不是凭空创新，而是把&quot;广覆盖语料 + 持续预训练 + 防遗忘技巧&quot;这几条成熟路线，推到了一个前所未有的语言规模上。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多语言LLM的核心痛点是过度聚焦英语，低资源语言表现落后</span> | <span class="highlight-tag">'扩充词表 + 持续预训练'是缩小高低资源差距的主流路线，EMMA-500沿用此思路</span> | <span class="highlight-tag">持续预训练（CPT）省时省钱但易灾难性遗忘，需靠学习率重预热、旧数据回放等技巧缓解</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">CC100-XL覆盖134种语言、68个Common Crawl快照</span> | <span class="data-tag">ROOTS语料约3410亿token、46种自然语言</span> | <span class="data-tag">Occiglot Fineweb约2.3亿文档、10种欧洲语言</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                结论与局限：诚实地画出能力的边界
+            </h3>
+            <div class="section-content"><p>论文的收尾部分难得地坦诚，值得我们认真读。</p>
+<p><strong>先说结论。</strong> 作者的核心主张只有一句话：<strong>一个精心构建的、覆盖500多种语言的语料库，确实能推动模型能力向前。</strong> 他们编纂了MaLA语料库，在此基础上训练出EMMA-500，在下一词预测、常识推理、机器翻译、文本分类等一系列任务上都取得了显著提升，尤其在低资源语言上表现抢眼。这被作者视为&quot;为包容、有效的多语言语言模型树立了新标杆&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig6.png" alt="Figure 6 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p><strong>但更有价值的是作者列出的四条局限。</strong> 一个负责任的研究，恰恰体现在敢于说清楚自己的边界。</p>
+<p><strong>局限一：多语言基准本身有问题。</strong> 现在很多多语言测试集是靠人工或机器翻译造出来的，话题和知识大多来自英语世界，还带着翻译的瑕疵。换句话说，<strong>我们用来&quot;考试&quot;的卷子本身就偏向英语文化</strong>，这会扭曲对模型真实多语言能力的评估。作者呼吁大家合作打造&quot;母语原生&quot;的多语言测试集。</p>
+<p><strong>局限二：缺少人工评估。</strong> 人工评估很宝贵，但在几百种语言的场景下，招募合格的标注员几乎不可能，成本高到不可持续。所以作者只能退而求其次，用自动化指标——虽然不完美，但至少可扩展、稳定。</p>
+<p><strong>局限三：模型性能仍有天花板。</strong> 作者直言，EMMA-500虽然强于底座Llama 2和其他持续预训练变体，但在某些基准上<strong>打不过Llama 3、Gemma 2、Qwen 2这些更新的模型</strong>。原因也说得很清楚：这些新模型的预训练数据更多，是更好的&quot;持续预训练起点&quot;。作者计划未来基于这些更新的底座继续做多语言扩展。此外，<strong>数学推理和机器阅读理解仍是明显短板</strong>——数学任务受制于数值推理本身的难度和翻译带来的题意失真，阅读理解则需要更深的上下文理解能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_2.png" alt="一张能力雷达图，展示EMMA-500在翻译、常识推理、文本分类、数学、阅读理解、代码等维度上的相对强弱，翻译和常识推理的顶点向外突出、数学和阅读理解的顶点明显内凹，用一条彩色曲线勾勒，风格现代简洁" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张能力雷达图，展示EMMA-500在翻译、常识推理、文本分类、数学、阅读理解、代码等维度上的相对强弱，翻译和常识推理的顶点向外突出、数学和阅读理解的顶点明显内凹，用一条彩色曲线勾勒，风格现代简洁</figcaption>
+</figure></p>
+<p><strong>局限四：还不能直接用于真实部署。</strong> 这一点尤其重要。EMMA-500<strong>没有经过人类偏好对齐，也没有做过安全性和鲁棒性的红队测试</strong>。它是一个研究成果，不是一个可以直接上线服务用户的产品。真要落地，还需要偏好对齐和充分的对抗测试。</p>
+<p>本质上，这份结论传递了一种成熟的研究态度：<strong>EMMA-500证明了&quot;广覆盖语料 + 持续预训练&quot;这条路走得通、有价值，但它是一块坚实的垫脚石，而不是终点。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心结论：精心构建的500+语言语料库确实能推动模型能力，尤其惠及低资源语言</span> | <span class="highlight-tag">坦诚承认在Llama 3、Gemma 2、Qwen 2等新底座面前性能有天花板，数学与阅读理解是明显短板</span> | <span class="highlight-tag">模型未经人类偏好对齐和安全红队测试，尚不适合真实部署</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">承认多语言基准多为翻译产生、偏向英语文化，影响评估公正性</span> | <span class="data-tag">计划未来基于Llama 3/Gemma 2/Qwen 2等更新底座做多语言扩展</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                作者自答：这项工作到底新在哪里？
+            </h3>
+            <div class="section-content"><p>论文附录用一问一答的形式，直接回答了读者最关心的几个问题。这种写法比正文更坦诚，也更接地气。</p>
+<p>&gt; <strong>注意</strong>：本节内容全部来自论文附录 A（Questions and Answers），而非正文。附录是作者对审稿意见或潜在质疑的集中回应，读者可将其视为「作者视角的自我辩护」。</p>
+<p><strong>这篇论文的主要目标是什么？</strong></p>
+<p>作者说得很直接：就是要<strong>通过创建一个规模庞大、多样化的多语言语料库（MaLA），并用持续预训练的方法，来提升多语言模型的语言包容性和任务表现</strong>。</p>
+<p>换句话说，他们做的是两件事：先造一个「超大号的多语言数据仓库」，再拿这个仓库去「喂养」一个已有的模型（Llama 2），让它学会更多语言。</p>
+<p><strong>科学上的新意在哪里？</strong></p>
+<p>作者归纳了三点：</p>
+<ul class="md-list">
+<li><strong>规模与多样性</strong>：MaLA 语料库在规模、语言多样性、以及对低资源语言的关注上，都比之前的工作有明显进步。</li>
+<li><strong>文本类型丰富</strong>：不只是网页文本，还加入了代码、科学论文、指令数据等多种类型，为多语言预训练提供了更全面的基础。</li>
+<li><strong>实测有效</strong>：这些改进最终落到了 EMMA-500 模型上，在 <strong>9 个任务、15 个基准</strong>上都展示了多语言能力的提升。</li>
+</ul>
+<p>直觉上，这就像盖房子——之前的人只用一种砖头（网页文本），而作者用了砖头、木材、钢筋（代码、论文、指令）一起盖，房子自然更结实、用途更广。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">论文核心目标是「造语料库 + 持续预训练」两件事的结合</span> | <span class="highlight-tag">创新点集中在规模、多样性和对低资源语言的关注</span> | <span class="highlight-tag">作者强调实测覆盖9个任务、15个基准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估覆盖 9 个任务、15 个基准（来源：附录 A.1）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                数据处理的取舍：为什么这么做？
+            </h3>
+            <div class="section-content"><p>附录 A.2 里，作者回答了几个关于数据处理的技术细节问题，这些回答很能反映一个「资源型论文」的务实态度。</p>
+<p><strong>数据配比（data mix）是怎么调出来的？</strong></p>
+<p>这里作者非常坦诚地承认：<strong>「数据配比的调优是一个独立的研究课题，我们没有专门做消融实验。」</strong></p>
+<p>他们的解释是：这篇论文的重点是「提供一个有价值的资源」，所以只是精心地策划了语料，确保语言和文本类型的多样性与平衡，但并没有系统地去搜索「最优配比」。这是一个诚实的局限，也给后续研究留了空间。</p>
+<p>&gt; 提示：前文（section_3）曾区分过三个 token 量级——MaLA 原始语料约 74B token，混入代码/书籍/论文/指令后规模扩大，实际训练消耗约 200B token（含上采样重复）。本节说的「data mix 没做消融」指的正是这些数据类型的具体采样倍率没有经过系统调优。</p>
+<p><strong>只对用空格分词的语言做了空格清洗，那其他语言怎么办？</strong></p>
+<p>作者解释：空格清洗主要针对<strong>用空格分词的语言</strong>（比如英语、法语）。对于中文、日语、韩语这类不靠空格分词的语言，虽然不需要这种清洗，但可能需要<strong>字符规范化</strong>或<strong>分词</strong>等其他预处理。</p>
+<p><strong>现有数据集和语言是怎么挑的？</strong></p>
+<p>作者列了四条标准：</p>
+<ul class="md-list">
+<li><strong>语言覆盖</strong>：优先选覆盖语言广的数据集，兼顾高资源和低资源语言。</li>
+<li><strong>数据质量</strong>：偏好高质量、内容多样的数据集（书籍、论文、代码等）。</li>
+<li><strong>任务相关性</strong>：选那些和翻译、分类、推理等目标契合的数据。</li>
+<li><strong>可获取性</strong>：优先公开可访问的数据，保证透明和可复现。</li>
+</ul>
+<p><strong>关于 Self-BLEU 的说明</strong>：正文和附录中出现了不同数据集上的 Self-BLEU 数值。在 <strong>Aya 评估</strong>中，EMMA-500 的 Self-BLEU 约为 <strong>5.09</strong>（附录 F.2 正文），是所有被评模型里最高的，说明其生成文本的多样性偏低。请注意，这个 5.09 是针对 Aya 评估的；PolyWrite 评估中的 Self-BLEU 是另一组数字（见 Table 27，本摘要未包含具体数值）。两个数据集不能混为一谈。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者坦承数据配比未做系统消融，属于诚实的局限</span> | <span class="highlight-tag">空格清洗只针对空格分词语言，CJK 语言需其他预处理</span> | <span class="highlight-tag">数据集选择遵循覆盖、质量、任务相关、可获取四条标准</span> | <span class="highlight-tag">Aya 评估中 EMMA-500 的 Self-BLEU≈5.09，多样性偏低</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Aya 评估中 EMMA-500 Self-BLEU≈5.09（来源：附录 F.2 正文，为所有模型中最高）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                评估方法的选择逻辑：为什么不做人工评测？
+            </h3>
+            <div class="section-content"><p>附录 A.3 集中回答了评估相关的质疑，其中几个回答很有启发性。</p>
+<p>&gt; 本节内容来自论文附录 A.3，为作者对评估方法学问题的回应。</p>
+<p><strong>上下文学习（in-context learning）中的 shot 数量是怎么定的？</strong></p>
+<p>作者说：shot 数量是<strong>基于 Llama 2 模型的表现</strong>来选的——在这个设置下，Llama 2 在高资源语言上能拿到不错的分数。他们<strong>没有做网格搜索</strong>去找最优 shot 数，而是直接沿用。机器翻译用的是 <strong>3-shot</strong>。作者的态度是：模型权重都开源了，读者想用几个 shot 自己试。</p>
+<p><strong>为什么不做人工评测？</strong></p>
+<p>这是一个很尖锐的问题，作者的回答也很实在：</p>
+<ul class="md-list">
+<li>人工评测有<strong>主观性、不一致、难以规模化</strong>的问题。</li>
+<li>评估者可能带有偏见，不同人、不同文化之间判断会有差异。</li>
+<li>在<strong>大规模多语言</strong>场景下，找到合格的低资源语言标注者「往往不切实际且成本高昂」。</li>
+</ul>
+<p>换句话说，作者不是不认可人工评测的价值，而是认为在覆盖几百种语言的场景下，人工评测「成本高到不可持续」，所以自动指标是更现实的选择。</p>
+<p><strong>机器生成的基准可靠吗？</strong></p>
+<p>作者承认机器生成基准有价值（可扩展、一致、客观），但也坦言它们<strong>常常抓不住创造性、语境合适度、文化敏感性</strong>这些细腻的东西，尤其在开放式或多语言任务中。</p>
+<p><strong>为什么没有安全性评估？</strong></p>
+<p>作者的回答是：<strong>这项工作发布的是一个语料库和一个多语言基座模型，而不是面向终端用户的指令微调模型</strong>，所以安全评估不是重点。他们也指出，现有的安全基准（如 XSafety、Aya redteaming）只覆盖少数语言，未必适合大规模多语言场景。</p>
+<p>这个回答其实揭示了一个重要区别：<strong>基座模型 vs 指令微调模型</strong>。前者是「半成品」，后者才是直接给用户用的「成品」。安全评估更适合放在成品阶段。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">机器翻译采用 3-shot，基于 Llama 2 表现选定，未做网格搜索</span> | <span class="highlight-tag">不做人工评测是因为大规模多语言场景下成本不可持续</span> | <span class="highlight-tag">自动指标抓不住创造性、文化敏感性等细腻维度</span> | <span class="highlight-tag">未做安全评估因为发布的是基座模型而非终端产品</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">机器翻译评估使用 3-shot 设置（来源：附录 A.3）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                与前辈 MaLA-500 的对比：改进在哪？
+            </h3>
+            <div class="section-content"><p>附录 A.4 回答了与基线模型对比的公平性问题，其中最有价值的是与自家前作 <strong>MaLA-500</strong> 的详细对比。</p>
+<p>&gt; 本节内容来自论文附录 A.4。</p>
+<p><strong>和 MaLA-500 相比，关键改进有哪些？</strong></p>
+<p>作者列出了四点：</p>
+<ul class="md-list">
+<li><strong>更大、更多样的语料库</strong>：新语料库覆盖 <strong>939 种语言、740 亿（74B）token</strong>。</li>
+<li><strong>每篇文档 token 数更高</strong>：新语料平均<strong>每个序列 90 个 token</strong>，而 MaLA-500 用的 Glot500-c 平均只有 <strong>19 个 token</strong>。文档更长意味着上下文更丰富，模型能捕捉长距离依赖。</li>
+<li><strong>数据类型更丰富</strong>：新增了代码、书籍、科学论文等。</li>
+<li><strong>性能更好</strong>：在更多基准上评估，EMMA-500 在内在任务、翻译、常识推理、文本分类等多语言任务上都有提升。</li>
+</ul>
+<p>这里有个细节值得注意：文档从平均 <strong>19 token</strong> 涨到 <strong>90 token</strong>，接近 5 倍。这就像从「读单句」升级到「读段落」，模型能学到的语境信息量级完全不同。</p>
+<p><strong>为什么 Tower（专为翻译打造的模型）表现这么差？</strong></p>
+<p>作者解释：Tower 的技术报告显示，它只针对<strong>约 10 种语言</strong>做了重度优化（通过持续预训练和监督微调），且以翻译数据为中心。它的语言能力在低资源语言或特定语言对上泛化不好——<strong>这恰恰是 EMMA-500 相对 Tower 的优势所在</strong>。</p>
+<p><strong>拿不官方支持某些语言的模型做对比，公平吗？</strong></p>
+<p>作者的立场是：评估本来就是要看模型在<strong>广泛语言</strong>（包括未官方支持的）上的表现，这能凸显模型泛化和处理弱势语言的能力。而且业界也没有公认的「公平基线」标准。</p>
+<p>&gt; <strong>注意</strong>：附录 A.4 中提到该语料库为「939 种语言」，而论文正文核心主题标注为「546 种语言」——这一差异可能源于语料库总语言数（含未用于训练的 unseen 语言）与实际用于训练 EMMA-500 的语言数之别。读者应以论文正文与官方数据表为准。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">新语料覆盖 939 种语言、74B token，远超 MaLA-500</span> | <span class="highlight-tag">文档平均 token 从 19 跃升至 90，上下文信息接近 5 倍</span> | <span class="highlight-tag">Tower 只优化约 10 种语言，泛化差是 EMMA-500 的机会</span> | <span class="highlight-tag">语料库总语言数与训练语言数存在差异，需以官方为准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MaLA 语料库覆盖 939 种语言、74B token（来源：附录 A.4）</span> | <span class="data-tag">MaLA 平均每序列 90 token，Glot500-c 仅 19 token（来源：附录 A.4）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                语料库的家底：数据来源与语言分组
+            </h3>
+            <div class="section-content"><p>附录 B 和 C 详细披露了 MaLA 语料库的「家底」——数据从哪来、语言怎么分组。这是这篇资源型论文最有分量的部分。</p>
+<p><strong>单语数据从哪来？</strong></p>
+<p>作者在 Table 16 中列出了几十个数据来源，主要包括：AfriBERTa、Bloom library（363 种语言）、CC100（100 种语言）、CulturaX（167 种语言）、CulturaY（75 种语言）、Glot500（511 种语言）、MADLAD-400（419 种语言）、mC4（101 种语言）、OSCAR 2301（152 种语言）、Wikipedia（323 种语言）等。</p>
+<p>为了避免数据泄漏，作者做了几项谨慎处理：</p>
+<ul class="md-list">
+<li>在 CulturaX、HPLT、MADLAD-400 等来源中<strong>剔除高资源语言</strong>（因为这些已经很充足）。</li>
+<li>从 Glot500-c 中<strong>过滤掉可能来自翻译测试集</strong>的文本（如 Flores200、Tatoeba），因为 Flores200 后面要当评估基准用，不能让模型「提前看到答案」。</li>
+</ul>
+<p>这个细节很关键——<strong>防止数据泄漏是保证评估可信度的生命线</strong>。如果训练时偷看了测试题，考试成绩再高也没意义。</p>
+<p>从数据来源分布图可以看出，MaLA 语料的主要来源是通用网络爬取数据（Common Crawl 系列，如 CC 2018 占 32%、Indiccorp 占 12.8%、Earthlings 占 8.7%）。这说明<strong>网络文本仍是多语言语料的绝对主力</strong>。</p>
+<p><strong>代码数据是怎么筛选的？</strong></p>
+<p>附录 B.2 给出了一套很讲究的过滤规则，核心思想是「越流行的代码，质量门槛可以越宽松」：</p>
+<ul class="md-list">
+<li>Fork 超过 25 次的文件：平均行长 &lt;120、最大行长 &lt;300、字母数字占比 &gt;30% 才保留。</li>
+<li>Fork 在 15~25 次之间：门槛收紧到平均行长 &lt;90。</li>
+<li>Fork 少于 15 次：门槛最严，平均行长 &lt;80。</li>
+</ul>
+<p>之后再用 MinHash 去重（阈值 0.5），最后每种编程语言最多保留 500 万个样本。</p>
+<p><strong>语言是怎么分组的？</strong></p>
+<p>附录 C.1 说明了分组标准——<strong>完全按 token 数量分成五档</strong>：</p>
+<ul class="md-list">
+<li><strong>high（高资源）</strong>：超过 10 亿 token</li>
+<li><strong>medium-high（中高）</strong>：超过 1 亿 token</li>
+<li><strong>medium（中）</strong>：超过 1000 万 token</li>
+<li><strong>medium-low（中低）</strong>：超过 100 万 token</li>
+<li><strong>low（低资源）</strong>：少于 100 万 token</li>
+</ul>
+<p>从各资源组的文本与 token 数量分布可以清楚看到，高资源语言（如英语 eng_Latn）的数据量远远碾压低资源语言。这正是多语言 NLP 的核心困境——<strong>数据分布极度不均衡</strong>。</p>
+<p>作者还特意解释了<strong>为什么不用 Joshi 等人提出的经典语言分类法</strong>：一是他们更看重「实际影响」而非套用某个分类体系；二是手动对齐语言集合工作量太大、收益有限。他们选择用 <strong>ISO 语言代码 + 书写系统</strong>来标注，保证清晰、一致、可互操作。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据来源涵盖数十个数据集，Glot500 单独覆盖511种语言</span> | <span class="highlight-tag">剔除高资源语言、过滤翻译测试集，防止数据泄漏</span> | <span class="highlight-tag">代码筛选按 Fork 次数分档设定质量门槛，越流行越宽松</span> | <span class="highlight-tag">语言严格按 token 数分五档，从高资源到低资源</span> | <span class="highlight-tag">网络爬取数据（CC 2018 占32%）是绝对主力来源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">CC 2018 占数据来源 32%，Indiccorp 占 12.8%，Earthlings 占 8.7%（来源：Figure 4）</span> | <span class="data-tag">代码数据每种语言最多保留 500 万样本，MinHash 去重阈值 0.5（来源：附录 B.2）</span> | <span class="data-tag">语言分组：high>10亿、medium-high>1亿、medium>1000万、medium-low>100万、low<100万 token（来源：附录 C.1）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                开放式生成的挑战：PolyWrite 基准与评测困境
+            </h3>
+            <div class="section-content"><p>附录 F 讲述了一个很有意思的「幕后决定」——作者把<strong>开放式生成任务从正文移到了附录</strong>。原因是：这类任务的评估太难了。</p>
+<p>&gt; 本节内容来自论文附录 F。</p>
+<p><strong>为什么移到附录？</strong></p>
+<p>作者坦言，开放式生成的评估「超越了简单的准确度衡量」：</p>
+<ul class="md-list">
+<li>自动指标（如 BLEU）虽有用，但抓不住开放式回答的完整质量。</li>
+<li>用大模型当裁判（LLM-as-judge）会继承裁判模型自身的偏见。</li>
+<li>奖励建模虽有前景，但还不够成熟稳健。</li>
+</ul>
+<p>面对这些困境，作者选择把结果放到附录「以求透明」，同时让正文聚焦在评估方法更可靠的任务上。这种处理方式体现了<strong>科研诚信</strong>——不确定的东西不硬塞进主要结论。</p>
+<p><strong>PolyWrite 是什么？</strong></p>
+<p>这是作者为多语言开放式生成专门构建的新基准，覆盖 <strong>240 种语言</strong>。构建流程是：</p>
+<ol class="md-list" start="1">
+<li>用 ChatGPT 生成英文写作提示词。</li>
+<li>用 Google Translate 翻译成各种语言。</li>
+<li>把翻译后的提示词<strong>回译成英文</strong>，计算与原始英文的 BLEU 分数。</li>
+<li><strong>过滤掉 BLEU 低于 20 的提示词</strong>，以剔除翻译质量差的样本。</li>
+</ol>
+<p>最终数据集包含 <strong>35,751 条提示词</strong>、涵盖写作任务。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_fig5.png" alt="Figure 5 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p>从写作任务分布图可以看到 PolyWrite 包含故事创作、邮件写作等多种任务类型。</p>
+<p>各语言的平均 BLEU 分数图则展示了不同语言翻译质量的差异——英语（eng_Latn）作为源语言 BLEU 最高，越往低资源语言分数越低。</p>
+<p><strong>评测结果说明了什么？</strong></p>
+<p>在 <strong>Aya 评估</strong>中，作者用了两个指标：</p>
+<ul class="md-list">
+<li><strong>BLEU</strong>：衡量生成文本与参考文本的接近程度。EMMA-500 在高资源和低资源设置下都取得了「相当高」的 BLEU 分数。</li>
+<li><strong>Self-BLEU</strong>：衡量生成文本的多样性。这里 EMMA-500 的 Self-BLEU 约为 <strong>5.09</strong>，是所有模型里最高的——<strong>高 Self-BLEU 意味着多样性低</strong>，说明 EMMA-500 生成的文本比较「保守一致」，变化不多。</li>
+</ul>
+<p>在 <strong>PolyWrite</strong> 上同样用 Self-BLEU 评估多样性，EMMA-500 相比 Llama 3/3.1、Qwen 1.5/2 也表现出较高的 Self-BLEU（即较低的多样性），尤其在中低和低资源语言上。</p>
+<p>&gt; <strong>重要说明</strong>：Aya 评估与 PolyWrite 是两个不同数据集，它们各自的 Self-BLEU 数值不能混淆。Aya 评估中 EMMA-500 的 Self-BLEU≈5.09（附录 F.2 正文明确给出）；PolyWrite 的具体 Self-BLEU 数值以及 Aya 的 BLEU 分数均出自 Table 27，本摘要未包含该表原文，读者应以论文原文表格为准。</p>
+<p>作者最后总结了一个诚实的观点：<strong>评估开放式生成本质上很难</strong>。BLEU、Self-BLEU 这些指标能衡量相似度和多样性，却抓不住文化相关性、回答的恰当性这些主观又重要的东西——尤其在低资源语言中。这让人很难造出能全面反映模型优劣的评测体系。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">开放式生成任务因评估困难被移至附录，体现科研诚信</span> | <span class="highlight-tag">PolyWrite 覆盖 240 种语言、35751 条提示词</span> | <span class="highlight-tag">构建流程用回译+BLEU>20 过滤保证翻译质量</span> | <span class="highlight-tag">EMMA-500 的 Aya Self-BLEU≈5.09 为最高，即多样性最低</span> | <span class="highlight-tag">自动指标抓不住文化相关性等主观维度是根本困境</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PolyWrite 覆盖 240 种语言、31个写作任务、35,751 条提示词（来源：附录 F.1/F.2）</span> | <span class="data-tag">提示词过滤阈值：回译 BLEU<20 剔除（来源：附录 F.1）</span> | <span class="data-tag">Aya 评估中 EMMA-500 Self-BLEU≈5.09，为所有模型最高（来源：附录 F.2 正文）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                附录数据总览与阅读须知
+            </h3>
+            <div class="section-content"><p>在正文给出结论之后，论文用大量附录表格把每一项评估的<strong>逐语言、逐语言细分数字</strong>都摊开来让读者核对。本段内容主要对应论文的 Table 18 到 Table 27。</p>
+<p><strong>先说一个重要的阅读提醒。</strong> 之前的报告里出现过一些看起来很精确、但其实来自这些附录表格的数字（比如MGSM的百分比、Aya的BLEU分数）。这里我们把它们放回原始表格的语境中重新核对，凡是能在本段原文表格中直接读到的，我们都标明出处；凡是原文表格没有给出的，一律不再臆造。</p>
+<p>换句话说，本段的价值在于<strong>验真</strong>——用论文自己的数据表，检验前面章节里那些结论到底站不站得住脚。</p>
+<p>上面这张图（Figure 1）统计的是EMMA-500在多少项任务上取得最好或领先成绩。它是一个高度浓缩的&quot;战绩总表&quot;，而本段的各个表格就是这张图背后的原始明细。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">本段对应论文附录 Table 18–27，是逐语言的评估明细</span> | <span class="highlight-tag">所有数字均以原文表格为准，无法核实的一律不臆造</span> | <span class="highlight-tag">附录数据是验证正文结论的"原始证据"</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">涉及表格：Table 18 (XCOPA)、19 (XStoryCloze)、20 (XWinograd)、21-23 (Multipl-E)、24 (XNLI)、25-26 (MGSM)、27 (Aya/PolyWrite)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                常识推理三件套：XCOPA / XStoryCloze / XWinograd
+            </h3>
+            <div class="section-content"><p>这三个任务都属于<strong>常识与故事推理</strong>，可以理解成让模型&quot;读懂日常逻辑&quot;的考试。评分方式是0-shot准确率（ACC%），即不给例子直接答题的正确率。</p>
+<p><strong>XCOPA（Table 18，因果常识选择）。</strong> EMMA-500 拿到 <strong>63.11 的平均分</strong>，明显高于它的起点 Llama 2 7B（56.67）。更值得注意的是它在低资源语言上的优势：斯瓦希里语（sw）达到 <strong>66.20</strong>，海地克里奥尔语（ht）达到 <strong>58.00</strong>，爱沙尼亚语（et）达到 <strong>61.40</strong>，这几项都是全表领先或接近领先。直觉上，这正是持续多语言预训练想要的效果——<strong>把能力&quot;分&quot;给那些原本被忽视的小语种</strong>。不过在中文（zh，64.80）和意大利语（it，69.40）上，它并没有超过Gemma 2 9B等更强的近期模型。</p>
+<p><strong>XStoryCloze（Table 19，故事结局预测）。</strong> EMMA-500 平均 <strong>66.38</strong>，是所有Llama 2 7B衍生模型里最高的。它在巴斯克语（eu，64.73）、缅甸语（my，57.91）、斯瓦希里语（sw，64.73）这类低资源语言上尤其突出——my的57.91几乎是全表最高。这再次印证了&quot;低资源受益最大&quot;的规律。</p>
+<p><strong>XWinograd（Table 20，指代消解）。</strong> 这里 EMMA-500 只拿到 <strong>72.80</strong>，虽然比原始Llama 2 7B（72.47）略好，但<strong>没有明显优势</strong>，还低于同门的YaYi Llama 2 7B（74.50）。原因也好理解：XWinograd只覆盖英、法、日、葡、俄、中六种&quot;高资源&quot;语言，而EMMA-500的强项恰恰在低资源端，在高资源语言上它反而可能因为容量被&quot;摊薄&quot;而略有损失。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_3.png" alt="一张对比柱状图，横轴为高资源语言与低资源语言两组，纵轴为准确率，展示EMMA-500在低资源语言组明显高于Llama2基线、在高资源语言组基本持平的趋势，配色简洁专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比柱状图，横轴为高资源语言与低资源语言两组，纵轴为准确率，展示EMMA-500在低资源语言组明显高于Llama2基线、在高资源语言组基本持平的趋势，配色简洁专业</figcaption>
+</figure></p>
+<p><strong>小结一句话：</strong> 在常识推理任务上，EMMA-500的收益高度集中在低资源语言，高资源语言基本持平。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">XCOPA平均63.11，斯瓦希里语66.20领先，低资源语言收益显著</span> | <span class="highlight-tag">XStoryCloze平均66.38，是同门Llama 2 7B衍生模型中最高</span> | <span class="highlight-tag">XWinograd仅72.80，在纯高资源语言任务上优势不明显</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">XCOPA (Table 18): EMMA-500 Avg 63.11 vs Llama 2 7B 56.67</span> | <span class="data-tag">XStoryCloze (Table 19): EMMA-500 Avg 66.38, my 57.91, sw 64.73, eu 64.73</span> | <span class="data-tag">XWinograd (Table 20): EMMA-500 Avg 72.80 vs YaYi Llama 2 7B 74.50</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                代码能力的诚实短板：Multipl-E（Table 21–23）
+            </h3>
+            <div class="section-content"><p>Multipl-E 考的是<strong>多语言编程能力</strong>，也就是让模型写出能通过测试的代码。评价指标叫 Pass@k：&quot;给模型k次机会，至少一次写对&quot;的比例。表格给了Pass@1、Pass@10、Pass@25三档。</p>
+<p>这里必须<strong>统一口径、说清楚数字</strong>，因为前面章节曾对代码能力有过不同表述。以原文 Table 21（Pass@1）为准，EMMA-500 的成绩是：</p>
+<ul class="md-list">
+<li>C++: <strong>11.34%</strong></li>
+<li>C#: <strong>8.94%</strong></li>
+<li>Java: <strong>11.93%</strong></li>
+<li>JavaScript: <strong>11.67%</strong></li>
+<li><strong>Python: 18.97%</strong>（它的最强项）</li>
+<li>Rust: <strong>6.86%</strong></li>
+<li>TypeScript: <strong>9.94%</strong></li>
+</ul>
+<p><strong>关键结论要坦白说：EMMA-500的代码能力并不强。</strong> 它在Python上（18.97%）确实比原始Llama 2 7B（11.98%）有提升，但和专门的代码模型完全不在一个量级——CodeLlama 2 7B的Python是28.76%，Qwen 2 7B更是高达37.49%。</p>
+<p>不过换个角度看也有亮点：<strong>它至少&quot;没有崩&quot;</strong>。你看表里的LLaMAX 2 7B和MaLA-500 Llama 2 10B，很多语言的Pass@1直接是0.0%，说明这些模型在追求多语言的过程中<strong>把代码能力彻底牺牲掉了</strong>。EMMA-500虽然弱，但保住了基本的代码生成能力，这本身就是数据混合策略（在预训练中掺入代码数据）起了作用的证据。</p>
+<p>上图展示了MaLA语料库的数据来源分布——代码数据正是其中被刻意加入的一部分，这解释了为什么EMMA-500能保留基础代码能力而非归零。</p>
+<p><strong>Pass@10 和 Pass@25</strong> 的趋势完全一致：EMMA-500随着尝试次数增加成绩会上升（Python从18.97%→24.94%→32.55%），但相对排名没变，始终远落后于专业代码模型。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">EMMA-500 Pass@1 Python为18.97%，是其代码最强项</span> | <span class="highlight-tag">整体代码能力弱于CodeLlama、Qwen 2等专业模型</span> | <span class="highlight-tag">关键正面信号：未像LLaMAX/MaLA-500那样代码能力归零，说明数据混合有效</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Multipl-E Pass@1 (Table 21) EMMA-500: C++11.34% C#8.94% Java11.93% JS11.67% Python18.97% Rust6.86% TS9.94%</span> | <span class="data-tag">对比：CodeLlama 2 7B Python 28.76%，Qwen 2 7B Python 37.49%</span> | <span class="data-tag">LLaMAX 2 7B与MaLA-500多项Pass@1为0.0%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_23">
+            <h3 class="section-title">
+                <span class="section-num">23</span>
+                语言理解与数学推理：XNLI（Table 24）与 MGSM（Table 25–26）
+            </h3>
+            <div class="section-content"><p><strong>XNLI（Table 24，自然语言推理）</strong> 考的是判断两句话之间是蕴含、矛盾还是中立。EMMA-500 平均 <strong>45.14</strong>，比原始Llama 2 7B（40.19）有实打实的提升，和LLaMAX Alpaca（45.09）、Aya expanse 8B（45.56）大致处于同一水平。它在希腊语（el，45.86）、乌尔都语（ur，47.03）等语言上表现不错。</p>
+<p><strong>MGSM（数学推理）需要特别小心地澄清数字。</strong> 这是一个多语言小学数学题基准，采用3-shot（给3个例子）。论文给了两张表：</p>
+<ul class="md-list">
+<li><strong>Table 25 是&quot;直接提示&quot;（direct prompting）</strong>：EMMA-500 平均 <strong>17.02%</strong>。</li>
+<li><strong>Table 26 是&quot;思维链提示&quot;（CoT prompting）</strong>：EMMA-500 平均 <strong>18.09%</strong>。</li>
+</ul>
+<p>所以之前报告里出现的&quot;直接17.02%、CoT 18.09%&quot;这两个数字，<strong>在原文表格中是可以核实的</strong>，分别对应Table 25和Table 26的Avg列。同样，作为对照，<strong>Qwen 2 7B在直接提示下的48.95%</strong>（Table 25 Avg）也是原文明确给出的。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_4.png" alt="一张分组柱状图，比较MGSM任务上EMMA-500(约17-18%)、Llama2基线(约6-7%)、Qwen2(约49%)、Aya expanse(约43%)的平均准确率，直观展示EMMA-500虽提升明显但仍落后于顶尖数学模型" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张分组柱状图，比较MGSM任务上EMMA-500(约17-18%)、Llama2基线(约6-7%)、Qwen2(约49%)、Aya expanse(约43%)的平均准确率，直观展示EMMA-500虽提升明显但仍落后于顶尖数学模型</figcaption>
+</figure></p>
+<p><strong>怎么理解这组数字？</strong> EMMA-500把Llama 2 7B的数学从约6-7%提升到17-18%，翻了两倍多，这说明多语言预训练顺带也提升了推理能力。但它离Qwen 2（约49%）、Aya expanse（约43%）这类专攻推理/指令的模型仍有很大差距。<strong>数学不是这篇论文的主战场</strong>，能有翻倍提升已属附带收获。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">XNLI平均45.14，明显优于Llama 2 7B基线40.19</span> | <span class="highlight-tag">MGSM直接提示17.02%(Table 25)、CoT提示18.09%(Table 26)，两数字均可在原文核实</span> | <span class="highlight-tag">MGSM比原始Llama 2翻倍提升，但远落后于Qwen 2(48.95%)等专业模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">XNLI (Table 24): EMMA-500 Avg 45.14 vs Llama 2 7B 40.19</span> | <span class="data-tag">MGSM direct (Table 25): EMMA-500 Avg 17.02%, Qwen 2 7B 48.95%</span> | <span class="data-tag">MGSM CoT (Table 26): EMMA-500 Avg 18.09%, Qwen 2 7B 51.47%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_24">
+            <h3 class="section-title">
+                <span class="section-num">24</span>
+                开放式生成与关键数字澄清：Aya 与 PolyWrite（Table 27）
+            </h3>
+            <div class="section-content"><p>这是本段最需要&quot;拨乱反正&quot;的地方。论文的 <strong>Table 27</strong> 一张表里同时报告了两个不同数据集的指标，之前容易被混为一谈。</p>
+<p><strong>先弄清楚两个指标是什么：</strong></p>
+<ul class="md-list">
+<li><strong>BLEU</strong>：衡量生成文本与参考答案的重合度，<strong>越高越好</strong>（说明译得/写得越准）。</li>
+<li><strong>Self-BLEU</strong>：衡量模型生成的多个句子之间彼此有多相似，<strong>越高说明越重复、越单调</strong>，所以通常越低越好。</li>
+</ul>
+<p><strong>现在逐一澄清此前混淆的数字（均以Table 27最后一行EMMA-500为准）：</strong></p>
+<table class="md-table"><thead><tr>
+<th>指标</th>
+<th>数据集</th>
+<th>EMMA-500的值</th>
+<th>含义</th>
+</tr></thead><tbody>
+<tr>
+<td>BLEU (Avg)</td>
+<td>Aya</td>
+<td><strong>2.93</strong></td>
+<td>全表最高，优于所有基线</td>
+</tr>
+<tr>
+<td>Self-BLEU (Avg)</td>
+<td>Aya</td>
+<td><strong>1.54</strong></td>
+<td>Aya上的整体重复度</td>
+</tr>
+<tr>
+<td>Self-BLEU (Low组)</td>
+<td>Aya</td>
+<td><strong>5.09</strong></td>
+<td>低资源语言子组的重复度</td>
+</tr>
+<tr>
+<td>Self-BLEU (Avg)</td>
+<td>PolyWrite</td>
+<td><strong>0.99</strong>（约0.9879）</td>
+<td>PolyWrite上的整体重复度</td>
+</tr>
+</tbody></table>
+<p><strong>这样就把之前的&quot;矛盾&quot;解开了：</strong> 所谓&quot;5.09&quot;是Aya数据集<strong>低资源(Low)子组</strong>的Self-BLEU，而&quot;约0.99&quot;是<strong>PolyWrite数据集的平均</strong>Self-BLEU。它们根本不是同一个数据集、同一个层级的数字，自然不该放在一起说&quot;矛盾&quot;。<strong>一个是Aya-Low，一个是PolyWrite-Avg。</strong></p>
+<p><strong>结论层面：</strong> 在Aya上，EMMA-500的平均BLEU <strong>2.93 确实是全表最高</strong>（原文明确指出&quot;higher average BLEU scores than all baselines on Aya&quot;），这是它在开放式多语言生成上的一个真实亮点。但它在Aya低资源组的Self-BLEU高达5.09，说明<strong>在最难的小语种上，它的生成会变得比较重复</strong>——这是一个值得注意的短板。</p>
+<p>上图展示PolyWrite数据集各语言的平均BLEU分布，可以看到不同语言之间的写作质量差异很大，这也解释了为什么开放式生成任务的评估需要按资源等级分组来看。</p>
+<p>这张图则展示了PolyWrite数据集包含的各类写作任务类型，帮助理解这个开放式生成基准到底在考什么。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Aya上EMMA-500平均BLEU 2.93为全表最高，是开放式生成的真实亮点</span> | <span class="highlight-tag">澄清关键矛盾：5.09是Aya低资源组Self-BLEU，0.99是PolyWrite平均Self-BLEU，属不同数据集不同层级</span> | <span class="highlight-tag">低资源语言上生成偏重复(Aya-Low Self-BLEU=5.09)是明确短板</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 27 EMMA-500 Aya BLEU/Self-BLEU Avg: 2.93/1.54</span> | <span class="data-tag">Table 27 EMMA-500 Aya Low组: 2.87/5.09</span> | <span class="data-tag">Table 27 EMMA-500 PolyWrite Avg Self-BLEU: 0.9879(约0.99)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_25">
+            <h3 class="section-title">
+                <span class="section-num">25</span>
+                厘清三个token量级：74B / 136B / 200B
+            </h3>
+            <div class="section-content"><p>这是全篇最容易让读者绕晕的地方，必须一次讲清楚。论文里出现过三个不同的&quot;token数量&quot;，它们指的是<strong>三件完全不同的事</strong>：</p>
+<ul class="md-list">
+<li><strong>约74B（740亿）token —— 这是MaLA原始多语言语料库的规模。</strong> 它是纯粹从546种语言收集清洗后得到的文本总量。可以理解为&quot;原材料仓库&quot;的大小。</li>
+<li><strong>约136B token —— 这是数据混合(data mix)之后的规模。</strong> 作者在74B多语言文本之外，又加入了代码、书籍、学术论文、指令数据等，并按不同采样比例配好，混出一个更均衡的训练配方。可以理解为&quot;炒好的这一锅菜&quot;的分量。</li>
+<li><strong>约200B token —— 这是实际训练时真正&quot;喂&quot;给Llama 2的token总量。</strong> 因为对低资源语言和重要数据会做<strong>上采样(upsampling)</strong>，也就是让它们在训练中重复出现多次，所以实际消耗的token量比136B更大。可以理解为&quot;这锅菜被反复端上桌、吃了几轮&quot;的总消耗。</li>
+</ul>
+<p><strong>一句话记忆法：74B是原料，136B是配好的菜，200B是实际吃下去的量。</strong> 三者递增的原因就是&quot;加料&quot;(74→136)和&quot;重复上桌&quot;(136→200)。</p>
+<p>上图按资源等级统计了MaLA语料库的文本数和token数，能直观看到74B这个原始语料是怎么分布在高、中、低资源语言之间的——低资源语言的绝对量很小，这正是需要靠上采样来弥补的原因。</p>
+<p><strong>关于训练工程配置的说明：</strong> 采样倍率、学习率、batch size等具体的训练超参数，属于论文正文/附录的方法细节，本段(第4段原文)聚焦的是评估表格，未包含这些配置的原始数值。因此这里只做概念性区分，具体倍率数字请以论文正文对应章节为准，避免臆测。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">74B=MaLA原始多语言语料规模（原料）</span> | <span class="highlight-tag">136B=加入代码/书籍/论文/指令并按采样率混合后的规模（配好的菜）</span> | <span class="highlight-tag">200B=含上采样重复后实际训练消耗的token总量（实际吃下的量）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MaLA原始语料：约74B token，覆盖546种语言</span> | <span class="data-tag">数据混合后：约136B token</span> | <span class="data-tag">实际训练消耗：约200B token（含上采样）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_26">
+            <h3 class="section-title">
+                <span class="section-num">26</span>
+                本段总评：数据核对后的三条结论
+            </h3>
+            <div class="section-content"><p>把附录所有表格逐一核对之后，我们可以给出三条经得起原文检验的结论。</p>
+<p><strong>第一，EMMA-500的优势高度&quot;偏科&quot;，而且偏得很合理。</strong> 它在常识推理（XCOPA 63.11、XStoryCloze 66.38）和低资源语言上收益最大，在开放式生成（Aya BLEU 2.93全表最高）上也有真实亮点。这些恰恰是多语言持续预训练应该带来的收益。</p>
+<p><strong>第二，它的短板同样诚实可见。</strong> 代码能力偏弱（Python Pass@1仅18.97%），数学推理虽翻倍但仍远落后于Qwen 2（48.95%），在纯高资源语言任务（XWinograd 72.80）上优势不明显，且在最难的低资源生成上会变重复（Aya-Low Self-BLEU 5.09）。</p>
+<p><strong>第三，也是方法论上最重要的一点——它&quot;没有崩&quot;。</strong> 对比表里那些多项能力直接归零(0.0%)的多语言模型，EMMA-500通过在预训练中掺入代码等多样数据，成功缓解了灾难性遗忘。<strong>它证明了&quot;既要多语言、又不彻底丢掉通用能力&quot;这条路是走得通的。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./c63f839f_img_5.png" alt="一张雷达图，六个维度分别为常识推理、低资源语言、开放式生成、代码能力、数学推理、高资源语言，展示EMMA-500在前三项突出、后三项相对薄弱但不为零的&amp;quot;偏科但均衡&amp;quot;形态" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张雷达图，六个维度分别为常识推理、低资源语言、开放式生成、代码能力、数学推理、高资源语言，展示EMMA-500在前三项突出、后三项相对薄弱但不为零的&amp;quot;偏科但均衡&amp;quot;形态</figcaption>
+</figure></p>
+<p>最后再次提醒：本段所有数字均来自论文附录 Table 18–27。凡本段未直接出现的精确数值，请以论文正文与原始表格为准，切勿据本报告推算。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">优势偏科合理：常识推理、低资源语言、开放式生成三项突出</span> | <span class="highlight-tag">短板诚实可见：代码弱、数学落后、高资源无优势、低资源生成偏重复</span> | <span class="highlight-tag">核心价值：缓解灾难性遗忘，证明多语言与通用能力可兼得</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">亮点汇总：XCOPA 63.11、XStoryCloze 66.38、Aya BLEU 2.93</span> | <span class="data-tag">短板汇总：Python Pass@1 18.97%、MGSM 17-18%、XWinograd 72.80、Aya-Low Self-BLEU 5.09</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>研究针对多语言大模型的核心困境——数据严重不平衡，低资源小语种（如科萨语、因纽特语）长期被主流模型冷落，构建了专门增强546种语言能力的EMMA-500模型。</li>
+<li>核心资源贡献是MaLA语料库（Massive Language Adaptation），汇集覆盖939种语言的文本，原始规模约74B token（其中546种语言超过10万token），平均每篇文档90.12个token，长度上优于Glot500-c等对比语料库。</li>
+<li>为避免模型'偏科'和灾难性遗忘，作者精心设计了约136B token的数据混合'菜谱'，在纯多语言文本外掺入了代码、科学论文（如中文CSL、英文pes2o）和古登堡电子书等结构化、多样化内容。</li>
+<li>技术路线是在Llama 2 7B基础上进行持续预训练（continual pre-training），而非从零训练，以较低成本迁移低资源语言能力。</li>
+<li>评估相当全面，覆盖9类任务、15个基准，包括内在评估（NLL）、翻译、文本分类、常识推理、自然语言推断、摘要等，并诚实呈现了有胜有负的真实结果。</li>
+<li>EMMA-500在内在评估（Glot500-c上平均NLL 112.20，远低于Llama 2的190.58和Llama 3.1的154.59）和机器翻译两项任务上表现最突出，堪称'两块金牌'。</li>
+<li>在低资源语言的常识推理上实现漂亮翻身，文本分类相比Llama 2系提升显著（中低资源语言平均提升47.5%），但整体仍落后于更新的Llama 3等模型。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">问题意识明确且有社会价值，直面低资源语言被忽视的公平性问题，覆盖546种有意义规模的语言，语种广度罕见。</li>
+<li class="strength-item">MaLA语料库作为可复用的公共资源具有长期价值，其构建过程（提取、统一、清洗、去重）扎实，文档平均长度优势为长文本建模提供支撑。</li>
+<li class="strength-item">数据混合设计考虑周全，通过掺入代码、学术文本和书籍来平衡多样性并缓解灾难性遗忘，体现工程上的深思熟虑。</li>
+<li class="strength-item">评估体系全面（9类任务15基准），并按高/中/低资源分档呈现，结果透明诚实，不回避模型的短板。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">在文本分类、推理、摘要等任务上明显落后于Llama 3、Aya等更新的模型，说明基于Llama 2 7B的路线受限于基座模型的时代局限性。</li>
+<li class="weakness-item">内在评估NLL的绝对优势部分可能源于MaLA与测试分布（如Glot500-c）的同源性，存在评估偏向的疑虑，未必完全反映真实泛化能力。</li>
+<li class="weakness-item">'546种语言超过10万token'意味着仍有大量语言数据极稀薄，模型在真正极低资源语言上的实际可用性存疑，长尾问题未根本解决。</li>
+<li class="weakness-item">改进主要停留在预训练层面，缺乏指令微调与人类对齐环节，与实用型多语言助手（如Aya）之间仍有差距。</li>
+<li class="weakness-item">报告未充分讨论各语言的数据质量差异及网络爬取文本可能带来的噪声、偏见和有害内容问题。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为低资源语言NLP的发展提供了重要基础设施，MaLA语料库和EMMA-500模型可作为后续研究和微调的起点。</li>
+<li class="question-item">验证了持续预训练是以较低成本扩展现有大模型多语言能力的可行路径，对资源有限的研究团队具有借鉴意义。</li>
+<li class="question-item">推动了语言技术的公平性，有助于缩小主流语言与濒危/小语种在数字世界中的差距，具有文化保护与信息平权价值。</li>
+<li class="question-item">诚实的有胜有负结果为社区指明了后续方向：需要更强的基座模型、指令对齐以及针对长尾语言的数据质量提升。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">报告可读性极佳、价值突出且分析有深度，但存在章节冗余严重和部分精确数值无法核实（疑似超出原文的幻觉）两大问题，需在准确性核查与结构精简上重点修改。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告结构清晰、可读性强、批判性分析到位且态度诚实，是一份优质的科普型阅读报告；但大量关键评测数字来自所提供原文之外的表格，存在准确性与内部一致性风险，需重点核查数字来源并消除口径矛盾。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告内容详实、洞察深刻、比喻生动，token量级和Self-BLEU的澄清尤为出色，但存在严重的章节重复（常识推理、token、代码数学各重复2–3次）和部分数字超出原文可核实范围的问题，需通盘重组结构并核实数据来源。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 14:47
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 大语言模型的数据准备：从模型中心到数据中心的系统综述</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 大语言模型的数据准备：从模型中心到数据中心的系统综述">
+<meta property="og:description" content="这篇综述把大模型训练分成预训练、持续预训练、后训练三个阶段，系统梳理了每个阶段&quot;采集-过滤-生成-评估&quot;四步数据准备方法，并汇总了主流数据集和可复用的工作流，帮助研究者从&quot;调模型&quot;转向&quot;调数据&quot;。">
+<meta property="og:type" content="article">
+<meta name="description" content="这篇综述把大模型训练分成预训练、持续预训练、后训练三个阶段，系统梳理了每个阶段&quot;采集-过滤-生成-评估&quot;四步数据准备方法，并汇总了主流数据集和可复用的工作流，帮助研究者从&quot;调模型&quot;转向&quot;调数据&quot;。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">大语言模型的数据准备：从模型中心到数据中心的系统综述</div>
+  <div class="hero-meta">Hao Liang（梁昊）、Zhen Hao Wong（黄钲浩）、Wen-Tao Zhang（张文涛）、Bin Cui（崔斌）等，北京大学等 | Journal of Computer Science and Technology (JCST), 41(1): 289-317</div>
+  <div>
+    <span class="hero-type">学术综述论文</span>
+    <span class="tag">数据中心AI</span> <span class="tag">大语言模型</span> <span class="tag">数据准备</span> <span class="tag">预训练</span> <span class="tag">后训练</span> <span class="tag">综述</span>
+  </div>
+  <div class="hero-sentence">这篇综述把大模型训练分成预训练、持续预训练、后训练三个阶段，系统梳理了每个阶段"采集-过滤-生成-评估"四步数据准备方法，并汇总了主流数据集和可复用的工作流，帮助研究者从"调模型"转向"调数据"。</div>
+  <a class="source-link" href="https://jcst.ict.ac.cn/en/article/pdf/preview/10.1007/s11390-026-5948-8.pdf" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.0</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 10 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景：为什么数据准备值得单独写一篇综述
+            </h3>
+            <div class="section-content"><h4 class="md-h2">好的数据，才是大模型真正的地基</h4>
+<p>过去几年大家谈论大模型时，注意力几乎都放在&quot;模型架构&quot;和&quot;训练技巧&quot;上。但作者一开篇就点明一个越来越明显的事实：<strong>数据准备，才是决定模型好坏的关键推手。</strong></p>
+<p>换句话说，同样的模型架构，喂给它干净、精准、有针对性的数据，它就学得又快又稳；喂给它一堆脏乱、重复、有偏见的数据，效果就会大打折扣，还白白浪费算力。作者用一句话总结：<strong>&quot;更强的数据管线，才有更强、更可靠的大模型。&quot;</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_fig1.png" alt="Figure 1 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>如上图所示，数据准备是整个大模型体系的底座。它把原始的文本和多模态数据，通过<strong>四个步骤</strong>变成可以直接训练的&quot;信号&quot;：</p>
+<ol class="md-list" start="1">
+<li><strong>采集（Collection）</strong>：从网络、书籍等来源把原始数据抓回来；</li>
+<li><strong>过滤（Filtering）</strong>：去掉低质量、重复、有害的内容；</li>
+<li><strong>生成（Generation）</strong>：用规则或大模型合成新数据；</li>
+<li><strong>评估（Evaluation）</strong>：判断数据到底有没有用。</li>
+</ol>
+<p>这四步会贯穿全文，对应到预训练、持续预训练、后训练三个阶段。</p>
+<h4 class="md-h2">现有综述的三个不足</h4>
+<p>作者认为，虽然已经有几篇相关综述，但它们都有明显短板，这也正是本文要填补的空白：</p>
+<ul class="md-list">
+<li><strong>不够聚焦</strong>：现有综述把数据准备只当成大话题里的一个&quot;配角&quot;顺带提一提，没有专门系统地研究它。</li>
+<li><strong>时效性差</strong>：数据准备的方法和流程更新极快，早期综述（比如偏多模态的、或偏泛数据中心AI的）已经跟不上最新趋势。</li>
+<li><strong>缺乏工作流抽象</strong>：以前的综述很少把数据准备&quot;流水线化&quot;，导致各种操作、各个阶段、各种训练范式之间的关系很零散，难以对比、难以复用。</li>
+</ul>
+<h4 class="md-h2">本文的三大贡献</h4>
+<p>针对上述问题，作者做了三件事：<strong>一是</strong>汇总最新的数据准备算法；<strong>二是</strong>提出一套新的分类体系，从&quot;数据算子&quot;出发延伸到&quot;常用工作流&quot;，讲清楚这些算子如何组合搭配；<strong>三是</strong>整理常用数据集及其准备流程，让新手和从业者都能快速上手。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">大模型研发范式正从"模型中心"转向"数据中心"</span> | <span class="highlight-tag">数据准备可抽象为采集、过滤、生成、评估四个步骤</span> | <span class="highlight-tag">本文按预训练、持续预训练、后训练三阶段系统组织方法</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">论文发表于JCST 41卷1期，页码289-317</span> | <span class="data-tag">本文将数据准备明确划分为3个训练阶段、4个操作步骤</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                预训练数据准备：从"抓一切"到"负责任地筛选"
+            </h3>
+            <div class="section-content"><h4 class="md-h2">数据采集的三个发展阶段</h4>
+<p>预训练是大模型能力的根基。作者把预训练数据的采集历史梳理成三个阶段，直觉上就是从&quot;越多越好&quot;逐渐走向&quot;越精越好&quot;。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p><strong>第一阶段：规模导向的爬取。</strong> 早期的思路很简单——数据越大越好。这些管线从 Common Crawl 快照里抓取数以万亿计的 token。代表作是 <strong>CCNet</strong>，它引入了语言识别、去除网页模板样板文字、以及基于困惑度（perplexity）的清洗。后续的 WebText 用 Reddit 点赞数当作链接质量的信号，C4 做大规模过滤和去重，ClueWeb22 则加入浏览器渲染和语义标注。但这一阶段的通病是：<strong>质量噪声大、领域覆盖不均、可复现性差。</strong></p>
+<p><strong>第二阶段：可复现导向的混合语料。</strong> 社区开始重视透明和可复现。RedPajama-Data V2 聚合了超过 80 个 Common Crawl 快照，并提供带 40 多种文档级质量信号的去重数据池。Dolma 提供了一个 <strong>3 万亿（3T）token</strong> 的开源语料加模块化工具包。FineWeb 和 FineWeb-Edu 用轻量、可扩展的过滤器就在知识和推理类基准上取得明显提升。DataComp-LM 则标准化了一个 <strong>240T token 的语料</strong>（注：原文表述为&quot;240T-token corpus&quot;，读者可结合原文核对其具体口径），并配套了预训练配方和评估套件，方便做受控的数据对比实验。</p>
+<p><strong>第三阶段：能力导向的富集。</strong> 这一步是为特定领域和专门技能定制语料。比如编程领域的 The Stack v2 和 StarCoder2 把覆盖扩展到 <strong>600 多种编程语言</strong>；数学领域的 OpenWebMath 大规模保留 LaTeX，MegaMath 通过网页/代码/合成整合扩展到 <strong>371B 数学 token</strong>；生物医学领域则强调精选文献和临床文本，如 PMC-LLaMA、Me-LLaMA（<strong>129B token 生物医学语料</strong>）。</p>
+<p>作者还特别提到 <strong>数据解析</strong>：像 MinerU 这样的工具能把 PDF 高精度转成 Markdown/JSON，保留数学公式、代码块和阅读顺序，让书籍这类长篇优质内容也能进入训练。</p>
+<h4 class="md-h2">数据过滤：四个维度的把关</h4>
+<p>数据抓回来后，必须先过滤掉不合适、冗余、低质量的内容才能进入语料库。作者把过滤方法归纳为四个维度：</p>
+<p><strong>1）敏感与有害内容。</strong> 包括个人隐私信息（PII，如姓名、地址、邮箱、电话）和有毒/冒犯性语言。做法从简单的正则表达式、词典匹配，到用命名实体识别（NER）模型如 Presidio，再到基于 FastText 和 BERT 的分类器。</p>
+<p><strong>2）偏见与公平。</strong> 用反事实数据增强（CDA）来缓解偏见——比如把&quot;他/她&quot;互换，让模型不对特定群体产生刻板印象。</p>
+<p><strong>3）冗余与污染。</strong> 这里有两层含义。<strong>污染过滤</strong>防止训练集和测试集重叠，避免评估作弊，比如 GPT-3 用 13-gram 匹配、PaLM 要求 8-gram 有 70% 重叠就判定污染。<strong>去重</strong>则分三种范式：精确去重（用 MD5/SHA 哈希、Bloom 过滤器）、模糊去重（用 MinHash、SimHash 找近似重复）、以及基于模型的语义去重（如 SemDeDup 用 k-means 聚类找语义重复）。</p>
+<p><strong>4）语言、格式与质量控制。</strong> 用 fastText 等语言识别工具只保留目标语言，用 Trafilatura、Boilerpipe 剥离 HTML 标签和样板内容，再用长度、符号密度、困惑度阈值等信号剔除过短或畸形的文本。</p>
+<p>本质上，预训练过滤就像一道道安检门，把脏东西挡在训练语料之外。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练数据采集经历规模导向、可复现导向、能力导向三个阶段</span> | <span class="highlight-tag">数据过滤沿敏感有害内容、偏见公平、冗余污染、语言格式质量四个维度展开</span> | <span class="highlight-tag">去重分精确、模糊、模型三种范式；污染过滤靠n-gram重叠判定</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">RedPajama-Data V2聚合超过80个Common Crawl快照，含40多种质量信号</span> | <span class="data-tag">Dolma提供3T token开源语料；DataComp-LM标准化240T token语料（原文口径，建议核对）</span> | <span class="data-tag">The Stack v2覆盖600+编程语言；MegaMath达371B数学token；Me-LLaMA为129B token</span> | <span class="data-tag">GPT-3用13-gram匹配、PaLM要求8-gram 70%重叠判定污染</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                持续预训练：让模型"与时俱进"的中间环节
+            </h3>
+            <div class="section-content"><h4 class="md-h2">什么是持续预训练（CPT）</h4>
+<p>持续预训练（Continual Pre-Training, CPT）夹在基础预训练和微调之间。它解决的问题很实际：<strong>世界在变，新知识不断产生，但从头重新训练一个大模型代价太高。</strong></p>
+<p>直觉上，CPT 就像给一个已经上过大学的人做&quot;在职进修&quot;——不用重新读一遍小学到大学，只需针对新领域、新语言、新事实补课就行。具体做法是：拿一个已经预训练好的模型，继续在新的、无标注的语料上训练，既吸收新内容，又不忘旧本领。</p>
+<p>CPT 的数据准备涵盖<strong>采集、过滤、评估、生成</strong>四步，其中&quot;评估&quot;是预训练阶段没有单独强调、而 CPT 特别看重的维度。</p>
+<h4 class="md-h2">采集：追求&quot;新鲜&quot;与&quot;互补&quot;</h4>
+<p>CPT 采集的核心是补足基础模型的短板，重点有三个方向：</p>
+<ul class="md-list">
+<li><strong>领域专用语料</strong>：比如金融领域的 FinPythia-6.9B 从财经新闻、报告、文件中定向选材；</li>
+<li><strong>语言覆盖</strong>：把模型扩展到低资源语言，比如从英语基础模型出发、用 120B token 葡萄牙语语料显著提升葡语能力，还有 Glot500、Sailor 等多语言项目；</li>
+<li><strong>时效新鲜度</strong>：确保模型跟上最新事实。TemporalWiki 只用连续两次维基百科快照的&quot;增量差异&quot;训练，用少得多的数据就取得可比的效果；Nemotron-CC 则用最新的 Common Crawl 快照加激进过滤。</li>
+</ul>
+<h4 class="md-h2">过滤与评估：CPT 的独特之处</h4>
+<p>CPT 的过滤除了沿用预训练的通用方法（规则清洗、去重、轻量分类器），还有两个特色：</p>
+<ul class="md-list">
+<li><strong>长上下文过滤</strong>：挑出有连贯长程依赖的文档，支持长上下文窗口训练；</li>
+<li><strong>模型知情过滤（model-informed filtering）</strong>：用接近收敛的大模型检查点或小型代理模型来验证新数据有没有用。比如 UltraFineWeb 就用近乎最终的检查点给候选数据批次打分。</li>
+</ul>
+<p><strong>评估</strong>是 CPT 特别强调的环节，主要两种思路：</p>
+<ol class="md-list" start="1">
+<li><strong>相似度打分</strong>：衡量新数据和已有语料或下游任务的关系。研究发现，语义相关的领域按顺序训练能强化专精，而穿插不同领域则促进更广泛的迁移。</li>
+<li><strong>代理模型评估</strong>：直接用小规模试训来测。比如让近收敛的检查点在最后几个 epoch 接触新数据批次，观察留出集损失的改善，快速判断语料是否有用。</li>
+</ol>
+<h4 class="md-h2">生成：给语料&quot;加料&quot;</h4>
+<p>CPT 阶段的合成数据生成有三条线：</p>
+<ul class="md-list">
+<li><strong>原始文本重构</strong>：把网页数据改写成问答对、指令式提示，YuLan-Mini、Phi-4 都用了对话重构和混合风格转换；</li>
+<li><strong>推理能力增强</strong>：往语料里注入合成的思考过程，比如 Reasoning CPT 让大模型重建 STEM 和法律文本背后隐藏的推理步骤；</li>
+<li><strong>领域扩展</strong>：合成或筛选额外的相关数据来补足稀疏领域，如 TRAIT 从通用语料里选出领域匹配样本再生成合成段落。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">CPT夹在基础预训练与微调之间，让模型低成本吸收新知识</span> | <span class="highlight-tag">CPT采集强调新鲜度，围绕领域、语言、时效三大方向</span> | <span class="highlight-tag">模型知情过滤和代理模型评估是CPT区别于预训练的特色</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">葡萄牙语CPT用120B token语料显著提升葡语性能</span> | <span class="data-tag">TemporalWiki用维基快照增量差异训练，以更少数据达到可比效果</span> | <span class="data-tag">FinPythia-6.9B从财经新闻/报告/文件中定向选材</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                后训练之SFT：把"博学但不听话"的模型调教成好助手
+            </h3>
+            <div class="section-content"><h4 class="md-h2">后训练要解决什么问题</h4>
+<p>预训练完成后，模型有了广博的世界知识和语言能力，但它往往<strong>不听指令、不安全、不好用</strong>。后训练（Post-Training）就是要弥补这个鸿沟。</p>
+<p>和预训练追求&quot;规模与多样性&quot;不同，后训练里的监督微调（SFT）依赖<strong>精心策划、任务相关、指令导向</strong>的数据。作者强调：后训练数据不该只追求数量，而要看重任务多样性覆盖、领域分布平衡和严格质量控制。<strong>本质上，后训练把一个知识丰富但未对齐的模型，变成任务有效、与人对齐的助手。</strong></p>
+<p>SFT 的数据准备同样遵循采集、过滤、评估、生成四步，最后整合成工作流。</p>
+<h4 class="md-h2">采集：三大数据来源</h4>
+<p>SFT 数据主要来自三类：</p>
+<ul class="md-list">
+<li><strong>现有语料</strong>：直接收集开源的传统 NLP 数据集，成本低、量大。LIMA 就从 Stack Exchange、wikiHow 这两个高质量问答社区采样指令。</li>
+<li><strong>人工构造数据</strong>：如 Free Dolly 含 15000 条纯人工构造的英文指令；InstructGPT（Ouyang 等）由标注员编写了 13000 条训练提示；Open-Assistant 覆盖 35 种语言、含 161443 条对话。</li>
+<li><strong>大模型生成数据</strong>：如 Vicuna 从 ShareGPT 收集约 70000 条对话；WebR 从原始网页自动识别指令-回复对再用强模型改写；BARE 用&quot;基础模型保多样性 + 指令模型保真实性&quot;的双模型策略。</li>
+</ul>
+<h4 class="md-h2">过滤与评估</h4>
+<p><strong>过滤</strong>除了共享预训练的通用方法，SFT 还需针对（指令，回复）对做专门过滤。比如 Repairity 剔除低质量推理轨迹，TFP 在打包阶段过滤上下文差异过大的样本。</p>
+<p><strong>评估</strong>方面，多项研究表明——<strong>即使只有一小批高质量指令，也能带来很强的指令遵循能力</strong>（这正是 LIMA 的核心观点）。数据选择方法分四类：</p>
+<ol class="md-list" start="1">
+<li><strong>基于核心集（Coreset）</strong>：选一个能代表整体分布的小而精的子集，如贪心 k-center 算法；</li>
+<li><strong>基于大模型（LLM-based）</strong>：用大模型当评委给数据打分，如 MoDS、SelectLLM，但要注意大模型可能偏爱和自己风格相似的回复；</li>
+<li><strong>基于梯度（Gradient-based）</strong>：分析样本对模型梯度的影响。<strong>EL2N 分数</strong>衡量删掉一个数据点会如何改变梯度；后续工作把它扩展到多任务，LoGra 用低秩投影降低开销，QLESS 用梯度量化压缩表示。</li>
+<li><strong>基于自指令（Self-instruction）</strong>：不依赖外部模型，让模型自己识别有挑战性或高价值的数据，如 SelectIT 在 token、句子、模型三个粒度打分。</li>
+</ol>
+<h4 class="md-h2">生成：五类任务的数据构造</h4>
+<p>根据下游任务不同，SFT 数据生成分五类：</p>
+<ul class="md-list">
+<li><strong>生成与创意任务</strong>：把（文章，摘要）转成（文章，提示，摘要）三元组，如 CNN/DailyMail、XSum；</li>
+<li><strong>问答与信息抽取</strong>：把 SQuAD、Natural Questions 等重构成指令格式；</li>
+<li><strong>推理与解题</strong>：重点是既给答案也给推理过程，思维链（CoT）显式标注逐步推理，数学数据集如 GSM8K、MATH，代码数据集如 HumanEval、MBPP。最新研究更看重推理过程质量，如 BiRM 用双向奖励做过程监督；</li>
+<li><strong>自然语言理解与分类</strong>：把传统数据集统一转成（指令，回复）格式，如 Flan、T0；</li>
+<li><strong>对话与会话AI</strong>：把真实对话结构化，如 ShareGPT。</li>
+</ul>
+<h4 class="md-h2">工作流：把散点连成流水线</h4>
+<p>作者把 SFT 准备归纳为四条代表性工作流：<strong>语料到指令</strong>（从现有NLP数据集出发，清洗去重后模板转换）、<strong>人工/众包标注</strong>（人工编写候选对，一致性检查）、<strong>大模型合成</strong>（从种子指令出发让大模型生成）、<strong>对话与过程监督</strong>（从多轮交互日志出发，保留上下文和角色）。</p>
+<p>作者还提到自己团队的 <strong>DataFlow 框架</strong>，把核心 SFT 算子抽象成可组合模块并自动执行，强调模块化、灵活性和可复现性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SFT依赖精选、任务相关、指令导向的数据，质量比数量更重要</span> | <span class="highlight-tag">少量高质量指令即可带来强指令遵循能力（LIMA观点）</span> | <span class="highlight-tag">SFT数据选择分核心集、大模型、梯度、自指令四类方法</span> | <span class="highlight-tag">EL2N分数通过衡量删除数据点对梯度的影响来评估样本价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Free Dolly含15000条人工指令；InstructGPT有13000条训练提示</span> | <span class="data-tag">Open-Assistant覆盖35种语言、含161443条对话；Vicuna从ShareGPT收集约70000条对话</span> | <span class="data-tag">GPT-3等用n-gram做污染过滤；SelectIT在token/句子/模型三粒度打分</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                后训练之RL与RLHF：用奖励信号让模型对齐人类
+            </h3>
+            <div class="section-content"><h4 class="md-h2">强化学习（RL）：难度刚好才有学习信号</h4>
+<p>强化学习的数据通常基于 GRPO（组相对策略优化）这类算法构造，奖励从模型输出中计算得来。它的数据采集过程和 SFT 类似，但很多时候只需要最终答案就能判断奖励，所以作者重点讲<strong>过滤策略</strong>。</p>
+<p>这里有个核心痛点：<strong>很多题目要么太简单（几乎总能做对），要么太难（几乎从不做对），这两类题都提供不了有效的学习信号。</strong> 就像教一个学生，全是他早会的题或全是他完全不懂的题，都学不到东西——真正有用的是那些&quot;跳一跳够得着&quot;的中等难度题。</p>
+<p>作者据此总结了两种难度感知过滤：</p>
+<ul class="md-list">
+<li><strong>离线难度过滤</strong>：正式训练前，先用当前策略采样若干次估计每个提示的通过率，保留中等通过率（比如 0.2 到 0.8 之间）的题，剔除太易或太难的；</li>
+<li><strong>在线难度过滤</strong>：训练过程中实时计算每个提示的通过率，动态保留处于中间难度带的题，替换掉其余的，让每批数据的难度始终围绕模型当前能力。一项研究显示，这种平衡在线难度过滤在 AIME 数学竞赛上比朴素 GRPO <strong>提升最多 10 个百分点</strong>，且用更少步数就超过基线的最佳表现。</li>
+</ul>
+<p>有效的 GRPO 强化学习依赖精心过滤的数据和可靠的奖励信号。关键策略是使用<strong>可验证奖励</strong>并强制严格输出格式（比如把最终答案框起来、加标签、或做编译/运行检查），让正确性明确无误、可过滤。这样算力就集中在信息价值最高的样本上。</p>
+<h4 class="md-h2">人类反馈强化学习（RLHF）：从人类偏好中学习</h4>
+<p>RLHF 已成为让大模型对齐人类偏好的基石技术。它和前两者的区别很清晰：</p>
+<ul class="md-list">
+<li><strong>SFT</strong> 直接从（指令，回复）对学习；</li>
+<li><strong>纯RL</strong> 用一个标准答案来验证奖励；</li>
+<li><strong>RLHF</strong> 则利用人类偏好数据训练一个<strong>奖励模型（RM）</strong>，再由这个奖励模型引导大模型的强化学习优化。</li>
+</ul>
+<p>因此 RLHF 的数据准备至关重要，直接影响最终模型的可靠性、稳定性和泛化能力。</p>
+<p><strong>数据采集</strong>：常见范式是给定一个提示，生成多个候选回复，然后让人类标注员通过成对比较或排序来表达偏好。比如 InstructGPT 就用成对标注构建了大规模偏好数据集。数据来源包括：SFT 模型生成的合成回复（保证多样性）、众包偏好标注（配领域指南保证一致性）、以及结合有限人类反馈与代理信号的混合方法（降低标注成本）。</p>
+<p><strong>数据过滤</strong>：收集偏好数据后，要剔除低质量或有噪声的样本，提升信噪比。典型策略包括：检查标注员间一致性并丢弃分歧大的样本、用金标准样本校准标注员、去除有毒或事实错误的回复、以及基于边际（margin）的过滤——丢弃偏好差异微不足道或标注员信心低的样本对。更高级的方法会把标注回复和模型输出对比，去掉那些并非明显更优的样本。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RL数据过滤的核心是保留中等难度（"跳一跳够得着"）的题目以获得有效学习信号</span> | <span class="highlight-tag">平衡在线难度过滤在AIME上比朴素GRPO提升最多10个百分点</span> | <span class="highlight-tag">RLHF靠人类偏好数据训练奖励模型，再引导大模型优化，是三种方法中的独特路径</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">离线难度过滤保留通过率约0.2-0.8的中等难度提示</span> | <span class="data-tag">平衡在线难度过滤在AIME上比朴素GRPO提升最多10个百分点</span> | <span class="data-tag">InstructGPT用成对标注构建大规模人类偏好数据集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                后训练数据准备：RLHF 篇
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么需要 RLHF？</h4>
+<p>模型学会了语言，不等于它知道怎么&quot;说人话&quot;。</p>
+<p>监督微调（SFT）让模型模仿人类写出的回答，但它只是在复制样本，并不真正理解哪种回答更好。纯强化学习（RL）可以用黄金答案来打分，但很多任务根本没有唯一正确答案——比如&quot;帮我写封道歉信&quot;。</p>
+<p><strong>RLHF 的解法是：让人类来打分，然后把人类的偏好&quot;蒸馏&quot;成一个奖励模型（Reward Model），再用这个 RM 来引导 LLM 的优化。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_img_0.png" alt="流程图展示RLHF三阶段：左侧为人类标注员对模型多个候选回答进行两两比较打分，中间为奖励模型(RM)接收偏好数据训练过程，右侧为强化学习阶段LLM在RM指导下迭代优化，三个阶段用箭头连接，配色蓝-绿-橙" loading="lazy" onclick="openLightbox(this)">
+<figcaption>流程图展示RLHF三阶段：左侧为人类标注员对模型多个候选回答进行两两比较打分，中间为奖励模型(RM)接收偏好数据训练过程，右侧为强化学习阶段LLM在RM指导下迭代优化，三个阶段用箭头连接，配色蓝-绿-橙</figcaption>
+</figure></p>
+<p>---</p>
+<h4 class="md-h2">第一步：收集人类偏好数据</h4>
+<p>最经典的做法，是给模型同一个问题，生成多个候选回答，然后让人类标注员来做&quot;选择题&quot;——哪个回答更好？</p>
+<p>InstructGPT 就是用这种<strong>两两对比</strong>的方式，构建了大规模偏好数据集。</p>
+<p>除了简单的二选一，<strong>近年研究发现自然语言反馈效率更高</strong>——让标注员不只是选哪个好，还要写出&quot;为什么好、哪里需要改进&quot;，这样的批评与修订信号包含更丰富的信息。</p>
+<p>偏好数据的三大来源：</p>
+<ul class="md-list">
+<li><strong>SFT 模型生成的合成回答</strong>：确保回答多样性</li>
+<li><strong>众包标注</strong>：搭配领域专属指南，保证一致性</li>
+<li><strong>混合方案</strong>：少量人工反馈 + 代理模型辅助打分，降低标注成本</li>
+</ul>
+<p>---</p>
+<h4 class="md-h2">第二步：过滤偏好数据</h4>
+<p>原始标注数据是有噪声的。人类标注员也会犯错、也会带偏见。</p>
+<p>常见的清洗手段包括：</p>
+<ul class="md-list">
+<li><strong>一致性检验</strong>：多个标注员意见分歧太大的样本直接丢弃</li>
+<li><strong>黄金样本校准</strong>：用已知正确答案来&quot;考&quot;标注员，过滤不可靠的人</li>
+<li><strong>有害内容移除</strong>：剔除带毒性、事实错误或偏见的回答</li>
+<li><strong>边际过滤</strong>：两个候选回答几乎没差别时，这条数据价值很低，丢掉</li>
+<li><strong>难样本优先</strong>：模型最容易犯错的地方，才是最值得标注的地方</li>
+</ul>
+<p><strong>本质上，RLHF 数据过滤的目标是：让每一条保留下来的数据，都能给奖励模型带来最大的信息增量。</strong></p>
+<p>---</p>
+<h4 class="md-h2">第三步：评估偏好数据质量</h4>
+<p>奖励模型能不能推广到真实场景，取决于偏好数据的质量。</p>
+<p>评估维度包括：</p>
+<ul class="md-list">
+<li><strong>标注员间一致性</strong>（基本指标）</li>
+<li><strong>留出集验证</strong>：用保留的偏好数据测试 RM 能否准确预测人类偏好</li>
+<li><strong>跨语义一致性</strong>：语义相近的问题，RM 打分应该一致</li>
+<li><strong>RewardBench</strong>：系统性基准测试，评估 RM 在不同任务上的表现</li>
+<li><strong>轨迹内一致性（intra-trajectory consistency）</strong>：一次对话的多个步骤之间，奖励信号应当前后连贯</li>
+</ul>
+<p>---</p>
+<h4 class="md-h2">第四步：AI 生成偏好数据（RLAIF）</h4>
+<p>人工标注成本高、速度慢。于是研究者开始探索：<strong>能不能用 AI 来代替人类打分？</strong></p>
+<p>这个方向有几个代表性工作：</p>
+<p><strong>Constitutional AI</strong>：给 AI 一套&quot;宪法&quot;原则（比如无害性、有益性），让它自己批评和修改自己的回答，生成偏好对，完全不需要人工安全标注。</p>
+<p><strong>RLAIF</strong>：用一个强 LLM（或多个模型组成的评审委员会）作为裁判，对候选回答打分或生成偏好标签，来训练 RM 或直接驱动 RL 优化。直接 RLAIF（d-RLAIF）更进一步，连 RM 都省了，直接在线查询裁判 LLM。</p>
+<p><strong>Self-Rewarding</strong>：策略模型学会给自己的回答打分，通过多轮偏好优化，同时提升策略能力和裁判能力。</p>
+<p>不过，<strong>LLM 当裁判会带来偏差和不稳定性</strong>。为了缓解这个问题，近年研究强调：</p>
+<ul class="md-list">
+<li>用两两对比而非单独打分</li>
+<li>使用评分细则（rubric）约束判断</li>
+<li>多个裁判聚合结果</li>
+<li>用人类标注数据做元评估</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RLHF 通过人类偏好数据训练奖励模型，再用 RM 引导 LLM 优化，解决了 SFT 不知道"哪种回答更好"的根本问题</span> | <span class="highlight-tag">偏好数据过滤的核心原则：优先标注模型最容易出错的难样本，最大化每条数据的信息价值</span> | <span class="highlight-tag">RLAIF 用强 LLM 代替人类打分，大幅降低标注成本，Constitutional AI 和 Self-Rewarding 是其中的代表方向</span> | <span class="highlight-tag">LLM-as-a-judge 会引入系统性偏差，需要两两对比、细则约束、多裁判聚合等技术缓解</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">InstructGPT 使用两两对比标注构建大规模偏好数据集（原文引用）</span> | <span class="data-tag">RewardBench 是评估奖励模型质量的系统性基准（原文引用）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                主流数据集与端到端工作流
+            </h3>
+            <div class="section-content"><h4 class="md-h2">数据集是怎么分类的？</h4>
+<p>论文第 5 节集中汇总了 LLM 研究中最常用的数据集，并配合了两张大型对比表（Table 2 和 Table 3）。</p>
+<p>理解这些数据集的关键，是先搞清楚<strong>三个训练阶段对数据的需求有根本差异</strong>：</p>
+<p>如 Fig.2 所示，从预训练到后训练，数据规模急剧缩小，但质量要求急剧提高。这不是偶然的——三个阶段的目标完全不同。</p>
+<table class="md-table"><thead><tr>
+<th>阶段</th>
+<th>典型数据规模</th>
+<th>采集成本</th>
+<th>过滤策略</th>
+</tr></thead><tbody>
+<tr>
+<td>预训练</td>
+<td>10⁹–10¹² tokens</td>
+<td>单样本低，总量极大</td>
+<td>启发式规则，可扩展</td>
+</tr>
+<tr>
+<td>持续预训练</td>
+<td>10⁷–10⁹ tokens</td>
+<td>中等</td>
+<td>规则+模型混合</td>
+</tr>
+<tr>
+<td>后训练</td>
+<td>10³–10⁶ 样本</td>
+<td>单样本高</td>
+<td>细粒度严格过滤</td>
+</tr>
+</tbody></table>
+<p>---</p>
+<h4 class="md-h2">预训练与持续预训练数据集</h4>
+<h4 class="md-h3">通用网络语料</h4>
+<p>大规模网络爬取语料是预训练的基础。这条路走了好几代：</p>
+<ul class="md-list">
+<li><strong>C4</strong>（2019）：从 Common Crawl 提取英文文本，启发式清洗</li>
+<li><strong>The Pile</strong>（2020）：22 个精心筛选的来源，约 825 GiB，追求多样性</li>
+<li><strong>RedPajama-Data-1T</strong>（2023）：复刻 LLaMA 风格的混合数据，超过 1.2T tokens</li>
+<li><strong>RefinedWeb</strong>（2023）：仅使用网络数据，重度清洗去重，600B tokens</li>
+<li><strong>FineWeb</strong>（2024）：多源交叉去重 + 模型过滤 + 高级清洗流水线，约 <strong>18.5T tokens</strong>（v1.4）</li>
+<li><strong>Zyda-2</strong>：进一步推进规模与精炼，多 trillion token 级别</li>
+</ul>
+<p><strong>趋势很清晰：从几百 GB 到十几 T，过滤越来越精细，但核心思路没变——大规模爬取 + 越来越复杂的过滤与去重。</strong></p>
+<h4 class="md-h3">多语言语料</h4>
+<p>多语言预训练面临的挑战：低资源语言数据少、质量参差不齐、许可证和伦理问题。</p>
+<ul class="md-list">
+<li><strong>ROOTS</strong>（2022，BigScience）：59 种语言，1.6 TB，重视伦理与法律合规</li>
+<li><strong>CulturaX</strong>（2023）：167 种语言，<strong>6.3T tokens</strong>，高级过滤流水线</li>
+<li><strong>HPLTv2</strong>（2025）：193 种语言，约 <strong>8T tokens</strong>，改善低资源语言的质量控制</li>
+</ul>
+<h4 class="md-h3">领域专用语料</h4>
+<p>代码和数学是两个核心技术领域：</p>
+<ul class="md-list">
+<li><strong>The Stack v2</strong>（2024）：来自 Software Heritage，67.5 TB 原始代码，过滤去重后约 <strong>900B tokens</strong>，覆盖大量编程语言</li>
+<li><strong>OpenWebMath</strong>（2023）：专门提取数学密集型网页，数学感知过滤，<strong>14.7B tokens</strong> 公式与推理内容</li>
+</ul>
+<h4 class="md-h3">持续预训练专用数据集</h4>
+<p>持续预训练数据的特点是：规模中等，但更注重时效性、特定领域深度和合成增强。</p>
+<p><strong>多语言 CPT：</strong></p>
+<ul class="md-list">
+<li><strong>EMMA-500（MaLA corpus）</strong>：546 种语言，&gt;74B tokens，支持 Llama-2-7B 的多语言 CPT</li>
+<li><strong>AURORA-M</strong>：多语言 + 代码，435B tokens，包含人工审核的安全红队测试</li>
+<li><strong>Nemotron-CC v2</strong>（2025）：多时间戳 Common Crawl + LLM 改写，约 <strong>6.6T tokens</strong>，还包含 15 种语言的多样化 QA</li>
+</ul>
+<p><strong>领域专用 CPT：</strong></p>
+<ul class="md-list">
+<li><strong>YuLan-Mini</strong>：数学 + 代码 + 科学，<strong>1.08T tokens</strong>，混合精选与合成数据</li>
+<li><strong>Nemotron-MIND</strong>（2025）：将 OpenWebMath 转换为多风格合成对话，&gt;<strong>138B tokens</strong>，专攻数学推理</li>
+<li><strong>MegaMath-Web-Pro-Max</strong>（2025）：从 Common Crawl 提取数学密集页面，多维度质量打分，6920 万行</li>
+</ul>
+<p>---</p>
+<h4 class="md-h2">后训练数据集</h4>
+<p>后训练数据分四大类：通用指令与对话、领域推理（数学/科学）、代码（可验证信号）、工具使用与 Web 智能体。</p>
+<h4 class="md-h3">通用指令与对话</h4>
+<ul class="md-list">
+<li><strong>Infinity-Instruct</strong>（2025）：两阶段流水线，先从 1 亿+ 样本池筛选高质量指令，再合成多轮对话，共 <strong>7.4M 基础 + 1.5M 对话</strong></li>
+<li><strong>OpenHermes 2.5</strong>（2024）：聚合 <strong>~1M</strong> 开放指令样本，大量合成内容，常用于快速启动 SFT</li>
+<li><strong>ShareGPT52K</strong>（2023）：用户共享的真实多轮对话，约 <strong>9 万条</strong>，Vicuna 风格微调的起点</li>
+</ul>
+<h4 class="md-h3">数学推理</h4>
+<ul class="md-list">
+<li><strong>OpenMathInstruct-2</strong>（2024）：用 Llama-3.1-405B 作为教师模型蒸馏，<strong>14M 对</strong>，含长度与格式控制</li>
+<li><strong>NuminaMath-CoT</strong>（2024）：竞赛级数学题 CoT 数据，<strong>~86 万对</strong>，统一思维链模板</li>
+<li><strong>Omni-MATH</strong>（2024）：奥林匹克级别 <strong>4428 道难题</strong>，难度梯度清晰，用于高要求评测</li>
+</ul>
+<h4 class="md-h3">代码</h4>
+<ul class="md-list">
+<li><strong>The Stack v2</strong>：3B+ 文件，600+ 编程语言，许可证过滤 + 去重（同时服务 PT 和 SFT）</li>
+<li><strong>EpiCoder-func-380k</strong>（2025）：函数级代码合成，<strong>38 万样本</strong>，Python 为主，复杂度可控</li>
+<li><strong>KodCode-V1</strong>（2025）：含单元测试和可验证解的代码任务，<strong>48.7 万条</strong>，适合带拒绝采样的 RL/SFT</li>
+<li><strong>SWE-bench Verified</strong>（2024）：真实 GitHub Issue，人工验证可解子集，<strong>500 个问题</strong>，代码智能体标准测试集</li>
+</ul>
+<h4 class="md-h3">科学与工具使用</h4>
+<ul class="md-list">
+<li><strong>ScienceQA</strong>（2022）：K-12 多模态科学题，<strong>21208 道</strong>，含解释与推理链</li>
+<li><strong>ToolBench</strong>（2023）：1.6 万+ 真实 REST API，自动构建工具调用指令数据</li>
+<li><strong>WebWalkerQA</strong>（2025）：多跳网页遍历 QA，<strong>680 条</strong>，中英双语，评测 Web 智能体</li>
+<li><strong>SYNTHETIC-1</strong>（2025）：DeepSeek-R1 生成 + 验证器过滤的跨领域推理数据，<strong>140 万任务</strong></li>
+</ul>
+<p>---</p>
+<h4 class="md-h2">实用入门建议</h4>
+<p>作者给出了很具体的&quot;起步套餐&quot;建议：</p>
+<p><strong>预训练/CPT 起步：</strong></p>
+<ol class="md-list" start="1">
+<li>一个大规模通用语料（FineWeb 或 RedPajama）</li>
+<li>一个可复现的混合数据集（C4 或 HPLTv2）</li>
+<li>一个专业领域数据集（OpenWebMath 或 The Stack v2）</li>
+<li>再用 Nemotron-CC v2 或 AURORA-M 做持续刷新</li>
+</ol>
+<p><strong>后训练起步：</strong></p>
+<ol class="md-list" start="1">
+<li>一个通用助手数据集（Infinity-Instruct 或 OpenHermes）</li>
+<li>一个领域专项数据集（OpenMathInstruct-2 或 NuminaMath-CoT）</li>
+<li>一个可验证代码数据集（EpiCoder 或 KodCode）</li>
+<li>再引入目标基准（Omni-MATH、SWE-bench Verified、ScienceQA）迭代优化</li>
+</ol>
+<p><strong>这个建议的逻辑很朴素：先打宽，再打深，用基准驱动迭代。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三个训练阶段数据规模差距悬殊：预训练 10¹²级 tokens，后训练仅 10³–10⁶ 样本，但质量要求随之急增</span> | <span class="highlight-tag">FineWeb 约 18.5T tokens，CulturaX 6.3T tokens，The Stack v2 ~900B tokens——这些是当前各领域最具代表性的大规模数据集</span> | <span class="highlight-tag">后训练数据中，可验证信号（单元测试、执行器、API schema）是代码和工具类数据的核心质量保障</span> | <span class="highlight-tag">作者推荐的实用入门套餐：1个通用语料 + 1个可复现混合 + 1个专业领域，再按需补充 CPT 刷新数据</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FineWeb v1.4: ~18.5T tokens（原文 Table 2）</span> | <span class="data-tag">CulturaX: 6.3T tokens，167 种语言（原文 Table 2）</span> | <span class="data-tag">HPLTv2: ~8T tokens，193 种语言（原文 Table 2）</span> | <span class="data-tag">The Stack v2: 67.5 TB 原始 / ~900B tokens 过滤后（原文 Table 2 & 3）</span> | <span class="data-tag">OpenWebMath: 14.7B tokens（原文 Table 2）</span> | <span class="data-tag">EMMA-500: >74B tokens，546 种语言（原文 Table 2）</span> | <span class="data-tag">AURORA-M: 435B tokens（原文 Table 2）</span> | <span class="data-tag">Nemotron-CC v2: ~6.586T tokens（原文 Table 2）</span> | <span class="data-tag">Nemotron-MIND: >138B tokens（原文 Table 2）</span> | <span class="data-tag">YuLan-Mini: 1.08T tokens（原文 Table 2）</span> | <span class="data-tag">Infinity-Instruct: 7.4M + 1.5M 样本（原文 Table 3）</span> | <span class="data-tag">OpenMathInstruct-2: 14M 对（原文 Table 3）</span> | <span class="data-tag">NuminaMath-CoT: ~86 万对（原文 Table 3）</span> | <span class="data-tag">Omni-MATH: 4428 道问题（原文 Table 3）</span> | <span class="data-tag">SYNTHETIC-1: 140 万任务（原文 Table 3）</span> | <span class="data-tag">KodCode-V1: 48.7 万条（原文 Table 3）</span> | <span class="data-tag">SWE-bench Verified: 500 个问题（原文 Table 3）</span> | <span class="data-tag">ScienceQA: 21208 道题（原文 Table 3）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                工作流策略对比：规则 vs 模型，粗到精范式
+            </h3>
+            <div class="section-content"><h4 class="md-h2">两种方法，各有所长</h4>
+<p>准备数据的方法，大体上可以分成两类：<strong>规则方法</strong>和<strong>模型方法</strong>。这两类方法不是竞争关系，而是互补关系。</p>
+<p>理解它们的差异，对于设计实际的数据流水线非常重要。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_img_1.png" alt="左右对比图：左侧展示规则方法特征（齿轮图标、低计算成本、高可扩展性、处理trillion级token、浅层语义信号），右侧展示模型方法特征（神经网络图标、高计算成本、低可扩展性、精细语义理解、语义去重），中间用双向箭头标注效率与质量的权衡，整体风格蓝绿配色专业简洁" loading="lazy" onclick="openLightbox(this)">
+<figcaption>左右对比图：左侧展示规则方法特征（齿轮图标、低计算成本、高可扩展性、处理trillion级token、浅层语义信号），右侧展示模型方法特征（神经网络图标、高计算成本、低可扩展性、精细语义理解、语义去重），中间用双向箭头标注效率与质量的权衡，整体风格蓝绿配色专业简洁</figcaption>
+</figure></p>
+<h4 class="md-h3">规则方法：便宜、快速、可扩展</h4>
+<p>规则方法就像工厂的传送带质检——速度快、成本低，能处理海量数据。</p>
+<p>它的主要任务是&quot;防御性清洗&quot;：</p>
+<ul class="md-list">
+<li>去除重复内容，防止模型过度记忆</li>
+<li>清除样板文本和表面噪声</li>
+<li>防范基准污染</li>
+</ul>
+<p><strong>但规则方法只能看&quot;字面&quot;，不懂语义。</strong> 它可以检测完全相同的段落，但无法识别&quot;用不同方式表达同一件事&quot;的冗余内容。它也无法判断一段文本是否真正有信息价值。</p>
+<h4 class="md-h3">模型方法：精准、昂贵、不能大规模直用</h4>
+<p>模型方法就像请了一位专家审稿——能看懂意思，能发现深层问题，但贵、慢。</p>
+<p>它能做到规则方法做不到的事：</p>
+<ul class="md-list">
+<li><strong>语义去重</strong>：发现意思相近但表达不同的冗余</li>
+<li><strong>逻辑质量评估</strong>：识别前后矛盾、低信息量的内容</li>
+<li><strong>模型驱动打分</strong>：用训练好的分类器评估内容质量</li>
+</ul>
+<p><strong>代价是计算成本高，不能直接用在 trillion 级别的原始网页数据上。</strong></p>
+<p>---</p>
+<h4 class="md-h2">不同阶段，策略重心不同</h4>
+<p>两种方法的相对重要性，随训练阶段变化而变化：</p>
+<ul class="md-list">
+<li><strong>预训练阶段</strong>：数据规模是主要约束。流水线优先保覆盖、保基本清洁度。规则方法唱主角，模型方法只用在关键节点。</li>
+</ul>
+<ul class="md-list">
+<li><strong>持续预训练 + SFT 阶段</strong>：数据量下降，&quot;每 token 的价值&quot;变得更重要。模型方法被更多引入，支撑领域适配和指令对齐。</li>
+</ul>
+<p>---</p>
+<h4 class="md-h2">核心范式：&quot;粗到精&quot;流水线</h4>
+<p>作者发现，<strong>效果最好的数据流水线，都是把规则方法和模型方法组合起来，形成&quot;粗到精&quot;的处理结构</strong>。</p>
+<p>逻辑很简单：</p>
+<ol class="md-list" start="1">
+<li>先用便宜的规则方法过滤掉大部分低质量数据（粗筛）</li>
+<li>再对剩余候选数据用模型方法做精细筛选（精筛）</li>
+</ol>
+<p>这样做的好处：</p>
+<ul class="md-list">
+<li>计算资源集中在高价值数据上</li>
+<li>整体可扩展性和效果都得到兼顾</li>
+<li>与 LLM 训练的阶段性流程天然契合</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_img_2.png" alt="漏斗状流程图展示粗到精数据处理范式：顶部为大量原始数据（万亿token级），经过规则过滤层（去重、清洗、格式化）大幅缩减，再经过模型方法精筛层（语义去重、质量评分、内容验证），最终输出高质量训练数据，每层标注处理量和方法类型，配色从浅蓝到深蓝渐变" loading="lazy" onclick="openLightbox(this)">
+<figcaption>漏斗状流程图展示粗到精数据处理范式：顶部为大量原始数据（万亿token级），经过规则过滤层（去重、清洗、格式化）大幅缩减，再经过模型方法精筛层（语义去重、质量评分、内容验证），最终输出高质量训练数据，每层标注处理量和方法类型，配色从浅蓝到深蓝渐变</figcaption>
+</figure></p>
+<p>---</p>
+<h4 class="md-h2">成本与收益的经验规律</h4>
+<p>作者综合文献中的实证结果，总结出一个重要的成本-收益规律：</p>
+<p><strong>对下游性能影响最大的两件事：</strong></p>
+<ol class="md-list" start="1">
+<li>高质量数据合成（尤其是强教师模型引导 + 可验证信号）</li>
+<li>有原则的数据清洗（过滤、去重、污染移除）</li>
+</ol>
+<p><strong>效果较增量的一件事：</strong></p>
+<ul class="md-list">
+<li>格式化与规范化（改善训练稳定性，但对性能提升相对有限）</li>
+</ul>
+<p><strong>从成本角度看：</strong></p>
+<ul class="md-list">
+<li>数据选择 + 轻量清洗：规模化下相对便宜</li>
+<li>数据合成 + 验证：最耗算力</li>
+</ul>
+<p><strong>这就解释了为什么后训练倾向于用小规模高质量数据，而预训练追求大规模高吞吐。</strong> 两者的优化目标根本就不同。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">规则方法与模型方法不是竞争关系，而是互补关系——前者大规模粗筛，后者小范围精筛</span> | <span class="highlight-tag">"粗到精"流水线是当前效果最好的数据准备范式：规则方法先大量删除低质量数据，模型方法再对剩余候选精细筛选</span> | <span class="highlight-tag">对下游性能影响最大的是高质量数据合成和有原则的数据清洗，而非格式规范化</span> | <span class="highlight-tag">后训练偏向小规模高质量数据、预训练追求大规模高吞吐，根本原因是两阶段的优化目标不同</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">预训练数据规模：10⁹–10¹² tokens（原文 Table 1）</span> | <span class="data-tag">持续预训练数据规模：10⁷–10⁹ tokens（原文 Table 1）</span> | <span class="data-tag">后训练数据规模：10³–10⁶ 样本（原文 Table 1）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                开放挑战与未来方向
+            </h3>
+            <div class="section-content"><p>综述类论文最有价值的部分，往往不是它总结了什么，而是它指出了&#x27;还有哪些没解决&#x27;。需要先诚实说明一点：<strong>这一节所依据的原文段落主要是参考文献列表和作者简介，正文论述被截断，因此下面的挑战是我从论文整体脉络和它所引文献的走向中归纳出来的，属于合理推断，而非逐字复述原文的结论。</strong> 我会把这一点标注清楚，方便你后续和完整版核对。</p>
+<p><strong>挑战一：数据评估仍然缺乏统一标准（推断）。</strong> 整篇综述反复强调&#x27;数据质量比数量重要&#x27;，但一个尴尬的现实是——我们至今没有一把公认的尺子来量&#x27;质量&#x27;。有工作发现，光靠&#x27;训练数据和目标任务相似&#x27;并不足以解释模型表现好坏。这说明质量评估比想象中复杂得多，是个开放难题。</p>
+<p><strong>挑战二：合成数据的可靠性边界在哪里（推断）。</strong> 让模型造数据来训模型，正变得越来越流行（Phi-4、合成持续预训练、MIND 数学对话等都走这条路）。但这里藏着一个隐忧：<strong>如果模型学的是它自己造的东西，会不会陷入&#x27;自我强化的错误&#x27;？</strong> 合成数据能走多远、什么时候会失真，这条边界目前还不清楚。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_img_3.png" alt="一张概念示意图，展示合成数据的自我循环风险，一个大语言模型生成数据又用这些数据训练自己，形成一个闭环箭头，旁边用警示色标注potential drift风险点，风格简洁现代" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示合成数据的自我循环风险，一个大语言模型生成数据又用这些数据训练自己，形成一个闭环箭头，旁边用警示色标注potential drift风险点，风格简洁现代</figcaption>
+</figure></p>
+<p><strong>挑战三：污染与&#x27;记忆而非推理&#x27;的陷阱（推断）。</strong> 论文引用了关于 SWE-bench 的一组很有意思的工作，其中一篇题目就叫&#x27;SWE-bench 幻象：当顶尖模型在记忆而非推理&#x27;。它戳破了一个残酷现实：<strong>模型在基准测试上分数很高，可能只是因为它见过（记住了）这些题，而不是真的会推理。</strong> 这直接威胁到评估的可信度，也让&#x27;如何构造干净、无污染的评测数据&#x27;成为一个必须面对的问题。</p>
+<p><strong>挑战四：多语言与低资源场景的数据鸿沟（推断）。</strong> 论文引了 Glot500、EMMA-500、Sailor、Aurora-M 等一批工作，它们都在努力把大模型能力扩展到英语之外的语言，尤其是数据稀缺的小语种。这说明<strong>当前的数据准备方法严重偏向高资源语言，低资源语言怎么办，仍是一个开放前沿。</strong></p>
+<p><strong>挑战五：走向自动化、统一的数据准备流水线（推断）。</strong> 论文最后引用了作者团队自己的工作 DataFlow——一个由大模型驱动、统一数据准备与工作流自动化的框架，以及 Text-to-Pipeline 这种&#x27;用自然语言描述需求就能生成数据处理流水线&#x27;的尝试。这基本点明了作者心中的未来图景：<strong>数据准备不应再是一堆零散的手工脚本，而应该走向自动化、可编排、由 AI 自己驱动的统一系统。</strong> 这也正是&#x27;数据中心 AI&#x27;范式落地的关键一步。</p>
+<p>把这些串起来看，这篇综述真正想传递的信号是：<strong>模型架构的红利正在放缓，而数据这座富矿远未被系统地开采——谁能把数据准备做得更科学、更自动化，谁就能在下一阶段占据主动。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">本节内容为基于论文脉络与所引文献的合理推断，非原文逐字结论（原文正文此处被截断）</span> | <span class="highlight-tag">数据质量至今缺乏统一评估标准，且'数据相似性'不足以解释模型表现</span> | <span class="highlight-tag">合成数据存在'自我强化错误'的风险，其可靠边界尚不清晰</span> | <span class="highlight-tag">SWE-bench 相关研究揭示模型可能在'记忆'而非'推理'，威胁评估可信度</span> | <span class="highlight-tag">多语言与低资源语言的数据准备仍是开放前沿</span> | <span class="highlight-tag">未来方向：由大模型驱动的自动化、统一数据准备流水线（如 DataFlow）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Glot500：把多语言语料和模型扩展到 500 种语言（参考文献 [80]）</span> | <span class="data-tag">DataFlow：大模型驱动的统一数据准备与工作流自动化框架（参考文献 [173]，作者团队工作）</span> | <span class="data-tag">Zyda-2：5 万亿（5 trillion）token 的高质量数据集（参考文献 [203]）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                后训练数据的深层方法：从指令构造到偏好信号
+            </h3>
+            <div class="section-content"><p>前面几节讲了后训练的整体框架。这一节我们把镜头拉近，看看在真正操作层面，作者是怎么讨论指令数据构造和偏好数据构造的。这部分对应论文参考文献中大量后训练相关工作，能帮我们理解 SFT 和 RLHF 到底难在哪。</p>
+<p><strong>先说指令数据从哪来。</strong> 最省事的办法是让模型自己造。Self-Instruct 这类方法的思路很直白：先给模型几个种子例子，然后让它照着样子生成成千上万条新指令，再自己回答。这就像老师给了三道例题，学生照着出了一百道类似的题并附上答案。WizardLM 走得更远，它不满足于&#x27;照着出题&#x27;，而是让模型把简单指令一步步改写得更复杂，逼出模型处理复杂任务的能力。</p>
+<p><strong>但自己造数据有个大坑：质量参差不齐。</strong> 于是就需要筛选。作者讨论的一批工作（比如从数量到质量的自引导筛选、一次学习式的指令数据探测）核心都在回答同一个问题：<strong>一百万条指令里，哪几千条真正值得拿来训练？</strong> 直觉上，我们想要的是又难、又多样、又可靠的那部分数据。有工作直接把这三个维度（多样性 diversity、难度 difficulty、可靠性 dependability）写进了筛选标准里。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0aa2ed05_img_4.png" alt="一张指令数据筛选流程示意图，左侧是一个装满大量杂乱指令样本的漏斗入口，中间标注diversity、difficulty、dependability三个筛选闸门，右侧流出少量高质量精选指令，采用清爽的蓝白配色和扁平化设计" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张指令数据筛选流程示意图，左侧是一个装满大量杂乱指令样本的漏斗入口，中间标注diversity、difficulty、dependability三个筛选闸门，右侧流出少量高质量精选指令，采用清爽的蓝白配色和扁平化设计</figcaption>
+</figure></p>
+<p><strong>再看衡量&#x27;一条数据值多少钱&#x27;这件事。</strong> 这里有个很有意思的概念叫影响力函数（influence function）。它想回答的问题是：如果我把这一条训练样本拿掉，模型表现会变差多少？变差越多，说明这条数据越&#x27;值钱&#x27;。LESS 和 QLESS 这类方法就是沿着这个思路，去挑那些对目标任务最有帮助的样本。换句话说，<strong>不是数据越多越好，而是要挑对模型真正有增量贡献的那些。</strong></p>
+<p><strong>LIMA 是这个理念的一个标志性例子。</strong> 它的核心主张是&#x27;少即是多&#x27;（Less is more for alignment）——用很少但极高质量的指令数据，就能让模型对齐得很好。这和&#x27;堆海量数据&#x27;的直觉是反着来的，也正好呼应了整篇综述&#x27;数据质量胜过数据数量&#x27;的立场。</p>
+<p><strong>偏好数据这一块，难点在信号本身。</strong> RLHF 要用人类的偏好来训练奖励模型，但人类标注又贵又慢，而且标注之间常常不一致。作者讨论的一系列工作试图解决这些痛点：有的用 AI 来代替人类给反馈（RLAIF、Constitutional AI，让模型照着一套&#x27;宪法&#x27;原则自我批评），有的让模型自己给自己打分并迭代提升（Self-Rewarding），还有的专门研究奖励模型质量差会带来什么连锁问题。<strong>这里有个关键警示：如果奖励信号本身不一致、不可靠，那么后面所有的强化学习都是在一个歪的标尺上优化，效果自然打折扣。</strong></p>
+<p>这也引出了一个越来越重要的角色——&#x27;LLM 当裁判&#x27;（LLM-as-a-judge）。既然找人评估太贵，那就让一个强模型来评判其他模型的输出好坏。MT-bench、Chatbot Arena 就是这个思路的产物。不过作者也提到，用模型当裁判本身也有偏差问题，需要谨慎对待。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令数据可以让模型自己造（Self-Instruct、WizardLM），但质量参差，必须再筛选</span> | <span class="highlight-tag">数据筛选的三个核心维度：多样性、难度、可靠性</span> | <span class="highlight-tag">影响力函数用'拿掉这条数据模型变差多少'来衡量单条数据的价值</span> | <span class="highlight-tag">LIMA 主张'少即是多'，用少量高质量数据即可实现良好对齐</span> | <span class="highlight-tag">奖励信号若不一致，会让整个强化学习过程建立在歪的标尺上</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LIMA：用约 1000 条精选指令数据实现高质量对齐（对应参考文献 [111]）</span> | <span class="data-tag">ToolLLM 覆盖 16000+ 真实世界 API（参考文献 [217]）</span> | <span class="data-tag">NuminaMath 包含 86 万（860k）对竞赛数学题及解答（参考文献 [208]）</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>数据准备是决定大语言模型性能的核心因素，与模型架构同等甚至更为重要，标志着研究范式从模型中心向数据中心的根本性转变</li>
+<li>预训练数据采集经历了三个演进阶段：规模导向的粗放爬取、质量导向的精细筛选、到负责任的合规采集，核心趋势是从'越多越好'转向'越精越好'</li>
+<li>持续预训练（CPT）作为预训练与微调之间的中间环节，以较低成本实现模型知识的增量更新，解决了全量重训代价过高的工程痛点</li>
+<li>后训练数据的核心矛盾在于质量而非数量：SFT需要任务多样性与领域平衡，RLHF需要高质量偏好标注，RL需要难度适中的训练样本以保证有效学习信号</li>
+<li>强化学习数据构造面临'难度校准'挑战：过于简单或过于困难的样本均无法提供有效梯度信号，需要动态筛选处于模型能力边界的适中难度样本</li>
+<li>RLHF通过将人类偏好蒸馏为奖励模型，解决了开放性任务无法用确定性答案评分的根本问题，但其质量高度依赖标注者一致性和偏好数据的代表性</li>
+<li>指令数据构造方法从人工标注演进至Self-Instruct等自动化生成范式，大幅降低了数据构造成本，但同时引入了模型偏差累积的风险</li>
+<li>规则方法与模型方法在数据流水线中互补共存：规则方法适合万亿级token的低成本粗筛，模型方法适合精细语义级别的质量评估，两者组合形成'粗到精'的最优实践</li>
+<li>当前领域存在四大系统性痛点：流水线碎片化与自动化不足、质量元数据缺失、静态评估体系无法适应动态数据分布、以及跨阶段数据协同机制缺位</li>
+<li>数据集规模与质量要求呈现严格的反比关系：预训练阶段万亿级token但质量门槛较低，后训练阶段仅需千至百万级样本但要求极高的精准性与任务针对性</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">系统性覆盖全面：综述横跨预训练、持续预训练、后训练三大阶段，形成完整的LLM数据生命周期视图，填补了已有综述多聚焦单一阶段的空白</li>
+<li class="strength-item">历史演进视角清晰：通过将预训练数据采集梳理为三阶段发展脉络，使读者能够理解技术选择背后的动机与权衡，而非孤立地呈现技术列表</li>
+<li class="strength-item">实践导向性强：对规则方法与模型方法的对比分析直接服务于工业级数据流水线设计，具有较高的工程参考价值</li>
+<li class="strength-item">问题意识明确：第6节对开放挑战的归纳基于真实系统痛点而非泛泛展望，增强了综述的诊断价值</li>
+<li class="strength-item">数据集分类体系规范：通过Table 2和Table 3对主流数据集进行系统化对比，便于研究者快速定位适合特定阶段和任务的数据资源</li>
+<li class="strength-item">范式转换论点有力：从模型中心到数据中心的核心论点贯穿全文，具有较强的学术立场一致性</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">数据偏见与公平性分析不足：综述大量讨论数据质量，但对数据集中系统性偏见（性别、文化、语言分布不均等）的识别与缓解方法着墨较少，而这对模型安全性至关重要</li>
+<li class="weakness-item">评估指标缺乏统一框架：各阶段数据质量的衡量标准分散，缺少跨阶段可比较的统一评估体系，使得不同流水线方案之间的客观对比困难</li>
+<li class="weakness-item">因果关系论证有限：综述多呈现相关性发现（好数据对应好模型），但对数据特征与模型能力之间具体因果机制的深入分析相对缺乏</li>
+<li class="weakness-item">计算成本量化不充分：虽提及规则方法与模型方法的成本差异，但缺乏具体的计算开销基准数据，使工程团队难以进行精确的成本收益评估</li>
+<li class="weakness-item">隐私与法律合规维度覆盖有限：数据爬取与使用涉及的版权、隐私保护、GDPR等合规问题仅被简单提及，未能深入分析其对数据流水线设计的实质性约束</li>
+<li class="weakness-item">多模态数据准备缺位：综述聚焦文本数据，但当前LLM发展迅速向多模态扩展，图像、音频、视频等模态的数据准备特殊性未得到充分讨论</li>
+<li class="weakness-item">自动化指令生成的质量上限问题：对Self-Instruct类方法的讨论未能充分评估模型自生成数据的天花板效应和错误传播风险</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">推动学界与工业界将数据工程提升为一级研究课题，而非视之为模型训练的预处理附属环节，有望催生专门的数据中心AI研究子领域</li>
+<li class="question-item">为LLM开发团队提供了阶段化数据策略框架，指明在不同训练阶段应优先解决的数据问题，有助于优化资源分配和研发路线规划</li>
+<li class="question-item">凸显了高质量标注数据的稀缺性与战略价值，对数据标注平台、合成数据生成技术及数据市场的商业发展具有重要指向意义</li>
+<li class="question-item">CPT范式的系统化梳理为企业级模型定制化提供了理论依据，降低了领域专属模型开发的技术门槛，具有广泛的产业落地价值</li>
+<li class="question-item">开放挑战部分为未来研究提供了清晰的议题清单，尤其是动态质量评估和跨阶段数据协同方向，预计将成为近年高影响力论文的集中产出领域</li>
+<li class="question-item">对数据流水线自动化不足的批判性指出，间接推动了AutoML向AutoData方向的延伸，有望加速数据准备工具链的智能化演进</li>
+<li class="question-item">强调偏好数据质量对RLHF效果的决定性影响，将促使研究界更多关注标注者选择、指令设计和偏好一致性验证等人因工程问题</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">5.8 分</span>
+            <span class="iter-summary">报告语言通俗清晰、类比生动，对论文核心脉络把握到位，但存在严重的章节重复（多组主题两三次出现）和多处超出给定原文的可疑引用，结构与准确性问题突出，需大幅去重和事实核查后方可采用。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告语言清晰、比喻生动、框架有见地，但存在严重的章节主题重复（RLHF、数据集、挑战各出现2-3次）和多处超出原文范围的数字与文献，准确性与结构是必须优先修正的短板。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.0 分</span>
+            <span class="iter-summary">评判解析失败</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-08-31 20:12
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

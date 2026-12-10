@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | OLMES：为语言模型评估立一把统一的尺子</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | OLMES：为语言模型评估立一把统一的尺子">
+<meta property="og:description" content="作者提出 OLMES，一套把评估中每个模糊选择都写清楚、讲明白的开放标准，让不同团队报出的模型分数第一次能够真正互相比较。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出 OLMES，一套把评估中每个模糊选择都写清楚、讲明白的开放标准，让不同团队报出的模型分数第一次能够真正互相比较。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">OLMES：为语言模型评估立一把统一的尺子</div>
+  <div class="hero-meta">Yuling Gu, Oyvind Tafjord, Bailey Kuehl, Dany Haddad, Jesse Dodge, Hannaneh Hajishirzi（Allen Institute for AI / 华盛顿大学） | arXiv:2406.08446v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习领域方法论标准提案）</span>
+    <span class="tag">语言模型评估</span> <span class="tag">可复现性</span> <span class="tag">多选题问答</span> <span class="tag">评估标准</span> <span class="tag">MCF/CF</span>
+  </div>
+  <div class="hero-sentence">作者提出 OLMES，一套把评估中每个模糊选择都写清楚、讲明白的开放标准，让不同团队报出的模型分数第一次能够真正互相比较。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2406.08446" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.2</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 10 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与问题动机
+            </h3>
+            <div class="section-content"><p>想象一下，两个学校用同一份考卷考学生，但一个学校允许查字典、另一个不许，一个只考10道题、另一个考100道题。最后两校都说自己学生考了80分——这两个80分能比吗？显然不能。<strong>今天的大语言模型（LLM）评估，正处在这样一种混乱之中。</strong></p>
+<p>作者一开始就点明了一个关乎科学可信度的核心问题：<strong>AI 的进步靠的是模型之间可复现、经得起推敲的比较，但现在的评估根本做不到这一点。</strong> 当你评估一个语言模型完成某个任务时，有太多选择会影响最终分数——怎么给模型出题（提示格式）、给它看几个示例、如何处理模型输出的概率、用哪种题目形式。这些选择每一个都能让分数大幅波动。作者引用了一项研究：仅仅改变格式和示例，同一个任务上的准确率就能相差高达 80%。</p>
+<p>为了让读者直观感受这个问题，作者用了一张关键表格（Table 1），展示同一批模型在 ARC-Challenge 这个任务上，在不同来源（论文、排行榜）里报出的分数。结果触目惊心：</p>
+<ul class="md-list">
+<li>光看 HF 排行榜（Ref1），你会以为 Llama2-13B 和 Llama3-8B 水平差不多；</li>
+<li>但看 Llama3 官方（Ref6），两者其实差了超过 10%。</li>
+</ul>
+<p><strong>为什么会这样？</strong> 表格里有个容易被忽略的细节：<strong>带 † 标记的分数用的是 MCF（多选题形式），不带标记的用的是 CF（完形填空形式）。</strong> 比如 Mistral-7B 有一列高达 78.6†，就是因为它用了 MCF。换句话说，同一张表里的数字，其实是用不同规则算出来的，<strong>表面看是同类数据，本质上根本不可比。</strong> 这个矛盾正是后文要重点讨论 MCF/CF 的伏笔。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig4.png" alt="Figure 4 (论文原图, 第24页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第24页)</figcaption>
+</figure></p>
+<p>作者进一步总结了当今领域的两大顽疾：</p>
+<p><strong>问题一：</strong> 发布新模型时想和别人已发表的结果比较，除非对方把整套评估流程都写清楚、而你又完全照做，否则这个比较就是有缺陷的。可现实是，不同来源用的设置五花八门，有些甚至没说清楚。</p>
+<p><strong>问题二：</strong> 虽然已经有像 HELM、Hugging Face Open LLM Leaderboard 这样的标准化努力，但它们做出的选择<strong>缺乏论证</strong>——没说清楚为什么这么选、这么选是不是更好，结果大多数模型开发者根本不采用这些设置。</p>
+<p>正是为了解决这两个问题，作者提出了 OLMES（Open Language Model Evaluation Standard，开放语言模型评估标准）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">AI 的科学可信度建立在可复现的模型比较之上，而当前评估恰恰做不到这一点</span> | <span class="highlight-tag">仅改变格式和示例，同一任务准确率就能相差高达 80%</span> | <span class="highlight-tag">Table 1 中带 † 的分数用 MCF、不带的用 CF，这正是同表数字不可比的直接原因</span> | <span class="highlight-tag">现有标准化努力（HELM、HF 排行榜）的最大缺陷是选择缺乏论证，导致无人遵循</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">格式和示例变化可导致准确率相差 80%（Sclar et al., 2023）</span> | <span class="data-tag">Llama2-13B 与 Llama3-8B 在不同来源中差距从'相似'到'超过10%'不等</span> | <span class="data-tag">Llama3-8B 的 ARC-Challenge：25-shot MCF 得 78.6%，而 25-shot CF 仅 60.2%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                OLMES 核心贡献与设计原则
+            </h3>
+            <div class="section-content"><p>OLMES 的目标很朴素但很重要：<strong>从实用角度出发，消除&#x27;把模型在某个数据集上跑出一个最终分数&#x27;这个过程中的所有模糊地带。</strong></p>
+<p>它不是又一个大而全的评估框架，而更像是一份详尽的&quot;操作说明书&quot;，把评估中每个可能产生分歧的环节都规定死，并解释为什么这么规定。作者用四个词概括了 OLMES 的设计原则，我们可以逐一理解：</p>
+<p><strong>1. 可复现（Reproducible）</strong></p>
+<p>从怎么处理数据集、怎么把题目呈现给模型、到怎么处理模型的输出，OLMES 把每一个细节都写清楚，不留任何歧义。这样一来，任何人用 OLMES 跑出来的结果，都能和别人用 OLMES 跑出来的结果直接对比。</p>
+<p><strong>2. 实用（Practical）</strong></p>
+<p>OLMES 在计算资源的使用上做了务实的权衡——比如不追求跑遍所有数据实例，而是合理采样，让社区能轻松采用，而不是被算力门槛劝退。</p>
+<p><strong>3. 有据可查（Documented）</strong></p>
+<p>这是 OLMES 区别于以往标准的关键。<strong>每一个决定都有论证</strong>：要么援引已有研究的原理，要么作者自己动手做实验来解决悬而未决的问题。换句话说，OLMES 不只告诉你&quot;该怎么做&quot;，还告诉你&quot;为什么这么做&quot;。</p>
+<p><strong>4. 开放（Open）</strong></p>
+<p>所有的提示模板、示例、代码，连同每个选择背后的理由，全部开源。后续研究者可以照着做，也可以把同样的原则扩展到新任务、新模型上。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_img_0.png" alt="一张简洁的信息图，中央是 OLMES 标准的图标，四周辐射出四个支柱，分别标注 Reproducible（可复现）、Practical（实用）、Documented（有据可查）、Open（开放），每个支柱配一个直观的小图标，整体采用蓝白学术风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张简洁的信息图，中央是 OLMES 标准的图标，四周辐射出四个支柱，分别标注 Reproducible（可复现）、Practical（实用）、Documented（有据可查）、Open（开放），每个支柱配一个直观的小图标，整体采用蓝白学术风格</figcaption>
+</figure></p>
+<p>因为 OLMES 既有文档、又实用、还开放，它可以直接融入现有的、维护良好的评估代码库，比如 Eleuther LM Evaluation Harness 和 HELM。作者特别强调：<strong>这是第一个覆盖基座模型（base model）整个开发周期的统一评估工作</strong>——从小模型到大模型，从训练早期到训练后期，都能用同一套方法。</p>
+<p>为什么这一点重要？因为在实际开发中，你既需要在训练过程中判断模型是否&quot;走在正轨上&quot;，也需要在训练结束后比较不同强大基座模型的优劣。以往这两个场景往往用不同的、甚至没说清楚的评估方式，OLMES 把它们统一了起来。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">OLMES 本质是一份消除评估歧义的详尽操作说明书</span> | <span class="highlight-tag">四大原则：可复现、实用、有据可查、开放</span> | <span class="highlight-tag">'有据可查'是 OLMES 区别于以往标准的关键——每个决定都有论证</span> | <span class="highlight-tag">这是第一个覆盖基座模型从小到大、从训练早期到后期完整开发周期的统一评估标准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">OLMES 可直接融入 Eleuther LM Evaluation Harness 和 HELM 等现有代码库</span> | <span class="data-tag">所有提示、示例、代码开源于 github.com/allenai/olmes</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                实验设置：任务、模型与评估方式
+            </h3>
+            <div class="section-content"><p>OLMES 的所有推荐都不是拍脑袋定的，而是建立在一场覆盖多任务、多模型的大规模实证研究上。这一节讲清楚这个研究的&quot;地基&quot;。</p>
+<p><strong>为什么聚焦多选题（MCQA）？</strong></p>
+<p>多选题问答之所以是评估基座模型最常用的方式，有两个直觉上的原因。第一，<strong>评分简单</strong>——模型是否选对了正确选项，一目了然。第二，<strong>信号可靠</strong>——在训练早期，或者对于还没做过指令微调的小模型，其他任务（生成、数学推理、编程等）往往给不出有用的信号，而多选题能。</p>
+<p>但作者也警告：&quot;模型 X 在 ARC-Challenge 上得 Y 分&quot;这句话，<strong>如果没有明确的评估标准，基本上是无法解读的</strong>，更别提跨来源比较了。</p>
+<p><strong>两种题目形式：MCF 与 CF</strong></p>
+<p>这是理解全文的关键概念，作者用一道真实的小学科学题来说明。题目是：&quot;地球的核心主要由以下哪种物质组成？A. 玄武岩 B. 铁 C. 岩浆 D. 石英&quot;。</p>
+<ul class="md-list">
+<li><strong>MCF（多选题形式）</strong>：像人类做题一样，把带字母标签的选项都摆出来，让模型预测答案的字母标签（比如输出&quot;B&quot;）。</li>
+<li><strong>CF（完形填空形式）</strong>：把每个选项分别填进&quot;Answer:&quot;后面，用模型对这些选项文字的 token 概率来排序，选概率最高的。这种形式是当年评估 GPT-3 时引入的，因为对于纯语言模型来说，直接预测字母标签并不自然。</li>
+</ul>
+<p><strong>CF 有个根本性的局限：</strong> 它没法处理&quot;以上都不对&quot;这类选项，而且在如何归一化概率上存在歧义（这个后面会详细讲）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_img_1.png" alt="一张对比图，左侧标题 MCF 展示一道多选题及模型直接输出字母&amp;#x27;B&amp;#x27;，右侧标题 CF 展示同一道题把每个选项文字填入 Answer 后面并标注概率分数，用箭头和颜色清晰区分两种形式，学术插图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比图，左侧标题 MCF 展示一道多选题及模型直接输出字母&amp;#x27;B&amp;#x27;，右侧标题 CF 展示同一道题把每个选项文字填入 Answer 后面并标注概率分数，用箭头和颜色清晰区分两种形式，学术插图风格</figcaption>
+</figure></p>
+<p><strong>任务选择：10 个热门基准</strong></p>
+<p>作者选了 10 个社区最常用的多选题基准（见 Table 2），涵盖科学、各类常识、事实知识等，难度各异。其中光 MMLU 一个任务就覆盖了 57 个学科。这些任务在 HF 排行榜、Llama 系列论文、HELM、OLMo 评估套件中都被广泛使用。</p>
+<p><strong>模型选择：15 个不同规模的开源基座模型</strong></p>
+<p>作者选了 15 个公开的预训练基座模型（注意是未经指令微调的 base 模型），规模从 1B 到 70B 不等，包括 Pythia 系列、OLMo 系列、TinyLlama、StableLM2、Falcon、Llama2 系列、Mistral-7B、Llama3 系列等。这样的跨度是刻意的——<strong>目的是让同一套评估方法既能用于训练中的小模型，也能用于最终强大的大模型。</strong></p>
+<p>作者还点出一个现实痛点：<strong>训练过程中的评估在社区里往往是被忽视、缺乏规范的。</strong> 当团队要在几个候选基座模型中挑一个来做后续训练时，缺乏统一协议会导致不同结论。OLMES 正是想填补这个空白。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多选题是评估基座模型的主流方式，因为评分简单且在训练早期能提供可靠信号</span> | <span class="highlight-tag">MCF 让模型输出字母标签，CF 用选项文字的概率排序——这是全文核心概念</span> | <span class="highlight-tag">CF 的根本局限：无法处理'以上都不对'类选项，且概率归一化存在歧义</span> | <span class="highlight-tag">选用 15 个从 1B 到 70B 的基座模型，刻意覆盖能力跨度以验证方法的通用性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">10 个基准任务：ARC-C、ARC-E、BoolQ、CSQA、HellaSwag、MMLU、OBQA、PIQA、SIQA、WinoGrande</span> | <span class="data-tag">MMLU 单个任务覆盖 57 个学科</span> | <span class="data-tag">15 个基座模型，规模跨度 1B–70B</span> | <span class="data-tag">数据集超过 1500 个实例时，采样 1000 个进行评估</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                标准化的关键决策与论证
+            </h3>
+            <div class="section-content"><p>这一节是 OLMES 的技术核心。作者系统地把评估中每个会引起分歧的环节拎出来，逐一给出规定并解释理由。可以把它看作 OLMES 这份&quot;操作说明书&quot;的正文。</p>
+<p><strong>决策一：如何格式化题目？</strong></p>
+<p>看似鸡毛蒜皮，实则影响巨大。比如问题前缀用&quot;Question:&quot;还是&quot;Q:&quot;，答案标签用&quot;A.&quot;、&quot;(A)&quot;还是&quot;&lt;mc&gt;A&lt;/mc&gt;&quot;，这些在文献里五花八门，甚至同一篇论文内部都不统一。</p>
+<p>OLMES 的规定是：统一用&quot;Question: &lt;问题&gt;&quot;作前缀、&quot;Answer:&quot;作后缀，简单自然，不依赖模型对冗长指令的理解。有三个例外：PIQA 用&quot;Goal:&quot;作前缀以符合数据集原意；HellaSwag 和 WinoGrande 因为任务性质特殊，用了专门的前缀。</p>
+<p>答案标签统一用 A/B/C 大写字母加&quot;A.&quot;格式。这里有个容易被忽视的技术细节：<strong>大多数分词器（tokenizer）会把行首的字母和前面带空格的字母当成不同的 token。</strong> 所以 OLMES 在每个标签前加了一个空格（写成&quot;\n A.&quot;而不是&quot;\nA.&quot;），确保在所有分词器上都能正常工作。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig3.png" alt="Figure 3 (论文原图, 第22页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第22页)</figcaption>
+</figure></p>
+<p><strong>决策二：用哪些少样本示例（few-shot）？</strong></p>
+<p>给模型看几个例题（few-shot）是传达任务的有效方式，但&quot;看几个&quot;和&quot;怎么选&quot;在文献里也很混乱——有人用 10-shot，有人用 0-shot，甚至同一篇论文里对不同任务用了 25/10/5 不等。</p>
+<p>OLMES 的规定是：<strong>每个任务用固定的、人工精选的 5 个示例。</strong> 为什么是 5 个？因为分析表明超过 5 个通常不会带来有意义的分数差异，而且能控制计算开销。为什么要人工精选？为了保证示例质量高、且标签分布均衡（比如避免 5 个答案里 4 个 A、1 个 B 这种偏斜）。</p>
+<p><strong>决策三：CF 的概率如何归一化？</strong></p>
+<p>这是全节最技术性的部分。用 CF 时，模型给出的是 P(答案|问题) 的概率。但<strong>直接用这个概率有个问题：它会偏爱 token 更少、更短的答案。</strong> 就像考试时短答案天然更&quot;顺口&quot;，模型也倾向给短选项更高概率。为了纠偏，文献里有四种归一化方法：</p>
+<ul class="md-list">
+<li><strong>none</strong>：不归一化，直接用对数概率。</li>
+<li><strong>token</strong>：除以答案的 token 数。</li>
+<li><strong>character（字符）</strong>：除以答案的字符数。</li>
+<li><strong>pmi（点互信息）</strong>：用 ln(P(答案|问题) / P(答案|u))，其中 u=&quot;Answer:&quot;是一个不含问题的&quot;空提示&quot;。</li>
+</ul>
+<p><strong>pmi 的直觉是什么？</strong> 它衡量的是&quot;这个答案因为看到了问题而变得更可能的程度&quot;，同时扣除答案本身的先验流行度。举个例子，选项&quot;Whirlpool bath（漩涡浴缸）&quot;这种生僻词，模型本来就不太可能生成，pmi 通过除以它的无条件概率 P(答案|&quot;Answer:&quot;) 来纠正这种偏见。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig2.png" alt="Figure 2 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>OLMES 怎么在四种方法里选？作者在 15 个模型上逐一实验，统计每种归一化在每个任务上&quot;胜出&quot;的频率（见 Table 3）。最终规定：</p>
+<ul class="md-list">
+<li><strong>pmi</strong> 用于 ARC-Challenge、CommonsenseQA、OpenbookQA——因为这些数据集的答案常含生僻词，pmi 能纠正。</li>
+<li><strong>character（字符）</strong> 用于 ARC-Easy、HellaSwag、PIQA、SIQA、MMLU——实验上效果最好，且比 pmi 计算更省，还已经在 Eleuther LM Harness 里实现好了（叫 acc_norm）。</li>
+<li><strong>none</strong> 用于 BoolQ 和 WinoGrande。</li>
+</ul>
+<p>这里 BoolQ 是个值得说明的模糊情况：Table 3 显示它的 none 和 char 胜率都是 46.7，打成平手。作者选 none 的理由是：<strong>BoolQ 的选项只有&quot;yes&quot;/&quot;no&quot;，都是单个 token，本来就不需要长度归一化。</strong> 虽然有人会说该用 pmi 来抵消模型对&quot;yes&quot;/&quot;no&quot;的偏见，但作者反驳道：<strong>模型本就应该有能力产生这种常见词，不需要额外修正</strong>（何况 5 个示例里已经展示了这些词）。WinoGrande 则是特例——它的选项文字完全相同（变化的是提示本身），所以归一化怎么选都无所谓，用 none 即可。</p>
+<p>作者还证明：OLMES 推荐的归一化，和&quot;事后诸葛亮&quot;式的最优归一化（oracle）之间差异极小（Table 3 的&quot;diff oracle&quot;列），说明这套推荐既简单又接近最优。</p>
+<p><strong>决策四：其他实现细节</strong></p>
+<p>OLMES 还规定了一堆容易被忽略但会影响结果的细节：MMLU 用 57 个子任务的宏平均（macro average）而非按实例的微平均；需要时加上正确的 &lt;bos&gt; 起始 token；输入统一限制在 2048 token；用模型默认精度；用两个换行符分隔示例等。这些琐碎规定的目的只有一个——<strong>堵住一切可能导致结果无法复现的漏洞。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">OLMES 统一用 'Question:/Answer:' 格式，并在标签前加空格以适配所有分词器</span> | <span class="highlight-tag">固定用人工精选的 5-shot 示例，超过 5 个通常无意义差异</span> | <span class="highlight-tag">CF 直接用概率会偏爱短答案，需要归一化纠偏</span> | <span class="highlight-tag">pmi 的直觉：衡量答案因看到问题而变得更可能的程度，扣除答案本身的先验流行度</span> | <span class="highlight-tag">BoolQ 选 none 因 yes/no 是单 token，且模型本应能产生常见词而无需修正</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">四种归一化：none、token、character、pmi</span> | <span class="data-tag">pmi 公式：ln(P(a_i|q)/P(a_i|u))，u='Answer:'</span> | <span class="data-tag">pmi 用于 ARC-C/CSQA/OBQA；character 用于 ARC-E/HSwag/PIQA/SIQA/MMLU；none 用于 BoolQ/WinoG</span> | <span class="data-tag">HellaSwag 的 char 归一化胜率高达 100%；OBQA 的 pmi 胜率 100%；WinoGrande 的 none 胜率 100%</span> | <span class="data-tag">OLMES 推荐与 oracle 最优归一化的差异极小（BoolQ 差异 1.1%，多数任务 <1%）</span></div>
+            <div class="sec-formulas"><div class="formula-item">none: ln(P(a_i|q))</div><div class="formula-item">token: ln(P(a_i|q))/num_tokens(a_i)</div><div class="formula-item">character: ln(P(a_i|q))/num_characters(a_i)</div><div class="formula-item">pmi: ln(P(a_i|q)/P(a_i|u)), u=&#x27;Answer:&#x27;</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实证发现：MCF 与 CF 的能力分界
+            </h3>
+            <div class="section-content"><p>如果说前面几节讲的是&quot;怎么定标准&quot;，那么这一节要讲的是作者在做实验时发现的一个<strong>很有意思的规律</strong>——它解释了为什么 OLMES 非要同时保留两种题目表述形式（MCF 和 CF），而不能只用一种。</p>
+<p>先快速复习一下这两个概念。<strong>MCF（多选题表述）</strong>就是我们熟悉的考试题样子：把 A/B/C/D 四个选项都摆在模型面前，让它输出一个字母。<strong>CF（完形填空表述）</strong>则不给选项标签，而是把每个候选答案单独接在问题后面，分别算一个&quot;这句话有多自然&quot;的概率，谁的概率高就选谁。换句话说，MCF 考的是&quot;你能不能看懂题目结构并选出字母&quot;，CF 考的是&quot;你觉得哪个答案读起来最顺&quot;。</p>
+<p><strong>作者最核心的发现是：模型能力越强，MCF 越能反映真实水平；模型能力越弱，反而是 CF 更靠谱。</strong></p>
+<p>直觉上这很好理解。一个很弱的小模型，你给它摆四个带 A/B/C/D 标签的选项，它常常根本没搞懂&quot;要输出字母&quot;这件事，于是 MCF 的分数几乎和瞎猜差不多（接近 25%）。但同样是这个模型，用 CF 的方式让它判断哪句话更自然，它反而能答出一些名堂来。等到模型变强、真正学会了看选项做选择题，MCF 才开始超过 CF，成为更能体现能力的指标。</p>
+<p>上面这张图非常关键。作者把 15 个模型按能力从弱到强排列，然后逐个任务对比 MCF 和 CF 的表现。你会清楚地看到一条&quot;分界线&quot;：左边（弱模型）CF 占优，右边（强模型）MCF 反超。</p>
+<p>但这里有一个<strong>容易被一笔带过、其实很重要的细节</strong>：这条分界线的&quot;强度&quot;因任务而异，并不是所有任务上 MCF 都能碾压 CF。</p>
+<ul class="md-list">
+<li>在大多数任务上（比如 ARC、MMLU、OpenBookQA），强模型的 MCF 会明显<strong>超过</strong> CF；</li>
+<li>但在 <strong>HellaSwag、WinoGrande、BoolQ</strong> 这三个任务上，即使是最强的模型，MCF 也只是<strong>追平</strong>了 CF，并没有真正反超。</li>
+</ul>
+<p>为什么会这样？作者给出的解释很精彩：<strong>HellaSwag 和 WinoGrande 这类任务，本质上就是&quot;找最自然的句子续写&quot;</strong>，而这恰恰是语言模型天生擅长的事情——它们从预训练的第一天起干的就是&quot;预测下一个词&quot;。所以用 CF（本质上就是比较句子自然度）来考它们，正好打在模型的强项上，MCF 自然占不到便宜。</p>
+<p>这个发现直接推导出了 OLMES 的一个务实设计：<strong>对每个任务，同时跑 MCF 和 CF，取两者中更高的分数作为最终结果。</strong> 这样一来，无论评测的是弱模型还是强模型，都能得到一个公平的、能反映真实能力的分数。</p>
+<p>还有一个实用的副产品：<strong>CF 在训练早期就能给出清晰信号，MCF 则更适合训练后期。</strong> 对于正在从头训练模型的研究者来说，这意味着他们可以在训练早期用 CF 便宜地判断&quot;模型学得怎么样&quot;，而不必等到模型强到能做 MCF 才知道方向对不对。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">模型越强，MCF 越能反映真实能力；模型越弱，CF 反而更靠谱——这是保留双表述的根本原因</span> | <span class="highlight-tag">并非所有任务 MCF 都碾压 CF：在 HellaSwag/WinoGrande/BoolQ 上 MCF 只是"追平"CF</span> | <span class="highlight-tag">HellaSwag、WinoGrande 本质是"找最自然续写"，正好是语言模型的天生强项，所以 CF 占优</span> | <span class="highlight-tag">OLMES 对每个任务同时跑 MCF 和 CF，取两者更高分作为最终结果</span> | <span class="highlight-tag">CF 在训练早期给出更清晰信号，MCF 更适合训练后期评估</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验覆盖 15 个模型，按能力从弱到强排列对比 MCF vs CF（Figure 2）</span> | <span class="data-tag">弱模型的 MCF 分数常接近随机水平（约 25%）</span> | <span class="data-tag">HellaSwag、WinoGrande、BoolQ 三个任务上强模型 MCF 仅追平 CF</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                结果汇总与鲁棒性验证
+            </h3>
+            <div class="section-content"><p>定了标准、讲清了原理，接下来最关键的问题是：<strong>这套标准到底靠不靠谱？换个说法、换几个例子，分数会不会天翻地覆？</strong> 如果一改提示词分数就大变，那这个&quot;标准&quot;就毫无意义。这一节就是要用数据回答这个问题。</p>
+<h4 class="md-h2">一张能对得上账的成绩单</h4>
+<p>OLMES 最直接的成果，是给出了一张覆盖大量模型的<strong>可复现成绩单</strong>。在这张表里，每个模型在每个任务上的分数都用统一的 OLMES 流程得出，因此可以放心地横向比较。</p>
+<p>从这张表里能读出不少有意思的规律：</p>
+<ul class="md-list">
+<li><strong>同一批次里，模型越大表现越好</strong>。比如 Pythia-6.7B 强于 Pythia-1B，OLMo-7B 强于 OLMo-1B，Llama2-13B 强于 Llama2-7B。这符合直觉。</li>
+<li><strong>但大小不是唯一的路</strong>。通过更好的训练数据、更好的架构，小模型也能反超老的大模型——比如 Llama3-8B 就超过了 Llama2-13B。这说明&quot;怎么训&quot;和&quot;训多大&quot;同样重要。</li>
+<li><strong>OLMES 还能公平地衡量&quot;省算力&quot;的成果</strong>。作者提到，用 OLMES 评测的结果与 DeepSeekMoE 原论文的结论吻合（原论文称其 16B 版本用约 40% 的计算量就达到了 LLaMA2-7B 的水平）。<em>注：这里的 40% 计算量数字引自 DeepSeekMoE 原论文，是作者用来印证 OLMES 有效性的旁证，并非本文正文的核心结论。</em></li>
+</ul>
+<h4 class="md-h2">关键考验：微小改动会不会毁掉分数？</h4>
+<p>这是本节的重头戏。作者设计了三种&quot;骚扰测试&quot;，专门看看在遵守 OLMES 大原则的前提下做一些小改动，分数会不会乱跳：</p>
+<ul class="md-list">
+<li><strong>变体 1（改提示词）</strong>：把标签和文本之间的分隔符从&quot;.&quot;改成&quot;)&quot;，在答案提示前加一个换行，把&quot;Answer&quot;改成&quot;Correct answer&quot;。</li>
+<li><strong>变体 2（换示例）</strong>：把 5 个上下文示例中的 3 个换成别的（仍然遵循多样性和覆盖标签空间的原则）。</li>
+<li><strong>变体 3</strong>：变体 1 和变体 2 一起上。</li>
+</ul>
+<p>结果非常令人安心：<strong>把四种设置（原版 + 三个变体）的分数平均后，与直接用 OLMES 原版的分数相比，差异通常小于 1%，最大的差异也只有 1.4%。</strong></p>
+<p>举几个具体数字感受一下：</p>
+<ul class="md-list">
+<li>Llama2-7B 在 ARC-Easy 上四种设置的平均分是 84.0，与原版 84.0 完全一致（差异 0.0）；</li>
+<li>Pythia-1B 在 OBQA 上差异最大，也只有 1.4；</li>
+<li>大多数强模型（Llama3-8B、Gemma2-2B）的差异都在 0.5 以内。</li>
+</ul>
+<p>作者还借鉴 EleutherAI 的方法计算了标准误差（&quot;std err&quot;列），给分数加上了统计学意义上的波动范围。结论是：<strong>任何性能指标都应被理解为带有小幅波动（通常小于 2.5%），而一个模型因为微小改动就大幅掉分的情况，在统计上是不太可能发生的。</strong></p>
+<p>这传递了一个重要信息：<strong>OLMES 之所以稳，不是因为它规定了唯一&quot;正确&quot;的措辞，而是因为它规定的原则本身是&quot;自然、合理&quot;的。</strong> 只要你遵守这些原则——用自然的措辞、选覆盖标签空间的多样化示例——具体怎么措辞其实无所谓，分数都会很稳定。真正会导致分数大乱的，是那些违背 OLMES 原则的做法：用生僻符号当答案标签、随机乱抽示例导致标签分布严重偏斜等等。</p>
+<p>作者还借此论证了一个务实立场：既然平均四种设置和直接用原版只差不到 1%，那就<strong>没必要花 4 倍的算力去跑所有变体</strong>。这正体现了 OLMES 追求&quot;实用&quot;的初衷——不做不必要的计算。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">OLMES 给出了覆盖大量模型的可复现成绩单，分数可放心横向比较</span> | <span class="highlight-tag">微小改动测试：四种设置的平均分与 OLMES 原版差异通常小于 1%，最大仅 1.4%</span> | <span class="highlight-tag">OLMES 的稳定性来自"原则自然合理"，而非规定唯一正确措辞</span> | <span class="highlight-tag">平均四种设置和直接用原版只差不到 1%，没必要花 4 倍算力跑所有变体</span> | <span class="highlight-tag">模型因微小改动而大幅掉分在统计上不太可能发生（波动通常 <2.5%）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Llama2-7B 在 ARC-Easy 上四种设置平均分 84.0，与原版差异 0.0</span> | <span class="data-tag">所有测试中最大差异为 Pythia-1B 在 OBQA 的 1.4%</span> | <span class="data-tag">标准误差借鉴 EleutherAI 方法计算，性能波动通常小于 2.5%</span> | <span class="data-tag">扩展成绩单覆盖约 40 个模型（附录 Table 13）</span> | <span class="data-tag">推理在 NVIDIA RTX A6000 上完成，共约 400 GPU 小时</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                标准化背后的取舍：分词、归一化与常见疑问
+            </h3>
+            <div class="section-content"><p>这一节把一些容易被忽略、却直接影响分数的&quot;魔鬼细节&quot;讲清楚。它们看起来琐碎，但正是这些细节的不统一，导致了论文之间分数对不上账。</p>
+<h4 class="md-h2">一个不起眼却关键的细节：选项标签前的空格</h4>
+<p>OLMES 规定，在格式化选择题时，每个答案选项前面要加一个<strong>前缀空格</strong>——写成 <code class="inline-code">&quot;\n A. &lt;选项&gt;&quot;</code> 而不是 <code class="inline-code">&quot;\nA. &lt;选项&gt;&quot;</code>。</p>
+<p>为什么要在意这么一个小空格？因为分词器（tokenizer）会因此产生不同的 token。</p>
+<p>上图展示了两个分词器的实际例子。以 Llama 分词器为例：当你给出 <code class="inline-code">&quot;\nAnswer: A&quot;</code> 时，字母 A 会被编码成 <code class="inline-code">&quot;_A&quot;</code> 这个 token（带下划线，表示前面有空格）。如果选项那里没有前缀空格，A 会被编码成另一个独立的 token <code class="inline-code">&quot;A&quot;</code>。这就导致<strong>模型在&quot;看选项&quot;和&quot;给答案&quot;时用的其实是两个不同的 token，对不上号</strong>。加了前缀空格后，两处都用同一个 <code class="inline-code">&quot;_A&quot;</code>，模型的判断才能保持一致。</p>
+<p><strong>本质上，这个空格是为了让&quot;标签的 token&quot;和&quot;最终答案的 token&quot;保持同一个身份</strong>，避免因分词的技术细节人为拉低分数。</p>
+<h4 class="md-h2">概率归一化：为什么 BoolQ 选&quot;不归一化&quot;</h4>
+<p>在 CF 表述下，因为要比较不同答案字符串的概率，就必须处理一个麻烦：<strong>长答案天然吃亏</strong>。一个答案越长、token 越多，累乘出来的概率往往越小，于是&quot;总概率&quot;这个指标会不公平地偏袒短答案。为解决这个问题，历史上出现了几种归一化方案：&quot;none&quot;（不归一化）、&quot;per token&quot;（按 token 数）、&quot;per character&quot;（按字符数）、&quot;pmi&quot;（点互信息）。</p>
+<p>这里补一个 BoolQ 的具体例子，说明 OLMES 是如何权衡的。<strong>BoolQ 的答案只有&quot;yes&quot;或&quot;no&quot;两个词，都是单个 token，长度问题根本不存在，所以不需要任何长度归一化——直接用 &quot;none&quot; 就好。</strong></p>
+<p>有人可能会说：实验里&quot;character&quot;归一化在 BoolQ 上有时表现还略好一点（见 Table 9）。但作者一针见血地指出：<strong>这只是个巧合的副作用</strong>——&quot;yes&quot;比&quot;no&quot;多一个字符，按字符归一化就人为改变了两者的相对概率。一个仅仅因为&quot;no&quot;字符更少就改变 yes/no 概率的方案，本身在逻辑上就是有问题的。所以 OLMES 宁可选原则上正确的 &quot;none&quot;，也不盲目追求那零点几个百分点的表面收益。</p>
+<p>这体现了 OLMES 的核心哲学：<strong>归一化的选择应该基于原理，而不是基于&quot;哪个跑分最高&quot;。</strong> 好在作者也验证了，OLMES 推荐的方案和每个任务、每个模型上&quot;事后最优&quot;（oracle）的方案差别极小（见&quot;diff oracle&quot;列），所以这个坚持原则的代价几乎为零。</p>
+<h4 class="md-h2">pmi 归一化到底在算什么？</h4>
+<p>pmi（点互信息）这个方案值得单独解释一下，因为它最不直观。它的做法是：把答案的概率，除以&quot;在没有问题、只有一个通用前缀（比如 <code class="inline-code">&quot;Answer:&quot;</code>）的情况下这个答案的概率&quot;。</p>
+<p><strong>直觉上，pmi 衡量的是&quot;答案因为看到了问题而变得多有可能&quot;，扣除了答案本身的先验流行度。</strong> 换句话说，有些答案词本身就很常见（模型天然倾向于说它），这种&quot;天生受欢迎&quot;和问题一点关系都没有。pmi 就是要把这种先验偏见减掉，只留下&quot;问题真正带来的信息增益&quot;。这里前缀里的 <code class="inline-code">u=&quot;Answer:&quot;</code> 就是那个&quot;没有问题信息、只有通用引导语&quot;的对照场景。</p>
+<h4 class="md-h2">几个高频疑问的直接回答</h4>
+<p>作者在 FAQ 里回应了几个读者最可能有的疑问，这里挑最重要的几条：</p>
+<ul class="md-list">
+<li><strong>&quot;已经有别的评测协议了，OLMES 会不会被抵制？&quot;</strong> 作者的回答很直接：现在恰恰是<strong>没有真正确立的协议</strong>——大家要么把各种变体当成用户的自由选项，要么规定得含糊不清、没解释理由，导致后人各搞各的。OLMES 的价值就是第一次把每个选择都记录并论证清楚。一句&quot;25-shot ARC Challenge 的分数&quot;其实严重信息不全，而&quot;用 OLMES 评的 ARC Challenge 分数&quot;则是一个毫无歧义的确定数字。</li>
+<li><strong>&quot;为什么不用 CoT、自我反思这类高级提示？&quot;</strong> 因为这些技巧主要对指令微调模型有用，对基座模型（本文的重点）往往不但没帮助，反而会略微拉低分数。</li>
+<li><strong>&quot;为什么不多跑几种设置取最优？&quot;</strong> 作者认为这会助长&quot;不明就里地试各种选择&quot;的坏习惯。与其让每个人重新踩一遍坑，不如直接建立在 OLMES 论证过的选择之上。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">选项标签前加前缀空格，是为了让"标签 token"和"最终答案 token"保持同一身份，避免分词细节人为拉低分数</span> | <span class="highlight-tag">BoolQ 答案只有单 token 的 yes/no，无需长度归一化，直接用 none 即可</span> | <span class="highlight-tag">character 归一化在 BoolQ 上略好只是巧合（yes 比 no 多一个字符），逻辑上站不住脚</span> | <span class="highlight-tag">pmi 衡量的是"答案因看到问题而变得多有可能"，扣除答案本身的先验流行度</span> | <span class="highlight-tag">OLMES 归一化基于原理而非跑分最高，且与事后最优方案差异极小</span> | <span class="highlight-tag">CoT 等高级提示对基座模型往往无益甚至有害，故 OLMES 不采用</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Llama 分词器中带前缀空格时字母 A 编码为 "_A"，否则为独立 token "A"</span> | <span class="data-tag">CF 归一化有四种方案：none、per token、per character、pmi</span> | <span class="data-tag">OLMES 推荐方案与事后最优（oracle）方案差异极小（Table 9 diff 列）</span> | <span class="data-tag">pmi 的对照前缀为 u="Answer:"</span></div>
+            <div class="sec-formulas"><div class="formula-item">pmi ≈ P(答案 | 问题) / P(答案 | &quot;Answer:&quot;)：衡量问题给答案带来的信息增益，扣除答案先验流行度</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                局限性与未来方向
+            </h3>
+            <div class="section-content"><p>任何标准都有它的适用边界。这一节讲清楚 OLMES 目前&quot;能管什么、不能管什么&quot;，帮助读者判断它是否适合自己的场景。</p>
+<h4 class="md-h2">目前聚焦在多选题和基座模型</h4>
+<p>OLMES 目前的重点是<strong>多选题数据集</strong>和<strong>基座模型（base models）</strong>。作者选这个切入点是有道理的：多选题是评测基座 LLM 最常用的方式，表面上看很简单（模型选对了没有？），但实际上&quot;模型 X 在 ARC Challenge 上得了 Y 分&quot;这句话，在没有统一标准的情况下几乎无法解读、无法跨论文比较。这正是 OLMES 要解决的痛点。</p>
+<p>聚焦基座模型的价值在于：它能在模型进一步微调（比如指令微调）之前，就看清这个模型的潜力。</p>
+<h4 class="md-h2">明确的边界</h4>
+<p>作者诚实地划出了几条边界：</p>
+<ul class="md-list">
+<li><strong>不迁就模型的&quot;怪癖&quot;</strong>。如果某个模型很特殊（比如只会用&quot;1.&quot;、&quot;2.&quot;这种特定标签做选择题），OLMES 不会为了它去定制。因为这个标准是要跨很多模型通用的，其目标反而是<strong>鼓励开发出&quot;给合理输入就能给合理输出&quot;的模型</strong>。</li>
+<li><strong>不追求对每个模型都&quot;绝对公平&quot;到极致</strong>。作者考虑过用更严格的手段（比如把选项顺序做所有循环排列来消除位置偏好），但出于实用考虑放弃了——额外的计算和复杂度，换来的鲁棒性提升很小，不值得。这里体现了 MCF+CF 双保险的另一层价值：CF 不受选项顺序影响，所以即使某个弱模型在 MCF 里偏爱选 B，CF 往往能给出更高分而被最终采纳，位置偏好的影响就被自然稀释了。</li>
+</ul>
+<h4 class="md-h2">一个自我检验过的问题：会不会很快过时？</h4>
+<p>面对 AI 领域的飞速迭代，作者也回应了&quot;OLMES 会不会很快过时&quot;的担忧。他们表示一直在用 OLMES 评测新出的模型，发现<strong>同样的指导原则依然适用</strong>。因为这些原则是建立在多年丰富文献基础之上的，短期内不太可能需要大改。</p>
+<h4 class="md-h2">未来方向</h4>
+<p>作者明确指出了几条扩展路线：</p>
+<ul class="md-list">
+<li><strong>把 OLMES 的原则推广到更多基准和更多任务类型</strong>，而不只是当前这批多选题；</li>
+<li><strong>持续评测更新的模型</strong>；</li>
+<li>更重要的是，作者强调 OLMES 的<strong>根本原则可以推广到任何数据集</strong>。他们希望读者不要把论文里展示的这套任务当成一个固定清单，而是把它当作示范，学会自己把 OLMES 的思路应用到手头的任何数据集上。</li>
+</ul>
+<p><em>（以下为报告作者的延伸思考，非原文明确讨论）：随着模型越来越强，一个值得关注的问题是当前这些基准可能逐渐&quot;饱和&quot;——强模型在很多任务上分数已经很高，区分度下降。届时 OLMES 的价值可能更多体现在为新的、更难的基准提供标准化方法论，而不是继续沿用现有任务清单。</em></p>
+<p><strong>归根结底，OLMES 传递的最重要信息不是&quot;这些具体选择&quot;，而是一种态度：评测的每一个决定都应该被记录、被论证、可复现。</strong> 这才是它真正想推动的范式转变。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">OLMES 目前聚焦多选题数据集和基座模型，能在微调前看清模型潜力</span> | <span class="highlight-tag">不迁就模型怪癖——目标是鼓励开发"给合理输入就给合理输出"的模型</span> | <span class="highlight-tag">放弃了循环排列选项等严格手段，因为额外算力换来的鲁棒性提升不值得</span> | <span class="highlight-tag">MCF+CF 双保险天然稀释了选项位置偏好的影响（CF 不受顺序影响）</span> | <span class="highlight-tag">OLMES 的根本原则可推广到任何数据集，论文展示的任务只是示范</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">OLMES 已持续用于评测新模型，指导原则依然适用（附录 Table 13）</span> | <span class="data-tag">作者预计短期内不会修订当前推荐设置</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                从提示模板看 MCF 与 CF 的实际差异
+            </h3>
+            <div class="section-content"><p>前面几节我们反复提到 MCF（多选表述）和 CF（补全表述）这两种评估方式。它们听起来抽象，但只要看一眼真实的提示模板，就会立刻明白差别在哪里。<strong>OLMES 把每个任务的模板都完整公开了，这正是它&#x27;可复现&#x27;的底气所在。</strong></p>
+<p>我们先看 MMLU（一个涵盖大学各学科的知识测试）里的一道抽象代数题。</p>
+<p>在 <strong>MCF（多选表述）</strong> 下，模型看到的是这样的内容：题目后面跟着 A、B、C、D 四个选项，最后是一个 &quot;Answer:&quot;，模型只需要输出一个字母（比如 &quot;B&quot;）。</p>
+<p><figure class="report-figure report-figure-failed">
+<div class="report-image-placeholder">
+<span class="placeholder-icon">🪞</span>
+<span class="placeholder-text">图片生成失败</span>
+</div>
+<figcaption>论文图片 fig16 未找到</figcaption>
+</figure></p>
+<p>而在 <strong>CF（补全表述）</strong> 下，同一道题不再列出选项，模型直接补全答案文本本身（比如输出 &quot;1&quot;）。</p>
+<p>换句话说，<strong>MCF 考的是&#x27;你能不能在几个选项里挑对&#x27;，CF 考的是&#x27;你能不能自己把答案说出来&#x27;</strong>。这两件事对模型能力的要求是不一样的，这也是为什么后面我们会看到同一个模型在两种方式下分数可能差很多。</p>
+<p>再看一个更直观的例子——OpenBookQA。题目是「当你站在离拉什莫尔山几英里远的地方」，MCF 让模型从四个描述中选一个，CF 则让模型直接补全「山看起来比照片里小」这样的完整句子。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig19.png" alt="Figure 19 (论文原图, 第28页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 19 (论文原图, 第28页)</figcaption>
+</figure></p>
+<p><strong>这里有个关键点：CF 方式下，模型输出的答案文本长度、用词常见程度都会影响概率打分。</strong> 一个短而常见的答案天然更容易获得高概率，这正是前面 section_4 讨论的&#x27;概率归一化&#x27;要解决的问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">OLMES 公开每个任务的完整提示模板，是其可复现性的直接保证</span> | <span class="highlight-tag">MCF 让模型在字母选项中选择，CF 让模型直接补全答案文本</span> | <span class="highlight-tag">两种表述考察的能力不同，导致同一模型分数可能差异明显</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MMLU 抽象代数题：MCF 输出 'B'，CF 输出 '1'</span> | <span class="data-tag">OpenBookQA：MCF 从四选项选 D，CF 补全完整句子</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                特殊任务的处理：WinoGrande 与常识推理题
+            </h3>
+            <div class="section-content"><p>不是所有任务都能简单套用同一个模板。OLMES 的细致之处，正体现在它对&#x27;特殊任务&#x27;的专门处理上。</p>
+<p>最典型的例子是 <strong>WinoGrande</strong>——一个考察指代消解能力的常识推理任务。它的任务形式是填空：句子里有个空格，模型要判断这个空格该填什么。</p>
+<p>在 MCF 方式下，OLMES 把它改写成标准的多选题格式。比如「John 把沙发从车库搬到后院来腾出空间，___ 很小」，然后给出 A. 车库 / B. 后院两个选项，模型输出字母。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig24.png" alt="Figure 24 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 24 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>但在 CF 方式下，WinoGrande 有个非常特别的地方：<strong>每个选项的补全文本是完全相同的（都是 &quot;is small&quot;），真正不同的是提示部分本身。</strong> 也就是说，模型面对的是两个不同的句子开头，分别接同样的结尾，比较哪个句子的整体概率更高。</p>
+<p>这是一个很聪明的设计。直觉上，如果模型真的理解「车库被腾空了所以显得小」这个常识，那么以「the garage」开头的句子在它眼里应该更&#x27;自然&#x27;、概率更高。</p>
+<p><strong>这类任务提醒我们：一刀切的评估模板是行不通的，OLMES 的价值恰恰在于它为每种任务形态都想清楚了最合理的处理方式，并把这些决定公开写下来。</strong></p>
+<p>类似的还有 Social IQA（社交常识推理）和 Physical Interaction QA（物理交互常识）。以 Social IQA 为例，题目问「Cameron 决定办烧烤并召集朋友，别人会有什么感受？」，MCF 给出「想参加/想待在家/是个好朋友」三个选项，CF 则让模型直接补全「想参加」。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./479148ca_fig23.png" alt="Figure 23 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 23 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>每一个这样的模板，都是 OLMES 团队反复权衡后固定下来的。正是这种&#x27;把每个细节都钉死&#x27;的态度，才让不同研究者跑出的分数能够真正对得上。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">WinoGrande 的 CF 表述很特殊：补全文本相同，变化的是提示句本身</span> | <span class="highlight-tag">OLMES 为每类任务形态设计了专门且合理的处理方式</span> | <span class="highlight-tag">把每个模板细节公开固定下来，是分数可对齐的前提</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">WinoGrande CF：两个提示接相同的 'is small' 结尾，比较整句概率</span> | <span class="data-tag">Social IQA MCF 三选项，CF 直接补全答案文本</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>当前大语言模型评估存在严重的不可复现问题：提示格式、示例选择、概率归一化、任务表述等环节的差异会导致同一模型在同一数据集上得出差异巨大的分数，使模型间的横向比较失去科学意义。</li>
+<li>OLMES 不是又一个大而全的评估框架，而是一份'操作说明书'——它把评估中每个可能产生分歧的环节都明确规定下来，并解释每项规定背后的理由，核心设计原则是可复现、文档化、实用。</li>
+<li>OLMES 的推荐并非拍脑袋决定，而是建立在覆盖多任务、多模型的大规模实证研究之上，聚焦多选题（MCQA），因为其评分简单、信号可靠，尤其适合评估基座模型和训练早期的小模型。</li>
+<li>作者发现 MCF（多选表述）与 CF（完形填空表述）之间存在能力分界规律，这正是 OLMES 坚持同时保留两种题目表述形式的原因——单一表述无法覆盖不同能力水平的模型。</li>
+<li>许多看似琐碎的'魔鬼细节'（如选项标签前是否加前缀空格、分词方式、概率归一化方法）实际直接影响最终分数，是论文间分数对不上账的隐藏根源。</li>
+<li>OLMES 公开了每个任务的完整提示模板（包括 MMLU、WinoGrande 等），并针对 WinoGrande 这类特殊任务给出专门的改写处理，体现了其'可复现'的落地能力。</li>
+<li>OLMES 提供了一张覆盖大量模型的可复现成绩单，所有分数用统一流程得出，并通过更换提示词和示例验证了标准的鲁棒性。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">问题定位精准且切中要害：直击 AI 评估领域的可复现性危机，用'两校考试分数不可比'的类比清晰传达了核心痛点。</li>
+<li class="strength-item">极致的文档化与可操作性：将评估中每个模糊环节都规定死并附带理由，使标准可以被直接采用而非仅停留在概念倡导层面。</li>
+<li class="strength-item">实证驱动而非主观规定：所有决策建立在大规模多任务多模型实验之上，增强了标准的说服力和普适性。</li>
+<li class="strength-item">对细节的严谨态度：关注前缀空格、分词、归一化等常被忽视的因素，揭示了评估复现失败的深层机制。</li>
+<li class="strength-item">同时保留 MCF 与 CF 两种表述并给出能力分界的实证依据，避免了简化为单一方案带来的信息损失。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">适用范围受限：目前仅聚焦多选题任务和基座模型，未覆盖生成任务、数学推理、编程以及指令微调模型的评估。</li>
+<li class="weakness-item">多选题本身作为能力代理存在天花板，无法充分反映模型在开放式、推理密集型任务上的真实表现。</li>
+<li class="weakness-item">标准的推广依赖社区采纳，若主流机构不统一遵循，'标准'仍可能沦为众多评估方案之一，反而增加碎片化。</li>
+<li class="weakness-item">对特殊任务（如 WinoGrande）需专门改写处理，说明模板通用性有限，随着任务扩展维护成本可能上升。</li>
+<li class="weakness-item">报告未充分讨论标准是否会随模型架构或分词器演进而失效，标准的长期时效性存疑。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为语言模型评估提供了一把可共享的'统一尺子'，有望恢复模型间比较的科学可信度。</li>
+<li class="question-item">推动评估从'跑个分数'向'完整可复现流程'转变，提升整个领域实证研究的严谨性。</li>
+<li class="question-item">揭示的众多隐藏细节（如空格、归一化）提醒研究者在报告结果时必须披露评估配置，否则结论不可比。</li>
+<li class="question-item">MCF 与 CF 的能力分界发现对如何选择评估方式、解读不同规模模型的分数具有直接指导价值。</li>
+<li class="question-item">为后续将标准扩展到生成任务、指令模型等更复杂场景奠定了方法论基础。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">这是一份内容完整、表达清晰、类比精彩且分析有深度的高质量报告，尤其对 MCF/CF 能力分界和归一化哲学的把握出色；但存在概念重复定义、后四个附录 section 结构失衡，以及多处引用未能从正文验证的具体数据等问题，需在准确性核实和结构精简上改进。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">这是一份完整度高、表述清晰、洞察准确的优秀阅读报告，尤其对 MCF/CF 核心分界线的把握到位；主要改进方向是核查超出正文范围数据的准确性、精简章节冗余，并补全部分论证细节。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.2 分</span>
+            <span class="iter-summary">报告可读性极强、价值突出且分析有深度，善用类比讲清复杂概念，但存在两个重复的局限性章节这一明显结构缺陷，以及若干无法核实的数据点带来的准确性隐患，需重点修正后可成为优秀报告。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 17:49
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

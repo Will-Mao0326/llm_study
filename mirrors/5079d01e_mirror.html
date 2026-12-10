@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | LongReason：用'上下文扩展'把短题目变成长文本推理考题，全面检验大模型的长上下文推理能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | LongReason：用'上下文扩展'把短题目变成长文本推理考题，全面检验大模型的长上下文推理能力">
+<meta property="og:description" content="作者提出LongReason基准：先把一道短推理题拆成'背景+提问'，再把背景'注水'扩写并埋进大量无关段落里，从而低成本合成任意长度的长上下文推理题，结果发现21个大模型几乎都随上下文变长而明显掉分。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出LongReason基准：先把一道短推理题拆成'背景+提问'，再把背景'注水'扩写并埋进大量无关段落里，从而低成本合成任意长度的长上下文推理题，结果发现21个大模型几乎都随上下文变长而明显掉分。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">LongReason：用'上下文扩展'把短题目变成长文本推理考题，全面检验大模型的长上下文推理能力</div>
+  <div class="hero-meta">Zhan Ling, Kang Liu, Kai Yan, Yifan Yang, Weijian Lin, Ting-Han Fan, Lingfeng Shen, Zhengyin Du, Jiecao Chen（ByteDance Seed / UC San Diego / UIUC） | arXiv:2501.15089v3 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/大语言模型评估基准）</span>
+    <span class="tag">长上下文</span> <span class="tag">大语言模型评估</span> <span class="tag">推理基准</span> <span class="tag">合成数据</span> <span class="tag">上下文扩展</span>
+  </div>
+  <div class="hero-sentence">作者提出LongReason基准：先把一道短推理题拆成'背景+提问'，再把背景'注水'扩写并埋进大量无关段落里，从而低成本合成任意长度的长上下文推理题，结果发现21个大模型几乎都随上下文变长而明显掉分。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2501.15089" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：模型能读长文，但我们不会考它们
+            </h3>
+            <div class="section-content"><p>近几年大模型的&#x27;阅读量&#x27;突飞猛进。以前它们一次只能读几千个字，现在动辄能吞下几十万甚至上百万个token。<strong>但一个尴尬的现实是：模型能&#x27;读&#x27;长文，不代表我们知道怎么&#x27;考&#x27;它们的长文推理能力。</strong></p>
+<p>问题出在评测基准跟不上。作者指出，现有的长上下文基准大致分两类，各有硬伤：</p>
+<p><strong>第一类是合成任务</strong>，比如大名鼎鼎的&#x27;大海捞针&#x27;（Needle-in-a-Haystack，简称NIAH）、密钥检索（passkey retrieval）、变量追踪等。这类任务的做法是：把一句关键信息藏进一大堆无关文字里，然后让模型找出来。它的好处是能任意控制上下文长度，但坏处也很明显——<strong>它考的是&#x27;找&#x27;，不是&#x27;想&#x27;。</strong> 换句话说，这更像考察检索能力，而真实世界里读长文往往需要多步推理，两者差得很远。事实上，很多模型在NIAH上早已接近满分，这个&#x27;考试&#x27;已经失去了区分度。</p>
+<p><strong>第二类是人工标注的真实任务</strong>，比如让专家读完一份财报或法律案卷，再出题给答案。这类题更真实，但成本极高——即便是人类专家，从长文里造一道好题也又慢又累。这带来两个连锁问题：一是数据集难以扩展到任意长度、难以做到长度可控；二是这些文档往往集中在特定领域（金融、法律），任务类型也就被限死在&#x27;比较&#x27;、&#x27;分类&#x27;这类相对简单的形式上，很难覆盖需要链式推理（chain-of-thought）的复杂题目。</p>
+<p>作者用一张对照表（Table 1）把这个困境讲得很清楚。他们从五个维度评价一个理想的长上下文基准，我们把LongReason与竞品的差异梳理如下：</p>
+<table class="md-table"><thead><tr>
+<th>维度</th>
+<th>传统真实任务（如LongBench/Loong）</th>
+<th>纯合成任务（如NIAH/RULER）</th>
+<th>LongReason</th>
+</tr></thead><tbody>
+<tr>
+<td>轻人力（无需人读长文）</td>
+<td>✗ 需专家读长文标注</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>真实任务</td>
+<td>✓</td>
+<td>✗（NIAH）/部分</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>广泛任务类型</td>
+<td>✓ 但偏窄</td>
+<td>✗（NIAH）/✓（RULER）</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>可控上下文</td>
+<td>✗ 长度受文档限制</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>任意长度</td>
+<td>✗</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+</tbody></table>
+<p><strong>一句话概括这张表：以前的基准总要在&#x27;真实/丰富&#x27;和&#x27;可控/省人力&#x27;之间二选一，而LongReason想同时占满这五格。</strong> 这正是本文工作的立足点。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5079d01e_img_0.png" alt="一张对比示意图，左边画一位专家埋头阅读厚厚的财报文档标注题目显得疲惫，中间画一根针藏在草堆里象征大海捞针任务过于简单，右边画一条自动化流水线把短小的题目膨胀成长文档，三部分用箭头指向中间标注文字&amp;#x27;真实、可控、省人力&amp;#x27;，扁平插画风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左边画一位专家埋头阅读厚厚的财报文档标注题目显得疲惫，中间画一根针藏在草堆里象征大海捞针任务过于简单，右边画一条自动化流水线把短小的题目膨胀成长文档，三部分用箭头指向中间标注文字&amp;#x27;真实、可控、省人力&amp;#x27;，扁平插画风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">模型能读长文，不代表我们会考它们的长文推理——评测基准明显滞后于模型能力</span> | <span class="highlight-tag">现有基准非此即彼：合成任务只考'检索'不考'推理'，真实任务成本高且任务类型狭窄</span> | <span class="highlight-tag">LongReason的目标是同时满足轻人力、真实、广泛、可控、任意长度五个维度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">现有基准如ZeroSCROLLS/L-Eval/LongBench/LooGLE平均输入长度多在25K token以下，远短于模型支持的窗口</span> | <span class="data-tag">InfiniteBench约200K、Loong约250K，但依赖人工标注，成本高</span> | <span class="data-tag">当前模型上下文窗口已达128K到数百万token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点：用一套算法把短题'吹大'成长题
+            </h3>
+            <div class="section-content"><p>作者的贡献可以浓缩成三条，核心逻辑是环环相扣的：</p>
+<p><strong>第一，提出了LongReason这个新基准。</strong> 它包含794道多项选择推理题，覆盖三大任务类别（阅读理解、逻辑推理、数学应用题），而且<strong>上下文长度可以任意控制</strong>。为什么选多项选择题？因为这样评分简单直接——直接看模型选的字母对不对，避免了用Rouge、F1这类不精确的指标，也避免了再请一个大模型来当&#x27;判官&#x27;带来的误差。</p>
+<p><strong>第二，也是最关键的创新——一套自动合成算法。</strong> 它能把已有的短推理题自动改造成长上下文推理题，大幅省去人工阅读长文的苦力活。这一步是整篇论文的灵魂，下一节会详细拆解。</p>
+<p><strong>第三，做了一次大规模评测与分析。</strong> 作者一共评了21个模型，从中提炼出对提升长上下文推理能力有价值的洞见。</p>
+<p>关于模型数量，这里需要给读者提个醒：<strong>正文说评测了6个闭源模型 + 15个开源模型（共21个），但论文附录A的文字里又写成&#x27;17个开源模型&#x27;，前后表述不一致。</strong> 从附录Table 4逐行列出的模型清单来看，实际是6闭源+15开源=21个。<strong>读者遇到这个数字打架时，以Table 4的明细为准即可。</strong></p>
+<p>值得强调的是这套方法的一个巧妙之处：<strong>同一道短题可以生成不同长度的长题版本。</strong> 这就好比同一道菜可以做成大份、中份、小份，让研究者能在细粒度上观察&#x27;随着上下文变长，模型表现如何变化&#x27;，这正是评测长上下文能力最想看到的曲线。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5079d01e_img_1.png" alt="一张流程概念图，展示一颗小种子（代表短问题）经过自动化管线后长成一棵大树（代表长上下文问题），管线上标注三个环节&amp;#x27;分解、扩写、混入无关段落&amp;#x27;，右侧用刻度尺标出8K/16K/32K/64K/128K表示可控长度，简洁科技风" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张流程概念图，展示一颗小种子（代表短问题）经过自动化管线后长成一棵大树（代表长上下文问题），管线上标注三个环节&amp;#x27;分解、扩写、混入无关段落&amp;#x27;，右侧用刻度尺标出8K/16K/32K/64K/128K表示可控长度，简洁科技风</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三大贡献：新基准LongReason、自动合成算法、21个模型的大规模评测分析</span> | <span class="highlight-tag">选用多项选择题以规避Rouge/F1和'大模型当判官'的评分误差</span> | <span class="highlight-tag">同一短题可合成多种长度版本，支持细粒度观察性能随长度的变化曲线</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">794道多选题：阅读理解280 + 逻辑推理347 + 数学应用题167</span> | <span class="data-tag">评测21个模型：6个闭源（GPT/Gemini/Claude三家）+ 15个开源（3B到123B，声称窗口8K到2M）</span> | <span class="data-tag">注意：附录A正文写'17个开源模型'，与Table 4的15个不一致，应以Table 4明细为准</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                基准构建方法：从短题到长题的四步'注水'流水线
+            </h3>
+            <div class="section-content"><p>这一节是全文的技术核心。作者的核心思路可以用一个生活化的类比来理解：<strong>你有一道简短的应用题，现在要把它&#x27;注水&#x27;成一篇长文，让关键线索散落在文章各处，同时保证这道题的逻辑和答案一点都不变。</strong> 整个流程分四步。</p>
+<p><strong>第一步：收集并清洗短题（做种子库）。</strong></p>
+<p>作者先请人工标注员从网上收集短推理题，再用大模型改写清洗，避免&#x27;数据污染&#x27;（也就是模型在训练时可能已经背过原题）。为了保证每道题真的需要&#x27;推理&#x27;而不是常识就能答，他们用大模型评估每道题标准解法需要几步推理，<strong>只保留至少需要2步推理的题目</strong>，把那些一眼就能答的常识题过滤掉。</p>
+<p><strong>第二步：把短题拆成&#x27;背景+提问&#x27;。</strong></p>
+<p>对每道短题，让大模型把它拆成一段背景上下文 C 和一个最终提问 I，记作 Q=(C, I)。这里有个关键设计：<strong>提问 I 里必须埋一个&#x27;指路标&#x27;</strong>，比如故事里某个人物的名字、地点或事件名（例子里是&#x27;Jack父亲的年龄&#x27;配上&#x27;在一个阳光明媚的下午&#x27;这样的时间线索）。为什么？因为背景待会儿会被打散埋进一大堆无关文字里，提问必须能&#x27;认出&#x27;它对应的是哪段背景。为保证质量，这一步还加了&#x27;自我核验&#x27;——让模型检查拆解后的题目是否和原题意思一致。作者发现<strong>超过99.34%的题目能在5次采样内成功拆解</strong>。</p>
+<p><strong>第三步：把背景&#x27;扩写&#x27;成多个独立段落。</strong></p>
+<p>这是&#x27;注水&#x27;的关键动作。大模型先分析背景 C 里有哪些关键信息点，然后为每个信息点单独生成一段完整、独立的段落。这样原本一段紧凑的背景就被拆散成 C_expanded = (C₁, C₂, ...) 多个片段，每段都保留了与提问相关的关键词。<strong>这么做的目的很明确：逼模型在长文里跨越不同位置去搜集、聚合关键信息再推理</strong>，而不是集中读一段就行。同样加了自我核验，<strong>超过94.67%的背景能在5次采样内成功扩写</strong>。</p>
+<p>（小提示：原文这一段落几乎重复出现了两次，且扩写结果的下标符号一处写作 C′ᵢ、另一处写作 Cⁱ_e，属于排版遗留的符号不统一，读者不必纠结，两者指的是同一个东西。）</p>
+<p><strong>第四步：混入无关段落，拼成最终长题。</strong></p>
+<p>最后，把扩写出的每个片段随机插进一堆&#x27;无关段落&#x27;里。这些无关段落取自The Pile语料，并用大模型改写过，目的是<strong>让干扰段落的文风和真实片段尽量一致</strong>，避免模型靠&#x27;文风突兀&#x27;就能一眼认出哪段是关键。全部数据的合成与核验都用GPT-4完成。</p>
+<p>最终每道题都有多个版本：原始短题（Q-O）、扩写版（Q-E），以及8K到128K的各种长度版本。理论上，只要继续加无关段落，长度可以无限延伸——这一点和NIAH的思路一脉相承。</p>
+<p>下面这个具体例子能帮你直观理解：一道关于&#x27;Jack父亲年龄&#x27;的原题，被拆成背景段和提问，提问里保留&#x27;Jack父亲的年龄&#x27;和&#x27;一个阳光明媚的下午&#x27;这样的线索钩子；背景被扩写成多个独立材料，再与无关段落混合成最终的长题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心思路：把短题'注水'成长文，让线索散落各处，但严格保持原题逻辑和答案不变</span> | <span class="highlight-tag">四步流水线：收集清洗短题 → 拆成背景+提问 → 背景扩写成多段 → 混入无关段落</span> | <span class="highlight-tag">两大巧妙设计：提问里埋'指路标'关键词确保可定位；无关段落用GPT改写文风以防被一眼识破</span> | <span class="highlight-tag">全流程加'自我核验'保证扩写后与原题意思一致，拆解成功率>99%，扩写成功率>94%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">只保留至少需要2步推理的题目，过滤掉常识题</span> | <span class="data-tag">问题拆解：5次采样内成功率超过99.34%</span> | <span class="data-tag">背景扩写：5次采样内成功率超过94.67%</span> | <span class="data-tag">采样温度0.7，每步最多生成5个候选，只保留通过自我核验的版本</span> | <span class="data-tag">无关段落取自The Pile语料并用GPT改写文风；全部合成与核验用GPT-4，总成本低于200美元</span></div>
+            <div class="sec-formulas"><div class="formula-item">Q = (C, I)：一道推理题可分解为背景上下文C与最终提问I</div><div class="formula-item">Q_long = (C_long, I)：长上下文版本的题目</div><div class="formula-item">C_expanded = (C₁, C₂, ...)：背景被扩写为多个独立片段（原文下标符号有C′ᵢ与Cⁱ_e两种写法，属排版不统一，含义相同）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据集统计与实验设置：考什么、用谁考、怎么考
+            </h3>
+            <div class="section-content"><p><strong>数据集规模。</strong> LongReason最终有794道多选题，分布为：阅读理解280道、逻辑推理347道、数学应用题167道。所有题都至少需要2步推理，推理步数从2步到10步以上不等，<strong>平均推理步数为4.47步</strong>。推理步数的分布见Figure 3，可以看到大部分题目集中在2到5步之间。</p>
+<p><strong>评测哪些模型。</strong> 作者选了21个支持长窗口的代表性模型：</p>
+<ul class="md-list">
+<li>6个闭源模型，来自三大家族——GPT（GPT-4o、GPT-4o mini）、Gemini（1.5 Pro、1.5 Flash）、Claude（3.5 Sonnet、3.5 Haiku）；</li>
+<li>15个开源模型，规模从3B到123B，声称的上下文长度从8K到2M，涵盖Llama、Mistral、Qwen、Phi、GLM等系列，既有稠密模型也有MoE（混合专家）架构。</li>
+</ul>
+<p><strong>推理配置。</strong> 开源模型用vLLM推理框架（能高效管理KV缓存），在8张A100 GPU上用bfloat16精度、贪心解码（temperature=0）运行。</p>
+<p><strong>怎么出题、怎么评分。</strong> 每道题都会构造多个版本：原始版、扩写版，以及8K/16K/32K/64K/128K的长版本。输入采用统一的&#x27;零样本思维链&#x27;（zero-shot CoT）模板——<strong>默认把背景放前面、提问放后面</strong>（即提问在整段上下文的末尾）。评分方式很朴素：找到模型输出里&#x27;the answer is&#x27;后面的第一个字母，和标准答案对比算准确率。</p>
+<p>这里埋一个伏笔：<strong>提问放在背景后面只是默认设置，提问的位置本身其实是后文的一个消融变量。</strong> 后面第6节会专门比较&#x27;提问放前面&#x27;和&#x27;提问放后面&#x27;哪个更难，届时你会发现位置对成绩影响不小。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">794题分三类，平均推理步数4.47步，多数题在2到5步之间</span> | <span class="highlight-tag">21个模型横跨闭源三大家族和开源多系列，规模3B到123B</span> | <span class="highlight-tag">统一用零样本思维链模板，默认提问放在背景之后，评分靠提取'the answer is'后的字母</span> | <span class="highlight-tag">提问位置是默认设置也是后文消融变量，为第6节埋下伏笔</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">任务分布：阅读理解280 + 逻辑推理347 + 数学应用题167 = 794</span> | <span class="data-tag">推理步数2到10+，平均4.47步</span> | <span class="data-tag">长度档位：8K/16K/32K/64K/128K，外加Q-O原始版与Q-E扩写版</span> | <span class="data-tag">推理硬件：8×NVIDIA A100，bfloat16，贪心解码temperature=0，开源模型用vLLM</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                主要实验结果：几乎所有模型都随长度掉分
+            </h3>
+            <div class="section-content"><p>Table 2是全文的实证心脏。看完这张表，最直接的结论是：<strong>几乎所有模型都会随上下文变长而明显掉分，哪怕是最强的闭源模型也躲不开某些阶段的下滑。</strong></p>
+<p>先看几个关键现象：</p>
+<p><strong>现象一：从原题（Q-O）到扩写版（Q-E），几乎所有模型立刻掉分。</strong> 注意，Q-E这一步还没加任何无关段落，只是把背景&#x27;注水&#x27;扩写。就连表现最好的Gemini-1.5 Pro，也从90.42%掉到84.11%——<strong>连天花板模型在&#x27;注水第一步&#x27;都会掉6个百分点。</strong> 这说明单是&#x27;把信息拆散、拉长表述&#x27;本身，就足以给模型的推理制造麻烦。GPT-4o同样从90.42%掉到85.62%，Claude-3.5 Sonnet从84.36%掉到78.18%。</p>
+<p>为排除&#x27;是不是扩写把题目改坏了&#x27;的疑虑，作者人工检查了Gemini-1.5 Pro的20个失败案例（原题答对、扩写后答错），<strong>发现只有3例是扩写引入了歧义或错误</strong>，其余都是模型自身的推理失误。类似地，从Q-E到8K版本再掉分时，20个失败案例里只有2例是加入的无关信息导致的。<strong>换句话说，掉分主要怪模型推理不稳，而不是题目造得差。</strong></p>
+<p><strong>现象二：闭源模型里Gemini-1.5 Pro最稳。</strong> 它从8K扩到128K几乎没怎么掉（8K是77.81%，128K还有78.81%），长上下文表现明显领先其他闭源模型。</p>
+<p><strong>现象三：开源模型整体落后，且有&#x27;断崖&#x27;。</strong> 最好的开源模型Qwen2.5-72B，从64K到128K一下掉了5.05个百分点。更极端的是Mistral Large 2，在128K时直接输出空回复、得分归零。Phi-3.5-mini也在128K时从45.40%骤降到24.97%（接近随机水平25.21%）。</p>
+<p><strong>现象四：模型越小越差，但掉分速度相近。</strong> Figure 4展示了Qwen2.5系列从7B到72B的曲线：所有尺寸的模型随长度增加的下降速率差不多，只是小模型整体线更低——<strong>小模型差主要差在推理能力本身弱，即使在短上下文场景也不行。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">几乎所有模型随上下文变长而明显掉分，连最强闭源模型也不能完全幸免</span> | <span class="highlight-tag">仅从原题到扩写版（未加干扰）就普遍掉分，连Gemini-1.5 Pro也从90.42%降到84.11%</span> | <span class="highlight-tag">人工核查证实掉分主因是模型推理不稳，而非合成题目质量差</span> | <span class="highlight-tag">Gemini-1.5 Pro是最稳的闭源模型；开源模型整体落后且在128K处易出现断崖式崩溃</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Gemini-1.5 Pro：Q-O 90.42% → Q-E 84.11%，8K→128K几乎不掉（77.81%→78.81%）</span> | <span class="data-tag">GPT-4o：Q-O 90.42% → Q-E 85.62%；Claude-3.5 Sonnet：84.36% → 78.18%</span> | <span class="data-tag">20个Gemini失败案例中仅3例因扩写引入歧义/错误，Q-E→8K仅2例因无关信息</span> | <span class="data-tag">Qwen2.5-72B 从64K到128K下降5.05%；Mistral Large 2在128K输出空回复得0分；Phi-3.5-mini在128K从45.40%骤降到24.97%</span> | <span class="data-tag">随机基线25.21%；Qwen2.5各尺寸下降速率相近，小模型整体更低</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                深入分析：提问放哪里、线索散不散，都会左右成绩
+            </h3>
+            <div class="section-content"><p>如果说排行榜告诉你&#x27;谁强谁弱&#x27;，那这一节的深入分析告诉你&#x27;为什么会掉分&#x27;。作者挖出了两个超越分数的关键发现。</p>
+<p><strong>发现一：提问放在开头还是结尾，结果差很多（Table 3）。</strong></p>
+<p>作者做了个消融实验：I-L表示提问放在背景&#x27;之后&#x27;（Last，即末尾，也是默认设置），I-F表示提问放在背景&#x27;之前&#x27;（First，开头）。结果三个模型都对提问位置很敏感：</p>
+<ul class="md-list">
+<li><strong>Gemini-1.5 Pro</strong>：提问放末尾时表现出色（128K下78.81%），但放开头时明显吃力（128K下I-F仅66.71%），差了12个百分点。</li>
+<li><strong>GPT-4o</strong>：短上下文下两种放法差不多，但随着长度增加，提问放开头（I-F）的表现急剧下滑——128K下I-L是73.39%，I-F只有65.95%。</li>
+<li><strong>Claude-3.5 Sonnet</strong>：8K下I-L 73.01% / I-F 68.60%，到128K时I-L 65.95% / I-F 66.20%——它在长上下文下两种放法反而接近，但整体水平低于前两者。</li>
+</ul>
+<p><strong>为什么提问放前面更难？</strong> 直觉上，如果提问放在最前面，模型读到关键背景时，得一直&#x27;记着&#x27;前面问了什么，等于要在读长文的全程都保持对目标的注意力。而提问放末尾时，模型是&#x27;带着刚看完的问题&#x27;回头利用记忆，负担轻一些。</p>
+<p>更深一层，这可能与Transformer的两个机制有关（作者未展开，这里作为假设性解释）：一是<strong>旋转位置编码RoPE</strong>——它对相对位置的建模会随距离衰减，提问放开头意味着它与末尾大量背景的相对距离被拉到最大，位置信号更弱；二是<strong>注意力衰减</strong>——模型对&#x27;近处&#x27;token的注意力往往更强，提问在开头时，等模型读到末尾早已&#x27;注意力稀释&#x27;，很难再牢牢盯住开头那个问题。<strong>这两点合起来，或许能解释为何&#x27;提问在前&#x27;在长上下文下更容易崩。</strong></p>
+<p><strong>发现二：线索散开比线索聚在一起更难（Figure 5）。</strong></p>
+<p>作者比较了两种版本：单跳（single-hop，所有线索堆在一起）和多跳（multi-hop，线索散落全文，也就是LongReason的标准形式）。结果发现：</p>
+<ul class="md-list">
+<li>在阅读理解上，Gemini和Claude都表现不错；</li>
+<li>但在逻辑和数学上，<strong>Claude 3.5明显不如Gemini</strong>；</li>
+<li>而且对这两类题，<strong>当线索被打散分布时，Claude的表现比线索聚在一起时差很多。</strong> 这直接印证了LongReason&#x27;把背景扩写成多段并散开&#x27;这个设计的价值——它确实考出了模型&#x27;跨位置聚合信息&#x27;的短板。</li>
+</ul>
+<p><strong>错误案例分析。</strong> 作者随机抽查了Gemini-1.5 Pro在128K上的20个错误案例，发现<strong>只有3例是因为漏掉了背景里的关键信息，其余都是纯粹的推理错误。</strong> Figure 6给出一个典型例子：同一道题，短版本模型推理正确，长版本却推错了，关键分歧就在推理链的某一步。<strong>这再次说明：长上下文的挑战主要不在&#x27;找不到信息&#x27;，而在&#x27;找到了也想不对&#x27;。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">提问位置显著影响成绩：三个模型都对'提问放开头(I-F) vs 放末尾(I-L)'敏感</span> | <span class="highlight-tag">提问放开头更难，可能与RoPE位置编码随距离衰减、注意力对近处token更强这两个机制有关（假设性解释）</span> | <span class="highlight-tag">线索散开的多跳版本比线索聚在一起的单跳版本更难，Claude在逻辑/数学题上尤其吃亏</span> | <span class="highlight-tag">错误分析显示长上下文的瓶颈主要是'推理错'而非'找不到信息'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 3（128K）：GPT-4o I-L 73.39% / I-F 65.95%；Gemini-1.5 Pro I-L 78.81% / I-F 66.71%；Claude-3.5 Sonnet I-L 65.95% / I-F 66.20%</span> | <span class="data-tag">Table 3（8K）：Claude-3.5 Sonnet I-L 73.01% / I-F 68.60%，随长度增加两者趋近</span> | <span class="data-tag">20个Gemini-1.5 Pro在128K的错误案例中，仅3例因漏掉关键背景信息，其余为推理错误</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论与局限：诚实标注这把'尺子'量不到的地方
+            </h3>
+            <div class="section-content"><p><strong>结论。</strong> 作者用LongReason评了21个模型、覆盖8K到128K的长度区间，得出的核心判断很干脆：<strong>现有大模型在&#x27;稳健的长上下文推理&#x27;上仍有很大提升空间。</strong> 即便是最强的模型，也会在某些环节掉分、对提问位置敏感、在线索散开时吃力。</p>
+<p>更重要的是方法论层面的贡献：<strong>这套&#x27;上下文扩展&#x27;的合成思路，用很低的成本（不到200美元）就造出了任意长度、逻辑可控、任务多样的长文推理题</strong>，为社区提供了一把比&#x27;大海捞针&#x27;更能量出真本事的尺子。</p>
+<p><strong>局限。</strong> 作者很诚实地指出了两条边界，也为后续工作指明了方向：</p>
+<p><strong>局限一：还不能考&#x27;很多步&#x27;的复杂推理。</strong> 目前LongReason的题平均只需4.47步推理，还无法充分暴露模型在&#x27;需要几十步推理 + 长上下文&#x27;这种硬骨头上的表现。<strong>后续可以怎么改进？</strong> 一个自然的思路是：不再从单道短题扩写，而是把多道相互依赖的短题串成一条长推理链——比如让第二题的答案依赖第一题的结论，逐级堆叠，从而合成需要十几步甚至几十步的深推理题，同时依然保持长度可控。</p>
+<p><strong>局限二：还不考&#x27;必须通读全文&#x27;的任务。</strong> 和大多数现有工作一样，LongReason的题都源自短题，只需读上下文的一小部分就能答。<strong>后续可以怎么改进？</strong> 可以设计需要全局理解的任务，比如&#x27;统计整篇文档中出现了几次某类事件&#x27;、&#x27;把散落全文的多条线索全部汇总后才能得出结论&#x27;——让模型无法靠局部检索取巧，真正逼它&#x27;读完并整合整篇&#x27;。</p>
+<p><strong>总的来说</strong>，LongReason的价值不仅在于给出了一份排行榜，更在于它提供了一个可控、可扩展、可诚实认清边界的评测范式。它清楚地告诉我们：模型能&#x27;读&#x27;很长，但离&#x27;读懂并想对&#x27;还有距离。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5079d01e_img_2.png" alt="一张展望示意图，一把标着刻度的尺子正在测量一叠越来越厚的文档，尺子旁边用问号标出两个待补的缺口&amp;#x27;几十步深推理&amp;#x27;和&amp;#x27;需通读全文的任务&amp;#x27;，整体为简洁的概念插画风格，暖色调" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张展望示意图，一把标着刻度的尺子正在测量一叠越来越厚的文档，尺子旁边用问号标出两个待补的缺口&amp;#x27;几十步深推理&amp;#x27;和&amp;#x27;需通读全文的任务&amp;#x27;，整体为简洁的概念插画风格，暖色调</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心结论：现有大模型在稳健的长上下文推理上仍有很大提升空间</span> | <span class="highlight-tag">方法贡献：低成本（<200美元）合成任意长度、可控、多样的长文推理题</span> | <span class="highlight-tag">局限一（步数浅，平均4.47步）：可通过串联多道相互依赖的短题合成深推理链改进</span> | <span class="highlight-tag">局限二（无需通读全文）：可设计计数、全局汇总类任务，逼模型真正读完整合全文</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测覆盖21个模型、8K到128K长度区间</span> | <span class="data-tag">数据集平均推理步数仅4.47步，属'少步推理'范畴</span> | <span class="data-tag">所有题目源自短题，只需读上下文的小部分即可作答</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>LongReason的核心创新是'上下文扩展'：把短推理题拆成背景+提问，将背景扩写成多段并散入无关段落，从而低成本合成任意长度、逻辑不变的长文推理题</li>
+<li>21个模型几乎全部随上下文变长而掉分，连Gemini-1.5 Pro在'注水第一步'（Q-O→Q-E）也从90.42%降到84.11%</li>
+<li>掉分主因是模型推理不稳，而非合成题目质量差——人工核查失败案例佐证了这一点</li>
+<li>提问位置很关键：放在背景开头(I-F)比放末尾(I-L)更难，可能与RoPE位置衰减和注意力对近处token更强有关</li>
+<li>线索散开的多跳题比线索聚合的单跳题更难，Claude在逻辑/数学题上尤其吃亏，印证了'跨位置聚合信息'是真短板</li>
+<li>该基准诚实标注了两条边界：尚不考很多步的复杂推理，也不考必须通读全文的任务</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法论优雅且经济：用GPT-4合成全部数据总成本不到200美元，却能生成任意长度、逻辑可控、任务多样的题目，兼顾了真实性与可控性</li>
+<li class="strength-item">评分设计严谨：采用多选题避免Rouge/F1和'大模型当判官'的评分噪声，结论更可信</li>
+<li class="strength-item">质量控制到位：每一步都有自我核验，拆解成功率>99%、扩写成功率>94%，并用人工核查失败案例排除'题目造坏'的干扰</li>
+<li class="strength-item">分析有深度：不止给排行榜，还通过提问位置、单跳/多跳、错误归因三个消融揭示了掉分的内在原因</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">推理深度有限：平均仅4.47步，难以评估几十步深推理与长上下文叠加的极端场景</li>
+<li class="weakness-item">任务不需通读全文：所有题源自短题、只需读小部分上下文，未覆盖全局汇总/计数类任务</li>
+<li class="weakness-item">原文存在若干表述与排版瑕疵：正文与附录对开源模型数量15/17不一致（应以Table 4为准），扩写符号C′ᵢ与Cⁱ_e不统一，且方法段落有重复</li>
+<li class="weakness-item">对'提问位置敏感''线索散开更难'等现象主要给出直觉解释，缺乏结合注意力/位置编码的机制性实证验证</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长上下文能力评测提供了一把比NIAH更能区分真本事的尺子，NIAH接近满分而LongReason普遍掉分说明后者更具挑战性</li>
+<li class="question-item">'提问位置敏感'提示实际应用中prompt设计应把关键问题尽量靠近相关上下文，或放在末尾</li>
+<li class="question-item">'长上下文瓶颈在推理而非检索'的发现，指引后续模型改进应聚焦跨位置信息聚合与长程推理稳定性，而非单纯扩大窗口</li>
+<li class="question-item">上下文扩展这一合成范式可推广，未来可用于构造深推理链和全局理解任务，弥补当前两条局限</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完成度很高的阅读报告，结构清晰、数据准确、讲解生动且分析深入，仅在个别重叠内容的区分、竞品基准讨论和少量量化细节上有提升空间，无需大幅返工。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份完整、准确、极具批判意识的高质量阅读报告，尤其在识别原文瑕疵和区分不同分析条件上表现突出；主要提升空间在补齐个别数据点和加深机制性分析。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">报告完整准确、结构清晰、类比生动，且主动标注原文瑕疵并提出延伸改进，质量优秀；主要改进方向是更清晰地区分原文内容与报告推断，并适度深化对反常现象的追问。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:52
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

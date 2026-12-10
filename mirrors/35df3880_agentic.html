@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>灵犀解读 | FineWeb数据集：为大规模高质量文本数据精炼网络内容</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦄</text></svg>">
+<!-- Open Graph meta tags -->
+<meta property="og:title" content="灵犀解读 | FineWeb数据集：为大规模高质量文本数据精炼网络内容">
+<meta property="og:description" content="开源发布15万亿token的FineWeb及1.3万亿token的FineWeb-Edu数据集，并系统消融记录了全部数据处理设计决策。">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="灵犀解读 | FineWeb数据集：为大规模高质量文本数据精炼网络内容">
+<meta name="twitter:description" content="开源发布15万亿token的FineWeb及1.3万亿token的FineWeb-Edu数据集，并系统消融记录了全部数据处理设计决策。">
+<meta name="twitter:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="description" content="开源发布15万亿token的FineWeb及1.3万亿token的FineWeb-Edu数据集，并系统消融记录了全部数据处理设计决策。">
+<link rel="stylesheet" href="../static/katex.min.css">
+<script defer src="../static/katex.min.js"></script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  /* fonts loaded via link tag below */
+
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #c084fc;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --accent-purple: #c084fc;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-agentic: linear-gradient(135deg, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(192, 132, 252, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(192, 132, 252, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🦄';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #e0c3fc 50%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-agentic);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(192,132,252,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(192, 132, 252, 0.12);
+    border: 1px solid rgba(192, 132, 252, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-agentic);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p {
+    margin-bottom: 12px;
+  }
+
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .section-content em {
+    color: var(--accent-orange);
+    font-style: italic;
+  }
+
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+
+  .section-content ul.md-list {
+    list-style: none;
+  }
+
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+
+  .section-content ol.md-list {
+    list-style: decimal;
+    list-style-position: outside;
+  }
+
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .section-content .code-block code {
+    background: none;
+    padding: 0;
+  }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .section-content .md-table th {
+    background: rgba(192, 132, 252, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  .section-content .md-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .section-content .md-table tr:hover td {
+    background: rgba(192, 132, 252, 0.05);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+
+  .takeaways-box ul {
+    list-style: none;
+  }
+
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+
+  .takeaways-box li:last-child {
+    border-bottom: none;
+  }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .analysis-box ul {
+    list-style: none;
+  }
+
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .iter-item:last-child { border-bottom: none; }
+
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  /* Markdown content */
+  .md-content { line-height: 1.9; }
+  .md-content p { margin-bottom: 0.8em; }
+  .md-content strong { color: var(--accent-cyan); font-weight: 600; }
+  .md-content em { color: var(--accent-orange); font-style: italic; }
+  .md-content code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .md-content pre {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+  .md-content pre code { background: none; padding: 0; }
+  .md-content ul, .md-content ol { margin: 0.5em 0 0.5em 1.5em; }
+  .md-content li { margin-bottom: 0.3em; }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">灵犀解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">FineWeb数据集：为大规模高质量文本数据精炼网络内容</div>
+  <div class="hero-meta">Guilherme Penedo, Hynek Kydlíček, Loubna Ben Allal, Anton Lozhkov, Margaret Mitchell, Colin Raffel, Leandro Von Werra, Thomas Wolf（Hugging Face） | NeurIPS 2024 Datasets and Benchmarks Track / arXiv:2406.17557v2</div>
+  <div>
+    <span class="hero-type">学术论文（数据集论文/NeurIPS Datasets and Benchmarks Track）</span>
+    <span class="tag">LLM预训练</span> <span class="tag">数据集构建</span> <span class="tag">Common Crawl</span> <span class="tag">数据去重与过滤</span> <span class="tag">教育内容筛选</span> <span class="tag">开源数据</span>
+  </div>
+  <div class="hero-sentence">开源发布15万亿token的FineWeb及1.3万亿token的FineWeb-Edu数据集，并系统消融记录了全部数据处理设计决策。</div>
+  <a class="source-link" href="https://arxiv.org/abs/2406.17557" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>内容解读</h2>
+  <p class="section-desc">AI 自主规划的 9 个主题板块</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><p>大语言模型（LLM）的性能高度依赖预训练数据的<strong>质量与规模</strong>。然而，如Llama 3、Mixtral等前沿开源LLM虽公开了模型参数，其预训练数据集却并未公开，构建方法也鲜有文档记录，业界往往将数据集构建策略视为核心商业机密。这种现状导致专有知识与公共知识之间的差距不断扩大，开源社区难以获得高质量的大规模预训练数据及其构建方法论。</p>
+<p>本文旨在弥合这一差距，开发并发布<strong>FineWeb系列数据集</strong>。具体而言，作者首先引入FineWeb——一个源自96个Common Crawl快照、总量达15万亿token的文本数据集，其规模足以训练一个参数量<strong>超过5000亿（500 billion）</strong>的Chinchilla最优模型。FineWeb的配方包含一套有原则的过滤启发式选择与调优策略，从过往工作的50余个候选过滤器中筛选出一小组高效过滤器，并深入探索了不同去重策略与粒度对性能的影响。</p>
+<p>此外，受近期关于在教育数据上训练LLM的工作启发，作者还引入了FineWeb-Edu——从FineWeb中筛选出的1.3万亿token教育内容子集。两个数据集均以宽松的ODC-By许可发布，同时开源了数据处理库datatrove及消融实验中训练的全部模型。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">开源社区面临高质量大规模预训练数据集及其构建文档双重缺失的问题</span> | <span class="highlight-tag">FineWeb规模足以训练超过5000亿参数的Chinchilla最优模型</span> | <span class="highlight-tag">同时开源数据集、数据处理代码库datatrove及全部消融模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FineWeb：15万亿token，源自96个Common Crawl快照</span> | <span class="data-tag">FineWeb-Edu：1.3万亿token教育内容</span> | <span class="data-tag">可训练超过5000亿参数的Chinchilla最优模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                相关工作与Web数据集综述
+            </h3>
+            <div class="section-content"><p>本文聚焦于自回归Transformer LLM的预训练数据构建。虽然书籍、维基百科、研究论文等都曾被用作预训练来源，但<strong>网络文本</strong>（从公开互联网网页抓取的文本）因其规模优势成为最常见选择。由于自建大规模网络爬虫成本高昂，多数LLM预训练数据集都基于自2007年持续运行、已产出100个快照（PB级数据）的<strong>Common Crawl</strong>构建。</p>
+<p>网络文本包含大量&#x27;非自然&#x27;语言（样板文本、乱码等）以及重复内容，二者均会损害模型性能。作者随后系统回顾了已有公开数据集的过滤与去重方案，可归纳为一个&#x27;共性—差异谱系&#x27;：<strong>语言识别</strong>上多数采用fastText（OSCAR、CC-100、RefinedWeb、Dolma），少数用langdetect（C4）或pycld2（Pile-CC）；<strong>去重粒度与匹配方式</strong>上则从行级哈希（OSCAR）、段落级（CC-100）、三行窗口（C4），到模糊MinHash（Pile-CC、RefinedWeb、SlimPajama）、SimHash（ROOTS）、精确子串（RefinedWeb）及Bloom过滤器（Dolma、RedPajama v2）各不相同；<strong>质量分类</strong>上，RedPajama用分类器区分维基百科级内容与随机CC样本，Pile-CC则用分类器对齐WebText风格。</p>
+<p>简言之，各数据集的核心差异集中在<strong>去重粒度、模糊/精确匹配方式、是否使用质量分类器</strong>三个维度上。闭源模型报告中，WebText（GPT-2）筛选Reddit高karma链接页面，GPT-3数据集用WebText/维基/书籍训练的分类器过滤并MinHash去重，MassiveText（Gopher）则结合SafeSearch与基于文档内容的启发式过滤。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">网络文本是最常见的预训练来源，Common Crawl是主流基础</span> | <span class="highlight-tag">各数据集差异可归纳为去重粒度、模糊/精确匹配、质量分类器三个维度</span> | <span class="highlight-tag">过滤过少保留噪声、过滤过多则数据不足，需平衡权衡</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Common Crawl自2007年运行，已产出100个快照（PB级）</span> | <span class="data-tag">回顾数据集包括OSCAR、C4、CC-100、The Pile、ROOTS、RedPajama、SlimPajama、RefinedWeb、Dolma等十余个</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                实验方法与消融设置
+            </h3>
+            <div class="section-content"><p>FineWeb的设计以<strong>经验主义</strong>为主导：作者在流水线的每个阶段执行一系列&#x27;数据消融&#x27;实验来测试不同方法。所有消融遵循迭代式数据集构建流程，即每一小节的基线模型仅包含前序小节的处理步骤。</p>
+<p>在评估框架上，作者训练的消融模型除训练数据外完全相同（相同参数量、架构超参数、等量随机采样token），并在同一组下游benchmark上评估。为降低随机数据子集选择对评分的影响，每个数据版本训练<strong>两个</strong>模型（不同随机子集、不同初始化种子），比较平均分。</p>
+<p>技术栈方面，训练使用开源的<strong>nanotron</strong>库，评估使用开源的<strong>lighteval</strong>库——这两个工具连同datatrove数据处理库一并公开，构成了完整可复现的开源工具链，是本工作可复现性的重要保障。消融模型均为1.71B参数，采用Llama架构，序列长度2048，全局批大小约200万token，使用GPT-2分词器。过滤消融在约280亿token（该模型规模的Chinchilla最优训练量）上进行，部分去重消融及累积性能确认在3500亿token上进行。</p>
+<p>评估benchmark的选择标准为：不同随机样本间评分方差小、训练中评分单调（或近似单调）提升、且高于随机基线。最终选定CommonSense QA、HellaSwag、OpenBook QA、PIQA、SIQA、WinoGrande、ARC和MMLU（大型benchmark截断至1000样本）。总计训练超过70个模型，估计消耗约8万H100 GPU小时。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">以'数据消融'经验方法论驱动全部设计决策</span> | <span class="highlight-tag">每个数据版本训练两个模型取平均，降低随机性影响</span> | <span class="highlight-tag">nanotron、lighteval、datatrove三大工具链全部开源，保障可复现性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">消融模型：1.71B参数，Llama架构，序列长度2048，批大小约200万token</span> | <span class="data-tag">过滤消融：约280亿token；去重消融：3500亿token</span> | <span class="data-tag">共训练70+模型，约8万H100 GPU小时</span> | <span class="data-tag">benchmark：CommonSense QA、HellaSwag、OpenBook QA、PIQA、SIQA、WinoGrande、ARC、MMLU</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                FineWeb流水线：文本抽取与基础过滤
+            </h3>
+            <div class="section-content"><p><strong>文本抽取（Text extraction）</strong>：Common Crawl提供WARC（原始HTML及请求元数据）和WET（纯文本）两种格式。虽然WET文件常被作为起点，但作者发现其保留了过多的样板文本和菜单文本。因此作者改用开源的<strong>trafilatura</strong>库从WARC文件中提取文本，经视觉检查其提取质量优于其他库（更少样板与菜单文本）。图1的280亿token消融显示，基于WARC+trafilatura提取的文本明显优于WET数据，因此后续所有实验均采用WARC数据。自定义抽取虽成本较高，但对模型性能有实质提升。</p>
+<p><strong>基础过滤（Base filtering）</strong>：作者以RefinedWeb的部分设置为起点：使用blocklist进行URL过滤以移除成人内容；应用fastText语言分类器仅保留英文得分≥0.65的文本；应用MassiveText的质量与重复过滤器（使用原始阈值）。将此过滤应用于全部96个快照的WARC文本后，经GPT-2分词得到约36万亿token。图2显示该基础过滤步骤带来了显著的性能提升。</p>
+<p>这两个步骤共同构成了FineWeb流水线的入口，为后续更精细的去重与启发式过滤奠定了数据基础。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">采用trafilatura从WARC提取文本，效果优于默认WET</span> | <span class="highlight-tag">基础过滤借鉴RefinedWeb：URL blocklist + fastText语言过滤 + MassiveText质量/重复过滤</span> | <span class="highlight-tag">基础过滤后得到约36万亿token并带来显著性能提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">fastText英文得分阈值 ≥ 0.65</span> | <span class="data-tag">基础过滤后约36万亿token（GPT-2分词）</span> | <span class="data-tag">WARC vs WET消融在28B token规模上进行</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                FineWeb流水线：去重与启发式过滤
+            </h3>
+            <div class="section-content"><p><strong>去重（Deduplication）</strong>：作者采用MinHash模糊去重，收集每个文档的5-grams，使用112个哈希函数分为14个桶（每桶8个哈希），目标为相似度≥75%的文档，并进行传递聚类（A-C、B-C为重复则A、B、C同簇），每簇随机保留一个文档。</p>
+<p>关键的反直觉发现在于去重粒度：<strong>全局去重（对全部96快照）</strong> 得到4万亿token，但在3500亿token子集上训练几乎未见提升，远低于RefinedWeb。进一步实验（图4）揭示：对最古老的2013-48快照，全局去重后被&#x27;保留&#x27;的10%数据（约31亿token）质量实际低于被&#x27;移除&#x27;的90%数据（171亿token）——保留数据包含更多广告、关键词堆砌和格式混乱文本。这是因为全局去重会上采样低质量数据。改用<strong>逐快照独立去重</strong>（各快照独立处理）后得到20万亿token，性能匹配RefinedWeb（图5）。作者假设：去重的主要收益来自移除跨所有快照的大型重复簇（数十万文档），而对簇内文档数量少于约100（即快照数量级）的小型重复簇继续去重反而有害。</p>
+<p><strong>C4过滤器（3.5节）</strong>：为超越C4在HellaSwag上的表现，作者测试了C4的启发式过滤。图6显示终止标点过滤器单独提升最大但移除约30% token；作者最终采用除终止标点过滤外的所有C4过滤器（其移除数据过多）。</p>
+<p><strong>自定义启发式过滤器（3.6节）</strong>：作者系统性地在高/低质量数据集（2013-48的独立/全局去重版本）上收集50余项统计指标，识别分布差异显著的指标并经histogram检验选定阈值，得到16个候选。经28B token消融最终选出3个最有效过滤器：行末标点比例≤0.12（移除10.14% token）、重复行字符占比≥0.1（移除12.47%）、短于30字符行占比≥0.67（移除3.73%）。三者合用共移除约22% token，聚合分提升约1%，最终以更少的数据移除量超越了C4。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">反直觉发现：全局去重会上采样低质量数据，逐快照独立去重效果更佳</span> | <span class="highlight-tag">去重主要收益来自移除大型重复簇（数十万文档），小簇去重反而有害</span> | <span class="highlight-tag">系统化设计启发式过滤器：从50余统计指标筛出16候选，最终选定3个高效过滤器</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MinHash：5-grams，112哈希函数，14桶×8哈希，相似度阈值75%</span> | <span class="data-tag">全局去重得4万亿token；逐快照独立去重得20万亿token</span> | <span class="data-tag">2013-48快照：保留数据约31亿token，移除数据约171亿token</span> | <span class="data-tag">三个自定义过滤器共移除约22% token，聚合分提升约1%</span></div>
+            <div class="sec-formulas"><div class="formula-item">行末标点比例 \le 0.12</div><div class="formula-item">重复行字符占比 \ge 0.1</div><div class="formula-item">短行(&lt;30字符)占比 \ge 0.67</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                FineWeb-Edu教育内容筛选
+            </h3>
+            <div class="section-content"><p>FineWeb-Edu采用了一种新兴技术：<strong>利用合成数据训练分类器识别教育内容</strong>。该技术曾用于Llama 3和Phi-3的非公开预训练数据集，但其在网络数据过滤上的大规模影响此前未被公开探索。</p>
+<p>构建流程：首先用<strong>Llama-3-70B-Instruct</strong>对来自CC-MAIN-2024-10快照的46万个随机网页按教育质量打分（0-5分）。作者发现Yuan等人提出的<strong>累加式评分</strong>（逐条评估标准、逐步构建分数）比固定单一评分效果更好，并特意提示模型聚焦小学/初中知识水平，以避免偏好arXiv等高技术性页面。</p>
+<p>随后，在<strong>Snowflake-arctic-embed-m</strong>嵌入模型之上训练线性回归分类器：用41万个合成标注微调20个epoch（学习率3e-4，冻结嵌入与编码层），在5万验证样本上选取F1最高的检查点。输出分数四舍五入为0-5整数，采用固定阈值分类。最终选定阈值<strong>3</strong>（在知识推理benchmark与HellaSwag等其他benchmark间取得最佳权衡），此时验证集F1达82%。对15万亿token应用分类器耗费6000 H100 GPU小时。</p>
+<p><strong>效果</strong>：在3500亿token的1.71B模型消融中，FineWeb-Edu超越FineWeb及所有其他开源网络数据集。MMLU从33%提升至37%（相对提升约12%），ARC从46%提升至57%（相对提升约24%）。在MMLU上，FineWeb-Edu仅用约1/10的token（380亿）即可匹配Matrix在3000亿token时的性能，充分展示了基于LLM标注训练分类器进行大规模数据过滤的有效性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">首次公开探索合成标注分类器在大规模网络数据过滤中的应用</span> | <span class="highlight-tag">采用累加式评分并聚焦中小学知识水平，避免偏好高技术性页面</span> | <span class="highlight-tag">FineWeb-Edu在MMLU上以约1/10 token匹配Matrix性能</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FineWeb-Edu：1.3万亿token</span> | <span class="data-tag">Llama-3-70B-Instruct标注46万网页（0-5分）</span> | <span class="data-tag">线性回归+Snowflake-arctic-embed-m，41万标注训练20 epoch，学习率3e-4</span> | <span class="data-tag">阈值3时验证集F1=82%</span> | <span class="data-tag">分类器应用于15万亿token耗费6000 H100 GPU小时</span> | <span class="data-tag">MMLU 33%→37%（+12%），ARC 46%→57%（+24%）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结果与数据集横向对比
+            </h3>
+            <div class="section-content"><p>作者验证了流水线中每个处理步骤都带来性能提升（图9）：相比基础过滤，依次叠加逐快照MinHash去重、C4过滤器、自定义启发式过滤器，性能逐步累积上升。为公开发布，数据集还进行了PII移除（匿名化邮箱和公开IP地址）。</p>
+<p>在横向对比（图10）中，作者将FineWeb与十余个常用公开网络数据集进行比较：RefinedWeb（500B）、C4（172B）、Dolma 1.6（3T）与1.7（1.2T）、The Pile（340B）、SlimPajama（627B）、去重版RedPajama2（20T）、Matrix英文CC部分（1.3T）、英文CC-100（70B）、Colossal-OSCAR（850B）。为公平比较，每个数据集随机采样3500亿token训练，不对任何单一快照上采样。</p>
+<p>结果显示，<strong>基础FineWeb已展现出强劲性能</strong>，而<strong>FineWeb-Edu在聚合任务上超越所有对比的开源数据集</strong>，进一步将聚合分提升约2%。这一横向对比从量化角度验证了作者数据处理设计选择的有效性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">流水线每一步（去重、C4过滤、自定义过滤）都提供累积性能提升</span> | <span class="highlight-tag">与十余个公开数据集横向对比，采样3500亿token公平比较</span> | <span class="highlight-tag">FineWeb-Edu超越所有对比开源数据集，聚合分再提升约2%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比数据集包括RefinedWeb(500B)、C4(172B)、Dolma、Pile(340B)、SlimPajama(627B)、RedPajama2(20T)、Matrix(1.3T)、CC-100(70B)、Colossal-OSCAR(850B)</span> | <span class="data-tag">统一采样3500亿token训练，不上采样任何单一快照</span> | <span class="data-tag">FineWeb-Edu将聚合分提升约2%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                主题分布、领域拟合与偏见分析
+            </h3>
+            <div class="section-content"><p><strong>主题分布（4.1节）</strong>：为考察教育分类器是否使数据集偏向特定主题，作者用sentence-transformers（all-MiniLM-L6-v2）嵌入各5万样本，经UMAP降至2D，再用DBSCAN聚类找出100个最密集主题簇（由Llama 3.1 70B标注）。结果显示，教育分类器<strong>强烈偏好</strong>&#x27;教育/学习/教学&#x27;和&#x27;历史/文化/政治&#x27;等主题，而<strong>下采样</strong>&#x27;商业/金融/法律&#x27;、&#x27;娱乐/电影/戏剧&#x27;和&#x27;地点/旅行/房地产&#x27;等。</p>
+<p><strong>领域拟合（4.2节）</strong>：作者在Paloma的各领域上评估两个数据集的宏平均困惑度（不做去污染）。FineWeb在广义网络来源（C4、mC4、Falcon、Dolma V1.5、RedPajama CC子集）及Twitter AAE、Manosphere、Gab、reddit、4chan上困惑度更低；FineWeb-Edu则在含维基百科（WikiText-103、M2D2 Wikipedia）、学术内容（M2D2 S2ORC、RedPajama Arxiv子集）及编程内容（100 PLs）上覆盖更好。</p>
+<p><strong>偏见分析（第5节）</strong>：语言模型会反映预训练数据中的偏见。作者聚焦英语国家中的&#x27;敏感/受保护&#x27;子群体。发现FineWeb相对过度呈现反映主导规范的词汇（如&#x27;man&#x27;、&#x27;christian&#x27;）。虽然性别、宗教、年龄子群体的偏见不算强烈，但最偏斜的关联出现在宗教词与亲密关系之间（如&#x27;christian dating&#x27;、&#x27;jewish singles&#x27;）。相比之下，FineWeb-Edu捕获的关联更少涉及亲密关系、更符合教育内容（如&#x27;man&#x27;关联&#x27;king&#x27;、&#x27;woman&#x27;关联&#x27;pregnancy&#x27;）。作者坦承偏见分析的方法细节尚不充分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">教育分类器偏好教育/历史主题，下采样商业/娱乐/旅行等主题</span> | <span class="highlight-tag">FineWeb擅长广义网络来源，FineWeb-Edu擅长维基/学术/编程内容</span> | <span class="highlight-tag">偏见分析发现宗教词与亲密关系存在最强偏斜关联</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">主题分析：各5万样本，UMAP+DBSCAN聚类为100个主题簇</span> | <span class="data-tag">领域拟合使用Paloma基准，宏平均困惑度评估6个检查点</span> | <span class="data-tag">偏见分析聚焦性别、宗教、年龄子群体</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                结论与局限性
+            </h3>
+            <div class="section-content"><p>本文开发并发布了FineWeb系列数据集，包括15万亿token的FineWeb和1.3万亿token的FineWeb-Edu，二者均通过一系列消融实验为文本抽取策略、去重流程和内容过滤器的选择提供了经验证据。数据集连同代码、处理库及全部消融模型一并公开发布。</p>
+<p>作者坦诚地讨论了<strong>局限性</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>数据来源单一</strong>——两个数据集完全由Common Crawl抓取的网络内容构成，加入书籍、语音转录等其他数据类型可能进一步提升性能；</li>
+<li><strong>实验规模受限</strong>——受计算约束，多数实验在较小规模进行，在更现实规模上设计数据集可提供更可靠的指导；</li>
+<li><strong>评估设置有限</strong>——评估仅限于学术benchmark，未进行指令微调或对齐，更贴近LLM实际使用模式的评估设置会更可靠。</li>
+</ol>
+<p>作者希望发布的数据集、代码和模型能够进一步推动关于高性能LLM预训练数据集构建的公共知识与发展。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">全部数据集、代码、处理库及消融模型公开发布，推动开源社区发展</span> | <span class="highlight-tag">坦诚讨论数据来源单一、实验规模受限、评估设置有限三大局限</span> | <span class="highlight-tag">指出加入书籍/语音等数据、更大规模实验、更贴近实用的评估为改进方向</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FineWeb 15万亿token，FineWeb-Edu 1.3万亿token</span> | <span class="data-tag">以ODC-By许可发布</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>通过'数据消融'经验方法论系统性地验证每一个数据处理设计决策，使数据集构建从'黑箱经验'走向可复现的科学流程</li>
+<li>去重粒度是反直觉的关键：全局去重会上采样低质量数据，逐快照独立去重反而效果更好，说明去重并非越彻底越好</li>
+<li>利用大模型合成标注训练轻量分类器筛选教育内容，可用约1/10的token量在MMLU上匹配对比数据集，显著提升知识推理能力</li>
+<li>完整开源数据集、处理代码库datatrove、评估工具及70+消融模型，极大降低了社区复现与改进门槛</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">透明度极高：不仅发布数据集，还公开全部设计决策、消融实验、代码工具链和训练模型，树立了数据集论文的文档标准</li>
+<li class="strength-item">方法论严谨：每一步都有对照消融支撑，且揭示了全局去重等反直觉发现，具有实际指导价值</li>
+<li class="strength-item">涵盖负责任AI维度：主动进行主题分布、领域拟合和偏见分析，并坦诚讨论局限性</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">消融实验受限于1.71B模型和28B/350B token的较小规模，其结论能否外推到更大规模模型存疑</li>
+<li class="weakness-item">评估仅依赖学术benchmark，未涵盖指令微调/对齐后的实际使用表现</li>
+<li class="weakness-item">偏见分析的方法细节作者自承不足，缺乏更深入的量化和解读</li>
+<li class="weakness-item">数据集完全来自英文网络内容，缺乏多语言和非网络数据类型的覆盖</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">在小规模消融中得出的去重与过滤策略，在千亿参数级模型上是否仍然最优？</li>
+<li class="question-item">教育分类器对主题的显著偏斜是否会在下游应用中引入意外的能力盲区？</li>
+<li class="question-item">如何将FineWeb的构建方法论扩展到多语言和多模态数据？</li></ul>
+    </div>
+  </div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-blue)'>↔ 相关工作</h4><ul><li>延续并超越了作者团队此前的RefinedWeb工作，在文本抽取和去重上做了更系统的消融</li>
+<li>教育内容筛选方法呼应了Phi系列（'Textbooks are all you need'）和Llama 3使用合成标注分类器的思路，但首次公开大规模验证</li>
+<li>与C4、The Pile、Dolma、RedPajama等开源数据集形成直接对比与继承关系，采用并改进了C4和MassiveText的启发式过滤器</li>
+<li>评估依托Paloma困惑度基准和MMLU/ARC等标准benchmark，与LLM评估生态紧密结合</li></ul></div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-purple)'>💭 值得思考</h4><ul><li>'质量优于规模'在何种任务和模型规模下成立？是否存在数据质量的边际收益递减点？</li>
+<li>全局去重损害性能的发现是否意味着现有'越去重越好'的行业惯例需要重新审视？</li>
+<li>基于合成标注训练分类器筛选数据，是否会将标注模型（Llama-3-70B）自身的偏好和偏见传导到新数据集中？</li>
+<li>在计算约束下的小规模消融结论，学界应如何谨慎地将其应用于自己的大规模训练？</li></ul></div>
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">报告结构清晰、信息完整、价值突出，对论文核心贡献和反直觉发现把握精准，但section_4存在自造MinHash公式的准确性问题，以及主题分布内容的跨节重复，修正这两点后可达优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.8 分</span>
+            <span class="iter-summary">这是一份完成度极高、信息准确、结构清晰且富有深度洞察的优秀阅读报告，仅需修正一处数量级错误并削减少量重复即可，无需继续大改。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">一份透明度高、方法论准确、结构清晰的高质量阅读报告，尤其在相关工作三维度提炼和去重反直觉发现的梳理上超越了原文的简单复述，仅需在个别机制解释和深层分析上小幅补强。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  灵犀解读 (Agentic Reading) | 由 Claude 驱动 | 生成于 2026-08-24 13:31
+</footer>
+
+<script>
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  // Immediately show sections already in viewport on load
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+// Fallback: ensure all sections visible after 1.5s (e.g. if observer fails)
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering for formulas (all content areas)
+document.addEventListener('DOMContentLoaded', () => {
+  if (typeof katex !== 'undefined') {
+    // Render math in all relevant containers
+    const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item, .strength-text, .weakness-text, .iteration-content';
+    document.querySelectorAll(selectors).forEach(el => {
+      renderMathInElement(el);
+    });
+  }
+
+  function renderMathInElement(el) {
+    // Process text nodes recursively to avoid breaking HTML structure
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+    textNodes.forEach(node => {
+      const text = node.nodeValue;
+      if (!text || (!text.includes('$'))) return;
+
+      // Create a temporary container
+      const span = document.createElement('span');
+      let html = text;
+
+      // Replace display math $$...$$ first
+      html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+        try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+        catch (e) { return match; }
+      });
+
+      // Replace inline math $...$
+      html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+        try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+        catch (e) { return match; }
+      });
+
+      if (html !== text) {
+        span.innerHTML = html;
+        node.parentNode.replaceChild(span, node);
+      }
+    });
+  }
+});
+</script>
+</body>
+</html>

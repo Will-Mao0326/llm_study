@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | PPO 详解：用一个巧妙的裁剪技巧，让强化学习既稳又简单</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | PPO 详解：用一个巧妙的裁剪技巧，让强化学习既稳又简单">
+<meta property="og:description" content="PPO 用一个简单的'裁剪'技巧限制每次策略更新的幅度，既保留了 TRPO 的稳定性，又只用普通的一阶优化就能实现，成为强化学习中最实用的算法之一。">
+<meta property="og:type" content="article">
+<meta name="description" content="PPO 用一个简单的'裁剪'技巧限制每次策略更新的幅度，既保留了 TRPO 的稳定性，又只用普通的一阶优化就能实现，成为强化学习中最实用的算法之一。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">PPO 详解：用一个巧妙的裁剪技巧，让强化学习既稳又简单</div>
+  <div class="hero-meta">John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, Oleg Klimov (OpenAI) | arXiv:1707.06347v2 [cs.LG]</div>
+  <div>
+    <span class="hero-type">学术论文（强化学习算法）</span>
+    <span class="tag">强化学习</span> <span class="tag">策略梯度</span> <span class="tag">PPO</span> <span class="tag">TRPO</span> <span class="tag">深度学习</span>
+  </div>
+  <div class="hero-sentence">PPO 用一个简单的'裁剪'技巧限制每次策略更新的幅度，既保留了 TRPO 的稳定性，又只用普通的一阶优化就能实现，成为强化学习中最实用的算法之一。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/1707.06347" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 6 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与背景：为什么还需要一个新算法？
+            </h3>
+            <div class="section-content"><h4 class="md-h3">强化学习的三大门派，各有各的毛病</h4>
+<p>在 2017 年前后，用神经网络做强化学习主要有三条路线，但每一条都不够完美。</p>
+<p><strong>第一条路：深度 Q 学习（DQN）</strong>。它在打游戏（比如 Atari 街机游戏）这类动作离散的场景里表现很好。但作者指出，DQN 在很多简单问题上会失败，而且<strong>在连续控制任务上（比如控制机器人的关节）没有被证明能用</strong>。换句话说，它挑食。</p>
+<p><strong>第二条路：普通策略梯度方法（vanilla policy gradient）</strong>。这类方法思路直接，但有两个大毛病：数据利用率低（学一点东西要花很多样本），而且不稳定（一不小心更新步子迈太大就崩了）。</p>
+<p><strong>第三条路：信赖域方法（TRPO）</strong>。它稳定、可靠，但太复杂。而且它和一些现代的网络设计不兼容——比如你想用 dropout 加噪声，或者想让策略网络和价值网络共享参数，TRPO 就用不了了。</p>
+<h4 class="md-h3">作者想要的三个特性</h4>
+<p>作者的目标很明确：造一个同时满足三点的算法。</p>
+<ul class="md-list">
+<li><strong>可扩展</strong>：能用在大模型和并行训练上。</li>
+<li><strong>数据高效</strong>：用同样多的样本学到更多东西。</li>
+<li><strong>稳健</strong>：不用反复调参就能在各种问题上都work。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig4.png" alt="Figure 4 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p><strong>核心思路一句话概括</strong>：作者提出一个带&quot;裁剪概率比&quot;的新目标函数，它给出策略表现的一个&quot;悲观估计&quot;（也就是下界）。然后反复交替做两件事——从当前策略采集数据，再在这批数据上做好几轮优化。这样既能像 TRPO 一样稳，又只需要普通的一阶梯度上升，实现起来非常简单。</p>
+<p>&gt; 关于 PPO 在具体任务上的表现数据（比如在 Atari 上和 A2C、ACER 的对比），我们放到后面的实验章节详细展开。这里只需记住：作者声称 PPO 在样本复杂度、简洁性和实际运行时间之间取得了很好的平衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">现有三大方法各有短板：DQN 不擅长连续控制、普通策略梯度不稳定且低效、TRPO 太复杂且不兼容参数共享</span> | <span class="highlight-tag">PPO 的目标是同时做到可扩展、数据高效、稳健三点</span> | <span class="highlight-tag">核心创新是用'裁剪概率比'构造一个策略表现的悲观下界估计，只需一阶优化</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">使用 ε=0.2 作为默认裁剪超参数</span> | <span class="data-tag">PPO 在连续控制与 Atari 上的具体对比数据详见实验章节</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                理论基础：策略梯度与信赖域方法
+            </h3>
+            <div class="section-content"><p>要理解 PPO 的巧妙之处，得先搞懂它站在哪两位前辈的肩膀上。</p>
+<h4 class="md-h3">策略梯度：朝着好动作的方向推一把</h4>
+<p>策略梯度方法的核心，是估计一个&quot;梯度&quot;，然后用它做随机梯度上升。最常用的梯度估计长这样：</p>
+<p>$$\hat{g} = \hat{\mathbb{E}}_t\left[\nabla_\theta \log \pi_\theta(a_t|s_t)\, \hat{A}_t\right]$$</p>
+<p>这里 $\pi_\theta$ 是策略（给定状态输出动作的概率），$\hat{A}_t$ 是&quot;优势函数&quot;的估计。<strong>优势函数直觉上衡量的是：在某个状态下选这个动作，比平均水平好多少。</strong></p>
+<p>如果优势是正的（这个动作比平均好），梯度就会增大这个动作的概率；如果是负的，就减小它。这就像教练在训练运动员：做对了就鼓励多做，做错了就纠正。</p>
+<p>实际实现时，我们通常构造一个目标函数，它的梯度正好等于上面这个估计：</p>
+<p>$$L^{PG}(\theta) = \hat{\mathbb{E}}_t\left[\log \pi_\theta(a_t|s_t)\, \hat{A}_t\right]$$</p>
+<p><strong>这里藏着一个大坑</strong>：你可能想，既然采集了一批数据，何不在这批数据上多优化几步，省点样本？作者明确指出，这样做&quot;没有充分的理论依据&quot;，而且经验上经常导致&quot;破坏性的巨大策略更新&quot;——一步迈太大，策略直接学崩了。</p>
+<h4 class="md-h3">信赖域方法（TRPO）：给更新套上一个笼子</h4>
+<p>TRPO 的解决办法，是在最大化目标的同时，给策略的变化幅度加一个限制：</p>
+<p>$$\max_\theta \hat{\mathbb{E}}_t\left[\frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{old}}(a_t|s_t)}\hat{A}_t\right] \quad \text{约束条件：}\ \hat{\mathbb{E}}_t[\text{KL}[\pi_{\theta_{old}}, \pi_\theta]] \le \delta$$</p>
+<p>那个分数 $\frac{\pi_\theta}{\pi_{\theta_{old}}}$ 叫&quot;概率比&quot;，衡量新旧策略在同一个动作上的差异。KL 散度则衡量两个策略分布整体差多少。<strong>这个约束的意思是：你可以更新，但新策略不能离旧策略太远，就像给它套了一个笼子（信赖域）。</strong></p>
+<h4 class="md-h3">约束还是惩罚？一个理论细节</h4>
+<p>作者提到，TRPO 的理论其实建议用&quot;惩罚&quot;而非&quot;硬约束&quot;，也就是把 KL 项直接减到目标里：</p>
+<p>$$\max_\theta \hat{\mathbb{E}}_t\left[\frac{\pi_\theta}{\pi_{\theta_{old}}}\hat{A}_t - \beta\, \text{KL}[\pi_{\theta_{old}}, \pi_\theta]\right]$$</p>
+<p><strong>原文的明确论断是</strong>：某个代理目标（它计算的是各状态上 KL 的最大值，而非平均值）能构成策略表现的一个下界（悲观界）。</p>
+<p>&gt; <strong>（以下为基于原文的合理推断）</strong> 原文这里表述较简略。直觉上，用&quot;最大 KL&quot;能给出严格的性能下界保证，因为它盯着最坏情况；而实践中大家用&quot;平均 KL&quot;是一种更容易计算的近似。这也解释了为什么理论上应该用惩罚，实践中却要做取舍。</p>
+<p>那为什么 TRPO 最终选了硬约束而不是惩罚？作者说得很实在：<strong>很难找到一个固定的 β 值能在不同问题上都表现良好</strong>，甚至在同一个问题里，随着学习进行，合适的 β 也会变。实验也证实，光是固定一个 β 然后用 SGD 优化那个带惩罚的目标是不够的，还得加额外的改动。这正是 PPO 要解决的问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">策略梯度用优势函数指导更新：好动作加概率，坏动作减概率</span> | <span class="highlight-tag">在同一批数据上多次优化普通策略梯度目标会导致破坏性的巨大更新</span> | <span class="highlight-tag">TRPO 用 KL 散度约束把策略更新限制在'信赖域'内</span> | <span class="highlight-tag">固定惩罚系数 β 难以通用，是 TRPO 选择硬约束的现实原因</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">TRPO 通过共轭梯度算法近似求解，对目标做线性近似、对约束做二次近似</span></div>
+            <div class="sec-formulas"><div class="formula-item">策略梯度估计：ĝ = Ê_t[∇_θ log π_θ(a_t|s_t) Â_t]</div><div class="formula-item">TRPO 约束目标：max Ê_t[r_t(θ)Â_t] s.t. Ê_t[KL] ≤ δ</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                核心创新：裁剪代理目标函数
+            </h3>
+            <div class="section-content"><p>这是整篇论文的灵魂。作者要解决的问题是：<strong>如何在不用复杂约束的前提下，仍然阻止策略更新迈太大的步子？</strong></p>
+<h4 class="md-h3">先定义概率比</h4>
+<p>记概率比为 $r_t(\theta) = \frac{\pi_\theta(a_t|s_t)}{\pi_{\theta_{old}}(a_t|s_t)}$。注意，在更新之前，新旧策略相同，所以 $r_t(\theta_{old}) = 1$。</p>
+<p>TRPO 最大化的那个代理目标（叫 $L^{CPI}$，CPI 来自&quot;保守策略迭代&quot;）可以写成：</p>
+<p>$$L^{CPI}(\theta) = \hat{\mathbb{E}}_t\left[r_t(\theta)\hat{A}_t\right]$$</p>
+<p>问题是，如果没有任何约束，直接最大化它会导致策略更新过大。<strong>我们需要一个机制，惩罚那些让 $r_t$ 偏离 1 太远的更新。</strong></p>
+<h4 class="md-h3">PPO 的主目标：一个裁剪 + 取最小值</h4>
+<p>作者提出的核心目标函数是：</p>
+<p>$$L^{CLIP}(\theta) = \hat{\mathbb{E}}_t\left[\min\left(r_t(\theta)\hat{A}_t,\ \text{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_t\right)\right]$$</p>
+<p>这个式子看着吓人，我们拆开讲。</p>
+<ul class="md-list">
+<li><strong>第一项</strong> $r_t(\theta)\hat{A}_t$ 就是原来的 $L^{CPI}$。</li>
+<li><strong>第二项</strong> 把概率比 $r_t$ 用 clip 函数强行限制在 $[1-\epsilon, 1+\epsilon]$ 这个区间里（比如 ε=0.2 时就是 [0.8, 1.2]）。这就<strong>去掉了把 $r_t$ 推出这个区间的动力</strong>。</li>
+<li><strong>最后取两者的最小值</strong>，让最终目标成为原始目标的一个悲观下界。</li>
+</ul>
+<p>&gt; <strong>一句话记忆锚点：min 的作用就是——永远取更保守（更悲观）的那个估计。</strong></p>
+<h4 class="md-h3">为什么这样设计？看图最直观</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig1.png" alt="Figure 1 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>上图画的是单个时间步的 $L^{CLIP}$ 随概率比 $r$ 变化的样子，红点是优化起点（$r=1$）。</p>
+<p><strong>左图（优势 A &gt; 0，即这是个好动作）</strong>：我们想增大它的概率，也就是让 $r$ 变大。但当 $r$ 超过 $1+\epsilon$ 后，曲线变平了——再往上推，目标也不涨了。<strong>换句话说，好动作也别太贪心，涨到一定程度就打住。</strong></p>
+<p><strong>右图（优势 A &lt; 0，即这是个坏动作）</strong>：我们想减小它的概率，让 $r$ 变小。但当 $r$ 低于 $1-\epsilon$ 后，曲线同样变平。</p>
+<p>这里有个精妙的细节：<strong>我们只在&quot;改变概率比会让目标变好&quot;的时候忽略这个改变（把它裁掉），而在&quot;改变会让目标变差&quot;的时候保留它。</strong> 这就是取最小值的用意——它是单向的保护，只防止过度乐观的更新，但不会掩盖那些警告信号（让目标变差的情况）。</p>
+<p>还有一点：$L^{CLIP}$ 在起点 $\theta_{old}$ 附近（$r=1$ 处）和 $L^{CPI}$ 是一阶相同的，只有当 θ 走远了，两者才开始分道扬镳。</p>
+<h4 class="md-h3">沿更新方向看一眼</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>这张图提供了另一个视角。它展示了当我们沿着 PPO 计算出的更新方向前进时，几个目标函数如何变化。可以清楚看到，<strong>$L^{CLIP}$ 是 $L^{CPI}$ 的下界，并且对过大的策略更新施加了惩罚</strong>——当更新走过头时，$L^{CLIP}$ 开始下降，从而自然地把最优点限制在 KL 散度约 0.02 的地方。这正是我们想要的&quot;内建刹车&quot;效果。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PPO 通过裁剪概率比 r_t 到 [1-ε, 1+ε] 区间，移除了过度更新的动力</span> | <span class="highlight-tag">取 min 使最终目标成为悲观下界：只在改变让目标变好时忽略它，变差时保留它</span> | <span class="highlight-tag">记忆锚点：min = 永远取更保守的估计</span> | <span class="highlight-tag">L^CLIP 在起点处与 L^CPI 一阶相同，走远后才分离，实现了'内建刹车'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">默认裁剪超参数 ε = 0.2，对应概率比区间 [0.8, 1.2]</span> | <span class="data-tag">Figure 2 显示最优更新点对应 KL 散度约 0.02（Hopper-v1 首次更新）</span></div>
+            <div class="sec-formulas"><div class="formula-item">L^CLIP(θ) = Ê_t[min(r_t(θ)Â_t, clip(r_t(θ), 1-ε, 1+ε)Â_t)]</div><div class="formula-item">概率比 r_t(θ) = π_θ(a_t|s_t) / π_θ_old(a_t|s_t)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                替代方案与完整算法
+            </h3>
+            <div class="section-content"><h4 class="md-h3">备选方案：自适应 KL 惩罚</h4>
+<p>除了裁剪，作者还给出了另一种思路——直接惩罚 KL 散度，并且<strong>自动调节惩罚力度</strong>。这是一个重要的对照基线。</p>
+<p>目标函数是带 KL 惩罚的版本：</p>
+<p>$$L^{KLPEN}(\theta) = \hat{\mathbb{E}}_t\left[r_t(\theta)\hat{A}_t - \beta\, \text{KL}[\pi_{\theta_{old}}, \pi_\theta]\right]$$</p>
+<p>关键在于 β 怎么自动调。每次更新后，测量实际的 KL 散度 $d$，然后：</p>
+<ul class="md-list">
+<li>如果 $d$ 太小（小于目标值 $d_{targ}/1.5$），说明更新太保守，就把 β 减半（惩罚放松）。</li>
+<li>如果 $d$ 太大（大于 $d_{targ}\times 1.5$），说明更新太激进，就把 β 翻倍（惩罚加强）。</li>
+</ul>
+<p><strong>这就像一个自动油门</strong>：走得太慢就松刹车，走得太快就踩刹车。那些 1.5 和 2 的数字是拍脑袋定的，但作者说算法对它们不敏感。β 的初始值同样不重要，因为它很快就会自我调整。</p>
+<p>作者实话实说：<strong>KL 惩罚版本的实际表现不如裁剪版本</strong>，但因为它是重要基线，所以一并给出。</p>
+<h4 class="md-h3">组装成完整算法</h4>
+<p>光有代理目标还不够，实用的算法还得加几个零件。</p>
+<p><strong>零件一：价值函数</strong>。为了降低优势估计的方差，通常要学一个状态价值函数 $V(s)$。如果策略网络和价值网络共享参数，就得把两个损失合并。</p>
+<p><strong>零件二：熵奖励</strong>。加一个熵项鼓励探索，防止策略过早收敛到单一动作。</p>
+<p>合并后的完整目标是：</p>
+<p>$$L_t^{CLIP+VF+S}(\theta) = \hat{\mathbb{E}}_t\left[L_t^{CLIP}(\theta) - c_1 L_t^{VF}(\theta) + c_2 S[\pi_\theta](s_t)\right]$$</p>
+<p>其中 $L_t^{VF}$ 是价值函数的平方误差损失 $(V_\theta(s_t) - V_t^{targ})^2$，$S$ 是熵奖励，$c_1$、$c_2$ 是系数。</p>
+<p><strong>零件三：优势估计</strong>。作者采用了广义优势估计（GAE）的截断版本：</p>
+<p>$$\hat{A}_t = \delta_t + (\gamma\lambda)\delta_{t+1} + \cdots + (\gamma\lambda)^{T-t+1}\delta_{T-1}$$</p>
+<p>其中 $\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t)$。当 $\lambda=1$ 时它退化为更简单的形式。（注：原文此处公式排版有一处 &#x27;···+···&#x27; 的重复省略号，可能是排版噪声，此处按标准 GAE 推广形式呈现。）</p>
+<h4 class="md-h3">PPO 完整流程</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_img_0.png" alt="一张强化学习算法流程图，展示 N 个并行的 actor 智能体各自在环境中运行 T 步收集数据，然后汇总成 NT 个样本，构建裁剪代理损失，用 minibatch SGD 做 K 轮优化更新策略参数，最后更新 θ_old，箭头连接形成循环，风格简洁清晰的技术示意图" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张强化学习算法流程图，展示 N 个并行的 actor 智能体各自在环境中运行 T 步收集数据，然后汇总成 NT 个样本，构建裁剪代理损失，用 minibatch SGD 做 K 轮优化更新策略参数，最后更新 θ_old，箭头连接形成循环，风格简洁清晰的技术示意图</figcaption>
+</figure></p>
+<p>算法逻辑很清爽（Algorithm 1，Actor-Critic 风格）：</p>
+<ol class="md-list" start="1">
+<li>每轮迭代，让 $N$ 个并行的 actor 各自在环境里跑 $T$ 步，收集数据。</li>
+<li>计算每一步的优势估计 $\hat{A}_1, \ldots, \hat{A}_T$。</li>
+<li>在这 $NT$ 个样本上构造代理损失，用 minibatch SGD（实践中常用 Adam）优化 $K$ 轮。</li>
+<li>更新 $\theta_{old} \leftarrow \theta$，进入下一轮。</li>
+</ol>
+<p><strong>关键在于第 3 步的&quot;多轮优化&quot;</strong>——这正是普通策略梯度不敢做、而 PPO 靠裁剪机制敢做的事情，也是它数据利用率更高的直接原因。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">自适应 KL 惩罚通过监测实际 KL 与目标值的比例，动态地翻倍或减半 β</span> | <span class="highlight-tag">作者坦言 KL 惩罚版本实际表现不如裁剪版本，但保留为重要基线</span> | <span class="highlight-tag">完整目标合并了裁剪损失、价值函数误差和熵奖励三部分</span> | <span class="highlight-tag">PPO 敢在同一批数据上做 K 轮优化，是其样本效率的直接来源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自适应 KL 阈值使用 d_targ/1.5 和 d_targ×1.5 作为调节边界</span> | <span class="data-tag">MuJoCo 基准超参数：Horizon T=2048, Adam 步长 3e-4, 10 个 epoch, minibatch 64, γ=0.99, λ=0.95</span></div>
+            <div class="sec-formulas"><div class="formula-item">L^KLPEN(θ) = Ê_t[r_t(θ)Â_t - β·KL[π_θ_old, π_θ]]</div><div class="formula-item">完整目标：L^CLIP+VF+S = Ê_t[L^CLIP - c_1·L^VF + c_2·S]</div><div class="formula-item">截断 GAE：Â_t = δ_t + (γλ)δ_{t+1} + ... + (γλ)^(T-t+1)δ_{T-1}，其中 δ_t = r_t + γV(s_{t+1}) - V(s_t)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验设计与结果
+            </h3>
+            <div class="section-content"><p>作者用三组实验回答三个问题：哪种代理目标最好？PPO 在连续控制上比得过谁？在 Atari 上又如何？</p>
+<h4 class="md-h3">实验一：各种代理目标的横向对比</h4>
+<p>作者在 7 个 MuJoCo 物理仿真机器人任务上测试了不同的目标函数变体，每个任务训练一百万步。参与对比的有：</p>
+<ul class="md-list">
+<li><strong>无裁剪无惩罚</strong>（就是普通的 $r_t \hat{A}_t$）</li>
+<li><strong>裁剪</strong>（PPO 主方案，测了 ε=0.1、0.2、0.3）</li>
+<li><strong>固定 KL 惩罚</strong>（β 取 0.3、1、3、10）</li>
+<li><strong>自适应 KL 惩罚</strong>（d_targ 取 0.003、0.01、0.03）</li>
+</ul>
+<p>作者还提了一句：<strong>他们也尝试了在 log 空间做裁剪，但发现性能并没有更好</strong>——一个小小的消融点，说明当前的裁剪方式已经够用。</p>
+<p>评分方法很讲究：把每个环境的分数归一化（随机策略得 0 分，最好结果得 1 分），再在 21 次运行上取平均。结果的代表性设置如下：</p>
+<table class="md-table"><thead><tr>
+<th>算法设置</th>
+<th>平均归一化得分</th>
+</tr></thead><tbody>
+<tr>
+<td>无裁剪无惩罚</td>
+<td><strong>-0.39</strong></td>
+</tr>
+<tr>
+<td>裁剪 ε=0.1</td>
+<td>0.76</td>
+</tr>
+<tr>
+<td><strong>裁剪 ε=0.2</strong></td>
+<td><strong>0.82</strong></td>
+</tr>
+<tr>
+<td>裁剪 ε=0.3</td>
+<td>0.70</td>
+</tr>
+<tr>
+<td>自适应 KL d_targ=0.01</td>
+<td>0.74</td>
+</tr>
+<tr>
+<td>固定 KL β=1</td>
+<td>0.71</td>
+</tr>
+</tbody></table>
+<p><em>（仅列代表性设置，完整表格见原文 Table 1）</em></p>
+<p><strong>结论一目了然</strong>：裁剪 ε=0.2 拿到最高分 0.82；而无裁剪无惩罚版本得了负分（-0.39），因为它在 HalfCheetah 这个环境上学出了比随机策略还差的结果。这直接证明了裁剪机制的价值。</p>
+<h4 class="md-h3">实验二：连续控制上的算法对决</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>作者把 PPO（ε=0.2）和一堆经典方法放在 7 个 MuJoCo 环境里比拼，对手包括 TRPO、交叉熵方法（CEM）、带自适应步长的普通策略梯度、A2C 以及带信赖域的 A2C。</p>
+<p>从学习曲线可以看到，<strong>PPO 在几乎所有连续控制环境上都超过了这些对手</strong>。这一点尤其重要，因为 TRPO 本来就是连续控制的强手，而 PPO 用更简单的实现打败了它。</p>
+<h4 class="md-h3">实验三：高维人形机器人展示</h4>
+<p>为了展示 PPO 在高难度任务上的实力，作者训练了 3D 人形机器人完成三项挑战：</p>
+<ol class="md-list" start="1">
+<li><strong>RoboschoolHumanoid</strong>：纯向前奔跑。</li>
+<li><strong>RoboschoolHumanoidFlagrun</strong>：目标位置每 200 步随机变一次，机器人得转向追逐。</li>
+<li><strong>RoboschoolHumanoidFlagrunHarder</strong>：还要被方块砸，摔倒了得自己爬起来。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig5.png" alt="Figure 5 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>上面的动作截图显示，机器人先朝一个目标跑，目标位置突然改变后，它能转身朝新目标奔去——学到了相当灵活的运动策略。作者还提到，<strong>在同期的并行工作中，Heess 等人（[Hee+17]）正是用了 PPO 的自适应 KL 变体来为 3D 机器人学习运动策略</strong>，这说明 PPO 的思路在当时已被独立验证。</p>
+<h4 class="md-h3">实验四：Atari 游戏上的较量</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_fig6.png" alt="Figure 6 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第11页)</figcaption>
+</figure></p>
+<p>最后是 49 个 Atari 游戏的大考，对手是调优过的 A2C 和 ACER。作者用两个评分标准来判断胜负：</p>
+<table class="md-table"><thead><tr>
+<th>评分标准</th>
+<th>A2C</th>
+<th>ACER</th>
+<th>PPO</th>
+<th>平局</th>
+</tr></thead><tbody>
+<tr>
+<td>全程平均回报（偏爱快速学习）</td>
+<td>1</td>
+<td>18</td>
+<td><strong>30</strong></td>
+<td>0</td>
+</tr>
+<tr>
+<td>最后 100 回合平均回报（偏爱最终表现）</td>
+<td>1</td>
+<td>28</td>
+<td>19</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p><strong>这个结果很有意思</strong>：论学习速度（样本效率），PPO 赢了 30 个游戏，遥遥领先；但论最终表现，ACER 略胜一筹（赢 28 个 vs PPO 的 19 个）。作者的定位很诚实——<strong>PPO 在样本效率上明显优于 A2C，和 ACER 相当，但比 ACER 简单得多</strong>。简单，正是 PPO 的杀手锏。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">代理目标对比中，裁剪 ε=0.2 以 0.82 分夺冠，无裁剪版本得负分</span> | <span class="highlight-tag">log 空间裁剪的尝试未带来性能提升，佐证了当前裁剪方式的合理性</span> | <span class="highlight-tag">连续控制上 PPO 几乎全面超越 TRPO、A2C 等对手</span> | <span class="highlight-tag">Atari 上 PPO 学习速度最快（赢30局），最终表现 ACER 略优（赢28局），但 PPO 实现简单得多</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MuJoCo 测试用 7 个环境，每个训练 100 万步，21 次运行取平均</span> | <span class="data-tag">裁剪 ε=0.2 得分 0.82，无裁剪无惩罚得分 -0.39</span> | <span class="data-tag">Atari 49 游戏：全程回报 PPO 赢 30 局、ACER 18 局、A2C 1 局；末段回报 ACER 28 局、PPO 19 局</span> | <span class="data-tag">人形任务训练规模达 5000万-1亿时间步，使用 32-128 个并行 actor</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                结论与实践价值
+            </h3>
+            <div class="section-content"><h4 class="md-h3">论文自己的结论</h4>
+<p>作者的总结简洁有力：PPO 是一族策略优化方法，它在每次更新时用<strong>多轮</strong>随机梯度上升。它具备信赖域方法的稳定性和可靠性，但有三大实用优势：</p>
+<ol class="md-list" start="1">
+<li><strong>实现极简</strong>：只需在普通策略梯度代码上改几行。</li>
+<li><strong>适用面广</strong>：能用在策略与价值函数共享参数等更一般的设定里（这正是 TRPO 做不到的）。</li>
+<li><strong>整体性能更好</strong>。</li>
+</ol>
+<h4 class="md-h3">为什么 PPO 后来火了？（实践者视角）</h4>
+<p>&gt; 以下是结合论文信息的实践解读。</p>
+<p>把这篇论文的贡献放回历史坐标里看，PPO 的成功可以归结为一个词：<strong>恰到好处的平衡</strong>。它不是在任何单一指标上做到极致的算法——ACER 的最终表现更好，TRPO 的理论更严谨——但 PPO 在&quot;够好、够稳、够简单&quot;三者之间找到了甜蜜点。</p>
+<p>对工程师来说，这意味着：不用推导复杂的共轭梯度，不用担心二阶近似，一个熟悉的 Adam 优化器加上几行裁剪代码就能跑起来。这种&quot;低门槛 + 高可靠&quot;的组合，让 PPO 迅速成为强化学习领域事实上的默认算法。</p>
+<h4 class="md-h3">上手要点（来自论文附录）</h4>
+<p>如果你想复现，这些超参数是宝贵的起点：</p>
+<ul class="md-list">
+<li><strong>MuJoCo 连续控制</strong>：Horizon T=2048，Adam 步长 3e-4，10 个 epoch，minibatch 64，γ=0.99，λ=0.95。</li>
+<li><strong>Atari</strong>：Horizon T=128，3 个 epoch，8 个并行 actor，裁剪参数 ε=0.1×α（α 从 1 线性退火到 0），价值系数 c1=1，熵系数 c2=0.01。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./261485c2_img_1.png" alt="一张对比示意图，左侧标注&amp;#x27;TRPO：稳定但复杂，需二阶优化&amp;#x27;，中间是 PPO 位于天平中央保持平衡，右侧标注&amp;#x27;普通策略梯度：简单但不稳定&amp;#x27;，天平上方写着&amp;#x27;PPO：兼顾稳定性与简洁性&amp;#x27;，整体为简洁的概念对比图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧标注&amp;#x27;TRPO：稳定但复杂，需二阶优化&amp;#x27;，中间是 PPO 位于天平中央保持平衡，右侧标注&amp;#x27;普通策略梯度：简单但不稳定&amp;#x27;，天平上方写着&amp;#x27;PPO：兼顾稳定性与简洁性&amp;#x27;，整体为简洁的概念对比图风格</figcaption>
+</figure></p>
+<p><strong>一句话收尾</strong>：PPO 用一个近乎&#x27;朴素&#x27;的裁剪技巧，解决了强化学习长期以来&quot;稳定性和简洁性难以兼得&quot;的矛盾，这也是好研究的典范——不是把问题变复杂，而是找到那个让问题变简单的关键点。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PPO 三大优势：实现极简、适用面广（支持参数共享）、整体性能更好</span> | <span class="highlight-tag">PPO 的成功在于恰到好处的平衡，而非任何单一指标的极致</span> | <span class="highlight-tag">低门槛加高可靠使其成为强化学习事实上的默认算法</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MuJoCo 与 Atari 的完整超参数配置见原文附录 Table 3-5</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>PPO 的核心是裁剪代理目标 L^CLIP，通过把概率比限制在 [1-ε, 1+ε] 并取最小值，构造出策略表现的悲观下界，从而防止破坏性的过大更新</li>
+<li>记忆锚点：min 操作永远取更保守的估计——只在改变让目标变好时忽略它，变差时保留它</li>
+<li>PPO 只需一阶优化和几行代码改动，就能获得接近 TRPO 的稳定性，且兼容参数共享、dropout 等 TRPO 不支持的架构</li>
+<li>实验证明裁剪 ε=0.2 是最佳默认设置，连续控制上全面超越 TRPO 等方法，Atari 上样本效率优于 A2C、媲美 ACER 但更简单</li>
+<li>PPO 敢在同一批数据上做多轮 minibatch 优化，这是它样本效率高于普通策略梯度的直接原因</li>
+<li>自适应 KL 惩罚是重要基线但实际表现不如裁剪，log 空间裁剪的尝试也未带来提升</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">创新点简洁而深刻：用一个易于理解的裁剪机制替代了 TRPO 复杂的约束优化，工程实现门槛大幅降低</li>
+<li class="strength-item">实验设计系统全面：既有代理目标的消融对比，又有连续控制和 Atari 两大领域的横向 benchmark，说服力强</li>
+<li class="strength-item">评分方法严谨：连续控制实验做了归一化并在 21 次运行上取平均，减少了随机性带来的误导</li>
+<li class="strength-item">诚实报告局限：明确指出 KL 惩罚版本表现不如裁剪、Atari 最终表现不及 ACER，没有夸大结果</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">对裁剪机制为何有效仅提供了直觉解释和实验证据，缺乏像 TRPO 那样严格的单调改进理论保证</li>
+<li class="weakness-item">关键超参数 ε 仍需针对不同领域调整（MuJoCo 用 0.2，Atari 用 0.1 并退火），并非完全免调参</li>
+<li class="weakness-item">论文对 max KL 下界、mean KL 近似等理论细节表述较简略，读者需查阅 TRPO 原文才能完全理解背景</li>
+<li class="weakness-item">实验主要在仿真环境（MuJoCo、Atari）进行，未涉及真实机器人或更复杂的现实任务</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">PPO 成为强化学习领域事实上的默认算法，被广泛用于机器人控制、游戏 AI 乃至后来的大语言模型 RLHF 训练</li>
+<li class="question-item">证明了'简单可靠'往往比'理论最优'更有实用价值，影响了后续算法设计的哲学取向</li>
+<li class="question-item">其裁剪思想被大量后续工作借鉴和改进，成为策略优化领域的一个基础构件</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，结构清晰、比喻精彩、数据准确，对核心创新的解读尤为出色，仅需在少数公式完整性和原文/解读边界上做微调。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，公式解读透彻、类比恰当、实验还原严谨，且清晰区分了原文论断与延伸解读，仅需在减少重复、标注推断边界和补充个别细节上小幅优化即可。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份高质量的阅读报告，讲解清晰、公式准确、比喻恰当且诚实标注推断，主要瑕疵在于个别图文位置错配、一处轻微过度归因和少量延伸内容的来源标注，无需大幅修改即可定稿。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 13:44
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

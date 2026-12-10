@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | MIND：用合成数学对话数据提升大语言模型的数学推理能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | MIND：用合成数学对话数据提升大语言模型的数学推理能力">
+<meta property="og:description" content="作者提出 MIND 方法，让大模型把枯燥的数学网页文本改写成有知识差异的多轮对话，从而生成结构化的合成训练数据，显著提升了 7B 模型在数学推理任务上的表现。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出 MIND 方法，让大模型把枯燥的数学网页文本改写成有知识差异的多轮对话，从而生成结构化的合成训练数据，显著提升了 7B 模型在数学推理任务上的表现。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">MIND：用合成数学对话数据提升大语言模型的数学推理能力</div>
+  <div class="hero-meta">Syeda Nahida Akter, Shrimai Prabhumoye, John Kamalu, Sanjeev Satheesh, Eric Nyberg, Mostofa Patwary, Mohammad Shoeybi, Bryan Catanzaro | ICLR 2025 (arXiv:2410.12881v2)</div>
+  <div>
+    <span class="hero-type">学术论文（自然语言处理/大语言模型预训练方向，ICLR 2025 会议论文）</span>
+    <span class="tag">大语言模型</span> <span class="tag">预训练</span> <span class="tag">合成数据</span> <span class="tag">数学推理</span> <span class="tag">对话生成</span>
+  </div>
+  <div class="hero-sentence">作者提出 MIND 方法，让大模型把枯燥的数学网页文本改写成有知识差异的多轮对话，从而生成结构化的合成训练数据，显著提升了 7B 模型在数学推理任务上的表现。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2410.12881" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-red)">6.8</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 12 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么要研究这个问题</h4>
+<p>先说一个直觉：一个人要想学会解数学题，光看答案是不够的，最好有人一步一步把思路讲清楚。<strong>大语言模型（LLM）也是一样——它学得好不好，很大程度上取决于喂给它的训练数据是不是「讲得清楚、有条理」。</strong></p>
+<p>作者指出，强大的数学推理能力高度依赖于「高质量、结构化」的预训练语料。这里的「结构化」不只是内容对，还要能引导模型把复杂问题拆成小步骤逐一解决。已有研究反复强调：<strong>结构良好、格式规范的语料对多跳推理和逻辑推理至关重要</strong>（Cobbe et al., 2021；Li et al., 2023；Gunasekar et al., 2023）。</p>
+<h4 class="md-h2">现有做法遇到的瓶颈</h4>
+<p>问题在于，这种高质量的结构化数学数据非常稀缺，人工整理又昂贵又费力。很多顶尖模型（如 OpenAI、Gemini）既不开源数据，也不公开他们是怎么增强数学能力的。</p>
+<p>于是研究界转向了「合成数据」——用模型自己生成训练数据，成本低、可扩展。但现有方法有个致命短板：</p>
+<p>&gt; 换句话说，现有的合成数据（尤其是「改写」这类方法）往往只是换个说法、改改句式，并没有给原始语料补充新的知识，也缺少一步步解题的推理结构。</p>
+<p>这在复杂的、多跳的数学推理任务上就显得力不从心了。这正是本文要解决的核心问题：<strong>如何生成既保留原始信息、又能补充推理层次的高质量数学合成数据？</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">强数学推理能力依赖高质量、结构化的预训练语料</span> | <span class="highlight-tag">结构化、格式良好的语料对多跳与逻辑推理至关重要（学术共识）</span> | <span class="highlight-tag">现有合成数据（如改写）无法为原始语料补充互补知识，缺少逐步解题结构</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心创新与贡献
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一句话说清 MIND 是什么</h4>
+<p>MIND 的全称是 <strong>Math Informed syNthetic Dialogue（数学导向的合成对话）</strong>。它的核心想法非常直观：</p>
+<p>&gt; 与其把一段数学网页文本「换个说法」重复一遍，不如让模型把它改写成一段<strong>多轮对话</strong>——比如老师和学生的问答，或者两个学生一起讨论。</p>
+<p>对话有一个改写所没有的好处：参与者会互相提问、澄清、补充解释，从而<strong>在保留原信息的基础上，额外扩展出新的理解层次</strong>。这更接近人类用「链式思考」逐步解决问题的方式。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>如上图所示，作者做了一个很有说服力的对比实验：用一小份数据（OWM-4B，约 4B tokens）生成的对话数据训练模型，竟然在 GSM8K、MMLU 和通用推理上<strong>超过了用 3.6 倍大的原始语料（OWM-14B）训练的模型</strong>。这直接说明——<strong>数据质量与结构，比单纯的数量更重要。</strong></p>
+<h4 class="md-h2">主要贡献</h4>
+<p>作者的核心贡献可以概括为四点：</p>
+<ol class="md-list" start="1">
+<li><strong>提出 MIND</strong>：用现成的开源模型，把原始数学文本转化为结构化对话合成数据。用 14B tokens 的 OpenWebMath 生成了 <strong>64B tokens</strong> 的合成数据。</li>
+<li><strong>发现「知识差距」是关键</strong>：通过尝试七种不同对话风格，发现对话双方之间的知识不平衡，对生成高质量数学数据至关重要。</li>
+<li><strong>验证可扩展性</strong>：把方法扩展到更大规模、以及两个数学专用数据集上，效果依然稳定。</li>
+<li><strong>给出合成数据与原始数据的整合方法</strong>：强调训练时要「重构」原始数据，而不是原封不动地使用。</li>
+</ol>
+<h4 class="md-h2">关于两个容易混淆的数字</h4>
+<p>这里要特别澄清，避免误解：</p>
+<ul class="md-list">
+<li><strong>正文实验用的是 64B tokens 合成数据</strong>，由 <strong>LLaMA3-70B-Instruct</strong> 生成。</li>
+<li><strong>公开发布的是 138B tokens 数据集（Nemotron-MIND）</strong>，由另一个更大的模型 <strong>Nemotron4-340B-Instruct</strong> 生成。</li>
+</ul>
+<p><strong>这两个数字来自不同的生成模型，不是同一批数据</strong>，读者不要把它们混为一谈。</p>
+<p>相比只用原始数据训练，用 MIND-OWM-4B 训练的模型在数学推理上有显著提升：<strong>GSM8K +13.42%，MATH +2.30%</strong>；在专业知识任务上 <strong>MMLU +4.55%、MMLU-STEM +4.28%</strong>；通用推理 <strong>+2.51%</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MIND 把原始数学文本改写成多轮对话，利用参与者互相解释来扩展推理层次</span> | <span class="highlight-tag">小数据（OWM-4B）生成的对话数据训练效果超过 3.6 倍大的原始语料（OWM-14B）</span> | <span class="highlight-tag">对话双方的「知识差距」是生成高质量数学数据的核心因素</span> | <span class="highlight-tag">正文实验的 64B（LLaMA3-70B 生成）与发布的 138B（Nemotron4-340B 生成）来自不同生成模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">用 14B tokens OpenWebMath 生成 64B tokens 合成数据</span> | <span class="data-tag">公开发布 138B tokens 的 Nemotron-MIND 数据集</span> | <span class="data-tag">相比原始数据：GSM8K +13.42%，MATH +2.30%，MMLU +4.55%，MMLU-STEM +4.28%，通用推理 +2.51%</span> | <span class="data-tag">对 OWM-4B：三项数学基准平均提升 6.29%，MMLU 提升 4.30%，10 项零样本任务提升 2.20%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                MIND 方法与技术流程
+            </h3>
+            <div class="section-content"><h4 class="md-h2">整体流程一览</h4>
+<p>MIND 的整个流程可以拆成四步，逻辑非常清晰：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>如上图所示：</p>
+<ol class="md-list" start="1">
+<li><strong>手工设计各种对话风格的提示词（prompt）</strong></li>
+<li><strong>把提示词和原始文本一起喂给大模型</strong>，得到多样化的合成对话</li>
+<li><strong>用启发式过滤（heuristic filtering）清洗数据</strong>，去掉质量差的生成结果</li>
+<li><strong>用这些数据继续预训练一个 7B 模型</strong>，再观察下游任务表现</li>
+</ol>
+<h4 class="md-h2">形式化定义</h4>
+<p>作者给出了简洁的数学表述。给定原始数据集 R = {r₁, ..., rₙ}，定义一组对话提示词 P = {p₁, ..., p₇}，用预训练模型 M 生成合成对话：</p>
+<ul class="md-list">
+<li>把原始数据 rⱼ 与提示词 pᵢ 拼接后交给 M，生成对话 sᵢ,ⱼ = M(pᵢ ‖ rⱼ)</li>
+<li>对固定的提示词 i，全部合成数据为 S = {sᵢ,ⱼ | j ∈ [1, N]}</li>
+<li>再经过启发式过滤 H，得到干净数据 S&#x27; = H(S)</li>
+</ul>
+<p><strong>整个过程可以概括为：R → MIND → S&#x27;</strong></p>
+<p>最后用 S&#x27; 和一部分预训练数据 R_pt 一起，对基础模型 C 做继续预训练，得到增强后的模型 E：E ← pretrain(C, D)，其中 D = {S&#x27; ∪ R_pt}。</p>
+<h4 class="md-h2">七种对话风格</h4>
+<p>作者手工设计了七种对话场景（详见附录 A.1）：</p>
+<ol class="md-list" start="1">
+<li>两个学生（TWO STUDENTS）</li>
+<li>师生（TEACHER STUDENT）</li>
+<li>两位教授（TWO PROFESSORS）</li>
+<li>辩论（DEBATE）</li>
+<li>问题求解（PROBLEM SOLVING）</li>
+<li>外行与全知者（LAYMAN KNOWALL）</li>
+<li>访谈（INTERVIEW）</li>
+</ol>
+<p>这些提示词都被专门设计成引导模型把输入内容一步步拆解，每一步都通过解释和推理深入讨论。</p>
+<h4 class="md-h2">几个关键的技术选择</h4>
+<p><strong>种子数据</strong>：选用 OpenWebMath（OWM）作为原始语料，它包含约 14.7B tokens 的高质量数学网页文本。作者认为，需要逐步分析和链式推理的数学语料，最能放大 MIND 的效果。</p>
+<p><strong>生成模型</strong>：用 <strong>LLaMA3-70B-Instruct</strong> 来生成对话，因为它在各类任务上表现优异，且指令微调版本专门为对话应用优化过。</p>
+<p><strong>生成配置</strong>：作者观察到一个重要现象——<strong>上下文越长，生成的对话越容易丢失原文细节</strong>。因此每次生成时，只迭代地取 500 tokens 的子上下文，以保证对话准确且信息完整。</p>
+<p>关于过滤方式，作者尝试过用 LLM 打分来评估质量，但发现 <strong>LLM 几乎给所有生成结果都打高分</strong>（见后文 Figure 5），根本无法区分好坏。所以最终改用启发式规则过滤。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_fig5.png" alt="Figure 5 (论文原图, 第22页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第22页)</figcaption>
+</figure></p>
+<p>如上图所示，LLM 在大多数情况下倾向于给自己的生成结果打更高的分，这正是它不适合当质量评判者的直接证据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MIND 四步流程：设计提示词 → 拼接原文生成对话 → 启发式过滤 → 继续预训练</span> | <span class="highlight-tag">形式化定义 R → MIND → S'，最终用 D = {S' ∪ R_pt} 继续预训练模型</span> | <span class="highlight-tag">上下文越长对话越易丢细节，因此每次只取 500 tokens 子上下文</span> | <span class="highlight-tag">LLM 打分会给几乎所有生成都打高分，因此改用启发式过滤</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">七种对话风格：两学生、师生、两教授、辩论、问题求解、外行全知、访谈</span> | <span class="data-tag">OpenWebMath 约 14.7B tokens 作为种子语料</span> | <span class="data-tag">生成模型为 LLaMA3-70B-Instruct，每次取 500 tokens 子上下文</span></div>
+            <div class="sec-formulas"><div class="formula-item">s_{i,j} = M(p_i || r_j)</div><div class="formula-item">S&#x27; = H(S)</div><div class="formula-item">E ← pretrain(C, D), D = {S&#x27; ∪ R_pt}</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置：模型、数据与评测基准
+            </h3>
+            <div class="section-content"><p>在看结果之前，我们先弄清楚作者是怎么做实验的。理解了实验设置，后面的数字才有意义。</p>
+<h4 class="md-h3">训练数据从哪来</h4>
+<p>作者的种子数据是 <strong>OpenWebMath（OWM）</strong>——一个从网络爬取的高质量数学文本语料库。他们从中取出一个约 40 亿 token 的子集，叫 <strong>OWM-4B</strong>；完整版则约 140 亿 token，叫 <strong>OWM-14B</strong>。</p>
+<p>换句话说，作者手里只有一份数学网页文本。他们要做的，是用大模型把这份文本&quot;改写&quot;成对话，从而把有限的数据&quot;放大&quot;成更多、更有用的训练材料。</p>
+<h4 class="md-h3">生成对话用的是哪个模型</h4>
+<p>正文实验中，负责把网页文本转成对话的生成模型是 <strong>LLaMA3-70B-Instruct</strong>。这一点很重要：<strong>正文里用来生成 64B token 合成对话的是 LLaMA3-70B-Instruct</strong>，而公开发布的更大规模数据集（Nemotron-MIND）用的是另一个更大的模型，两者不是同一来源，后面章节会再区分。</p>
+<h4 class="md-h3">被训练的模型</h4>
+<p>实验主要围绕两类设置展开：</p>
+<ul class="md-list">
+<li><strong>从零预训练一个 8B 模型</strong>（300B token）；</li>
+<li><strong>在已有模型上继续预训练一个 7B 模型</strong>。</li>
+</ul>
+<h4 class="md-h3">评测基准</h4>
+<p>作者用了三大类任务来全面检验模型能力：</p>
+<ol class="md-list" start="1">
+<li><strong>通用推理任务（10 个，零样本评测）</strong>：包括 ARC-E、ARC-C、RACE、PIQA、Winogrande、HellaSwag、OpenBookQA、TruthfulQA、CommonSenseQA、Social-IQA。这些考察常识、阅读理解和社会推理。</li>
+<li><strong>数学任务（少样本评测）</strong>：</li>
+</ol>
+<ul class="md-list">
+<li><strong>GSM8K</strong>：小学数学应用题，用 8-shot 思维链提示 + 多数投票；</li>
+<li><strong>MATH</strong>：竞赛级难题，用 4-shot 提示；</li>
+<li><strong>MMLU-STEM</strong>：偏重数学和科学，用 5-shot 提示。</li>
+</ul>
+<ol class="md-list" start="3">
+<li><strong>专业知识任务</strong>：完整的 MMLU（57 个学科）。</li>
+</ol>
+<p><strong>直觉上，GSM8K、MATH 和 MMLU-STEM 是检验数学推理能力的核心指标</strong>，因为它们都需要多步、复杂的逻辑处理。而通用推理任务则用来验证：把数学文本变成对话，会不会伤害模型在其他领域的表现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">种子数据是 OpenWebMath，分为 4B 和 14B 两个规模</span> | <span class="highlight-tag">正文实验用 LLaMA3-70B-Instruct 生成合成对话</span> | <span class="highlight-tag">评测覆盖通用推理、数学和专业知识三大类共 14 个基准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">OWM-4B ≈ 40 亿 token，OWM-14B ≈ 140 亿 token</span> | <span class="data-tag">从零预训练 8B 模型使用 300B token</span> | <span class="data-tag">GSM8K 用 8-shot 思维链，MATH 用 4-shot，MMLU 用 5-shot</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果：对话数据全面胜过原始与改写数据
+            </h3>
+            <div class="section-content"><p>现在到了检验成果的时刻。核心问题很简单：<strong>把数学网页变成对话，到底有没有用？</strong></p>
+<h4 class="md-h3">从零预训练 8B 模型：对话有效</h4>
+<p>作者先从零训练一个 8B 模型，比较四种对 OWM-4B 的处理方式：纯原始文本、只用&quot;两个学生&quot;对话、原始+对话按 1:1 混合、以及把原始文本和七种对话拼接（Concat）。</p>
+<p>结果（见原文 Table 7、Table 8）很清楚：</p>
+<ul class="md-list">
+<li><strong>在通用推理任务上，把原始文本和对话拼接（Concat）平均分最高</strong>，达到 50.27，明显超过纯原始数据的 48.69。</li>
+<li><strong>在数学任务上，只用合成对话的效果最好</strong>。比如 GSM8K，纯原始数据只有 4.78 分，而&quot;两个学生&quot;对话直接跳到 10.77 分。</li>
+</ul>
+<p>这告诉我们一个有意思的规律：<strong>数学推理任务尤其吃&quot;对话&quot;这套，因为对话天然把复杂问题拆成一步步的讨论；而需要死记硬背事实的专业知识任务，则最好把原始文本和对话都留着。</strong></p>
+<h4 class="md-h3">继续预训练 7B 模型：数学能力大幅跃升</h4>
+<p>更具说服力的是继续预训练 7B 模型的实验（原文 Table 9 通用任务、Table 10 数学任务）。这里作者把每种对话风格单独拿出来比，还和&quot;改写&quot;（Rephrase）方法作对比。</p>
+<p>在数学任务上，结果非常抢眼。以 GSM8K 为例：</p>
+<ul class="md-list">
+<li><strong>原始数据（Raw）：12.96 分</strong></li>
+<li>改写数据（Rephrase）：11.68 分（不升反降）</li>
+<li><strong>全部对话风格混合（All Conversations）：26.38 分</strong></li>
+</ul>
+<p><strong>注意这里的关键数字：GSM8K 提升了约 13.42 个百分点，正是 26.38 减去 12.96 的结果</strong>——也就是&quot;全部对话&quot;相比&quot;原始数据&quot;的差值。这就是摘要中 +13.42% 这个提升口径的来源。</p>
+<p>再看数学任务的综合平均分（Avg-All）：原始数据 21.26，全部对话 27.94，<strong>提升约 6.29 个百分点</strong>——这正是摘要另一个核心数字的出处。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<h4 class="md-h3">一个反直觉的发现：改写反而更差</h4>
+<p>值得特别指出的是，<strong>&quot;改写&quot;（Rephrase）这种更接近原始文本结构的方法，在数学任务上几乎没有帮助，甚至略微下降</strong>。这说明真正起作用的不是&quot;换个说法重写一遍&quot;，而是&quot;把内容拆成对话、加入推理过程&quot;这种结构性的转变。</p>
+<h4 class="md-h3">大数据集上依然成立</h4>
+<p>作者还在完整的 OWM-14B 上验证（原文 Table 11、Table 12）：MIND-OWM-14B 在 GSM8K 上从原始的 20.47 提升到 27.29，数学平均分从 39.70 提升到 41.19。<strong>规律在不同数据规模下都稳定成立</strong>，说明这套方法很稳健。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">从零预训练时，Concat 方式在通用推理上平均分最高（50.27）</span> | <span class="highlight-tag">继续预训练 7B 模型，GSM8K 从 Raw 的 12.96 跃升到 All Conversations 的 26.38</span> | <span class="highlight-tag">改写（Rephrase）方法在数学任务上不升反降，凸显对话结构才是关键</span> | <span class="highlight-tag">规律在 OWM-4B 和 OWM-14B 两种规模上都稳定成立</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">8B 从零训练：Concat 通用推理平均 50.27 vs Raw 48.69</span> | <span class="data-tag">7B 继续预训练 GSM8K：Raw 12.96 → All Conversations 26.38（+13.42）</span> | <span class="data-tag">7B 数学综合平均：Raw 21.26 → All Conversations 27.94（+6.29）</span> | <span class="data-tag">OWM-14B GSM8K：Raw 20.47 → MIND 27.29</span></div>
+            <div class="sec-formulas"><div class="formula-item">GSM8K 提升口径：26.38 − 12.96 ≈ 13.42</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                消融分析：上下文长度、对话长度与质量过滤
+            </h3>
+            <div class="section-content"><p>光知道方法有效还不够，作者还深入挖掘了几个关键设计选择背后的原因。这一部分是全文最有洞察力的地方。</p>
+<h4 class="md-h3">上下文该切多长？</h4>
+<p>作者用来生成对话的模型 M 支持最多 <strong>8K token</strong> 的输入。但 OpenWebMath 里的文档常常超过这个长度，直接处理会出错。</p>
+<p>最直接的办法是把长文档按 8K 切成窗口。但作者做了初步实验后发现一个问题：<strong>输入太长时，模型倾向于&quot;总结&quot;内容，而不是详细展开，导致大量原始信息丢失。</strong></p>
+<p>为了找到最佳输入长度，作者在 14 万个样本上做了实验，用&quot;两位教授&quot;和&quot;师生&quot;两种提示观察生成对话的长度。结果如下图：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_fig4.png" alt="Figure 4 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p><strong>图里揭示了一个反直觉的现象：随着输入变长，生成对话的长度并不成比例增长。</strong> 举例来说，输入 2K token 的上下文，生成的对话只有约 1K token——转换过程中丢了一大半信息。</p>
+<p>相反，<strong>当输入只有 500 token 时，生成的对话反而能超过 500 token</strong>。这意味着模型不仅保留了原始信息，还额外补充了推理过程，产出更多有价值的内容。所以作者最终选择用 500 token 的小上下文来切分。</p>
+<h4 class="md-h3">对话越长越好吗？</h4>
+<p>实验中&quot;最长对话&quot;（Longest Conversation）风格表现最好，这自然让人问：是不是对话越长、效果越好？</p>
+<p>作者测量了各风格的平均 token 长度和对应准确率（原文 Table 13），结论是：<strong>对话长度和下游准确率并不成线性相关。</strong></p>
+<p>最有力的证据是&quot;问题求解&quot;（Problem Solving）风格：它的平均长度只有约 465 token，比&quot;最长对话&quot;的约 653 token 短了近 188 token，但准确率（33.38）却和最长对话（34.08）相当接近。</p>
+<p><strong>换句话说，真正决定推理提升的不是对话有多长，而是对话的结构和互动方式。</strong> 一场紧凑但逻辑清晰的讨论，胜过一场冗长但松散的对话。</p>
+<h4 class="md-h3">怎么过滤低质量对话？</h4>
+<p>大模型生成的对话大多连贯，但偶尔会跑题、脱离原文，甚至半途中断。在海量数据里检测这些问题很难。作者尝试了两种过滤方法：</p>
+<p><strong>方法一：启发式过滤（基于长度）。</strong> 由于输入被限制在 500 token 的子上下文，作者简单地把生成对话中少于 50 token 的部分丢弃，因为过短往往意味着信息严重丢失。</p>
+<p><strong>方法二：让大模型打分。</strong> 作者设计了四个评估维度，让模型对每场对话按 1 到 5 分打分：</p>
+<ul class="md-list">
+<li><strong>正确性（Correctness）</strong>：数字、参数是否准确；</li>
+<li><strong>忠实度（Faithfulness）</strong>：是否忠于原文；</li>
+<li><strong>信息保留（Information Preservation）</strong>：原文事实是否都保留了；</li>
+<li><strong>新知识（New Knowledge）</strong>：是否补充了额外的解释和推理。</li>
+</ul>
+<p>然后取四项平均，保留平均分 ≥ 3 的对话。</p>
+<p>但作者发现一个有趣的偏差：<strong>大模型几乎总是给自己的生成打高分</strong>，约 96% 的对话被标为高质量，分布严重偏斜。相比之下，作者自己的评分标准分布更均衡。</p>
+<p>更进一步，作者对 20 个样本做人工标注再和模型评分对比：正确性和忠实度上两者高度一致（Spearman 相关系数 0.82，人工判正确率 98%，模型 96%）。但整体评分相关性却很弱（Spearman ρ = 0.03）。原因在于人和模型对&quot;新知识&quot;的理解不同——<strong>人看重额外的推理和解释，模型却给那些含有原文外、难以核实内容的对话打了高分。</strong> 由于这种分歧，作者在本研究中最终采用了简单的启发式过滤。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">生成模型 M 支持最多 8K token 输入，但长上下文会导致模型"总结"而丢信息</span> | <span class="highlight-tag">500 token 输入能生成超过 500 token 的对话，说明补充了额外推理</span> | <span class="highlight-tag">对话长度与下游准确率不成线性相关，结构比长度更重要</span> | <span class="highlight-tag">大模型倾向于给自己的生成打高分，约 96% 被标为高质量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">输入 2K token 生成约 1K token 对话，信息丢失严重</span> | <span class="data-tag">启发式过滤：丢弃少于 50 token 的对话</span> | <span class="data-tag">LLM 打分四维度（正确性、忠实度、信息保留、新知识），1-5 分，保留 ≥3 分</span> | <span class="data-tag">人工与模型在正确性/忠实度上 Spearman 0.82，整体评分仅 ρ=0.03</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                对话数据在代码任务上的局限
+            </h3>
+            <div class="section-content"><p>既然对话数据对数学推理这么有效，那它是不是万能的？作者诚实地探讨了一个反例：<strong>代码任务。</strong></p>
+<h4 class="md-h3">为什么代码可能水土不服</h4>
+<p>对话数据的核心优势在于：它把上下文拆成小块，参与者在一轮轮讨论中交换推理。这对数学、逻辑这类需要&quot;一步步来&quot;的任务特别有用。</p>
+<p>但代码不一样。<strong>代码高度依赖顺序和结构——缩进、标签、语句的先后关系都不能乱。</strong> 而对话恰恰会把代码打散，用自然语言包裹起来，破坏了程序原本的逻辑序列。</p>
+<h4 class="md-h3">实验结果证实了担忧</h4>
+<p>作者在四个代码基准上评测（原文 Table 16）：HumanEval、HumanEval+、MBPP（Sanitized）、MBPP+。结果如下：</p>
+<ul class="md-list">
+<li><strong>原始数据（Raw）平均分：11.73</strong></li>
+<li><strong>改写数据（Rephrase）平均分：7.63</strong>（明显下降）</li>
+<li>各种对话风格平均分大多在 11 到 12.5 之间，与原始数据相当，<strong>并没有带来提升</strong>。</li>
+</ul>
+<p><strong>结论很明确：对话式合成数据对代码任务没有帮助。</strong> 这是因为对话把代码拆碎、用自然语言包装，掩盖了编程任务里内在的顺序和逻辑。</p>
+<h4 class="md-h3">一个额外的观察</h4>
+<p>更有意思的是，<strong>&quot;改写&quot;方法在代码上反而更糟（从 11.73 掉到 7.63）</strong>。作者的定性分析发现，生成模型（LLaMA3-70B-Instruct）在改写时经常删掉关键的标签和代码缩进——而这些恰恰是理解和执行代码所必需的。</p>
+<p>这个发现给了我们一个重要启示：<strong>合成数据的方法要因任务而异。</strong> 对话适合需要协作推理的场景，但对必须保持结构完整性的代码，就需要专门设计能保留结构成分的提示。作者坦诚地把这一点作为方法的边界，值得称赞。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">代码任务依赖顺序和结构，对话会将其打散</span> | <span class="highlight-tag">对话数据在四个代码基准上没有提升，与原始数据相当</span> | <span class="highlight-tag">改写方法在代码上反而更差，因为删掉了关键标签和缩进</span> | <span class="highlight-tag">启示：合成数据方法应因任务类型而异</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">代码任务：Raw 平均 11.73，Rephrase 平均 7.63</span> | <span class="data-tag">各对话风格代码平均分多在 11–12.5 之间</span> | <span class="data-tag">评测基准：HumanEval、HumanEval+、MBPP、MBPP+</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                与 DeepSeekMath 的对比：小种子数据也能媲美大规模语料
+            </h3>
+            <div class="section-content"><p>这一节可能是全文最能体现 MIND 价值的实验。作者把它和当时数学领域的强基线 <strong>DeepSeekMath</strong> 正面对比。</p>
+<h4 class="md-h3">DeepSeekMath 是怎么做的</h4>
+<p>先了解一下对手。DeepSeekMath 采用一种&quot;迭代淘金&quot;式的做法：</p>
+<ol class="md-list" start="1">
+<li>从 OpenWebMath 采样 50 万条正样本，从 CommonCrawl 采样 50 万条负样本，训练一个 fastText 分类器；</li>
+<li>用这个分类器从海量 CommonCrawl 中筛选数学内容；</li>
+<li>把新筛出的页面加入种子库，重新训练分类器；</li>
+<li>一共迭代 4 轮，最终得到约 <strong>120 亿 unique 数学 token</strong> 的 DeepSeekMath 语料库。</li>
+</ol>
+<p>然后他们在这个语料上继续训练一个 7B 模型 500B token，得到 DeepSeekMath 模型。</p>
+<p><strong>换句话说，DeepSeekMath 靠的是&quot;海量筛选&quot;——从整个互联网里淘出 120B 独立数学 token。而 MIND 走的是另一条路：只用一小份种子语料，通过生成对话把它&quot;放大&quot;。</strong></p>
+<h4 class="md-h3">对比结果：MIND 用更少的原始数据打成平手甚至更好</h4>
+<p>作者复现了自己的训练配方，同样用 DeepSeekCoder-V1.5 作起点，继续训练 500B token。结果（原文 Table 14）：</p>
+<table class="md-table"><thead><tr>
+<th>指标</th>
+<th>DeepSeekMath</th>
+<th>MIND</th>
+</tr></thead><tbody>
+<tr>
+<td>GSM8K</td>
+<td>59.29</td>
+<td>57.32</td>
+</tr>
+<tr>
+<td>MMLU</td>
+<td>54.98</td>
+<td>56.54</td>
+</tr>
+<tr>
+<td>通用推理平均</td>
+<td>55.94</td>
+<td>59.16</td>
+</tr>
+<tr>
+<td>全任务平均</td>
+<td>43.64</td>
+<td>43.84</td>
+</tr>
+</tbody></table>
+<p><strong>关键结论：MIND 用一小份种子语料生成的对话，就能在数学准确率上媲美用 120B unique token 训练的 DeepSeekMath。</strong> 而且在 MMLU 和通用推理任务上，MIND 还更胜一筹，全任务平均分（43.84）略高于 DeepSeekMath（43.64）。</p>
+<h4 class="md-h3">换一个更强的起点模型，MIND 依然管用</h4>
+<p>作者还做了一个更有说服力的实验：直接拿 DeepSeekMath-7B 这个已经很强的数学模型作起点，用相同配方继续训练 500B token，比较喂&quot;原始 OWM-14B&quot;和&quot;MIND 全部对话&quot;两种数据（原文 Table 15）。</p>
+<p>结果对比鲜明：</p>
+<ul class="md-list">
+<li>GSM8K：原始数据 39.42 → MIND 数据 <strong>57.32</strong>，<strong>提升约 17.90 个百分点</strong>；</li>
+<li>数学任务平均：<strong>提升约 6.90 个百分点</strong>；</li>
+<li>通用推理平均：<strong>提升约 3.43 个百分点</strong>。</li>
+</ul>
+<p><strong>这说明无论起点模型强不强，MIND 生成的对话都能带来实打实的提升。</strong> 即便面对一个专门为数学优化过的强模型，对话数据依然有额外贡献。这有力地证明了：<strong>当高质量原始数据有限时，用对话的方式&quot;放大&quot;种子语料，是一条切实可行的路径。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">DeepSeekMath 靠迭代筛选获得 120B unique 数学 token</span> | <span class="highlight-tag">MIND 用小种子语料生成对话，数学准确率媲美 DeepSeekMath</span> | <span class="highlight-tag">MIND 在 MMLU 和通用推理上超过 DeepSeekMath，全任务平均更高</span> | <span class="highlight-tag">以强模型 DeepSeekMath-7B 为起点，MIND 仍带来 GSM8K +17.90 的提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DeepSeekMath 语料约 120B unique 数学 token，继续训练 500B token</span> | <span class="data-tag">Table 14：GSM8K DeepSeekMath 59.29 vs MIND 57.32；全任务平均 43.64 vs 43.84</span> | <span class="data-tag">Table 15：以 DeepSeekMath-7B 为起点，GSM8K Raw 39.42 → MIND 57.32（+17.90）</span> | <span class="data-tag">数学平均 +6.90，通用推理平均 +3.43</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                相关工作与定位
+            </h3>
+            <div class="section-content"><p>要真正理解 MIND 的贡献，得把它放到整个研究谱系里看。</p>
+<h4 class="md-h3">数学预训练语料的探索</h4>
+<p>在 MIND 之前，学界已经有不少构建数学语料的努力：</p>
+<ul class="md-list">
+<li><strong>OpenWebMath</strong>（Paster 等）从 CommonCrawl 里提取高质量数学网页，是 MIND 的种子来源；</li>
+<li><strong>MathPile</strong>（Wang 等）构建了十亿级别的数学预训练语料；</li>
+<li><strong>DeepSeekMath</strong>（Shao 等）用迭代分类器从网络中筛选数学内容。</li>
+</ul>
+<p><strong>这些方法的共同思路是&quot;筛选&quot;——从已有的海量文本里挑出数学相关的部分。而 MIND 的思路完全不同：它是&quot;生成&quot;，把一份已有的文本改造成新的、更有教学价值的形态。</strong></p>
+<h4 class="md-h3">合成数据与改写</h4>
+<p>另一条脉络是合成数据。最相关的是 <strong>Maini 等的&quot;改写网络&quot;（Rephrasing the web）</strong>，他们把网页文本重写成不同风格。但正如前面实验揭示的，<strong>单纯改写在数学任务上帮助有限</strong>。MIND 的关键区别在于：它不是换个说法重写，而是把内容重构成<strong>多轮对话</strong>，让不同角色一步步展开推理。</p>
+<p>还有一批工作关注数学指令微调数据，如 MetaMath、OpenMathInstruct 等，但那些主要面向微调阶段。MIND 的独特之处在于它作用于<strong>预训练阶段</strong>，直接改善模型的基础推理能力。</p>
+<h4 class="md-h3">MIND 的差异化贡献</h4>
+<p>把这些线索拼起来，MIND 的定位就清晰了：</p>
+<p><strong>它是第一个系统性地把&quot;原始数学文本转化为多样化对话&quot;用于继续预训练的方法，核心洞见是——结构化、格式良好、包含逐步推理的对话语料，对培养模型的逻辑与多跳推理能力至关重要。</strong> 这一点正是此前&quot;筛选式&quot;和&quot;简单改写式&quot;方法所欠缺的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">此前方法多是"筛选"（OpenWebMath、MathPile、DeepSeekMath），MIND 走"生成"路线</span> | <span class="highlight-tag">与 Maini 等的"改写网络"不同，MIND 把文本重构为多轮对话而非换说法</span> | <span class="highlight-tag">MIND 作用于预训练阶段，区别于 MetaMath 等面向微调的工作</span> | <span class="highlight-tag">核心洞见：结构化、含逐步推理的对话语料对逻辑与多跳推理至关重要</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                结论与意义
+            </h3>
+            <div class="section-content"><p>回过头看，MIND 讲了一个朴素但深刻的道理：<strong>数据的价值不只在于&quot;量&quot;，更在于&quot;形态&quot;。</strong></p>
+<h4 class="md-h3">核心贡献回顾</h4>
+<p>作者提出了 MIND（Math Informed syNthetic Dialogue），把原始数学网页文本转化成七种风格的多轮对话，用来继续预训练语言模型。通过大量实验，作者证明了：</p>
+<ol class="md-list" start="1">
+<li><strong>对话式合成数据在数学推理任务上全面优于原始文本和简单改写</strong>，GSM8K 等基准提升显著；</li>
+<li><strong>对话数据同时也能提升通用推理能力</strong>，尤其是原始文本与对话拼接时效果最佳；</li>
+<li><strong>对话的结构和互动方式，比对话的长度更重要</strong>——这颠覆了&quot;越长越好&quot;的直觉；</li>
+<li><strong>用一小份种子语料生成的对话，就能媲美用 120B unique token 训练的强基线 DeepSeekMath</strong>。</li>
+</ol>
+<h4 class="md-h3">对资源受限场景的启示</h4>
+<p>这项工作最重要的现实意义在于：<strong>它为高质量数据稀缺的场景提供了一条出路。</strong></p>
+<p>直觉上，训练强大的数学模型似乎需要海量的原始数据。但 MIND 表明，<strong>只要有一份不大但高质量的种子语料，就能通过生成多样化对话把它&quot;放大&quot;，从而训练出推理能力很强的模型。</strong> 这对那些无法获取超大规模数据、或计算资源有限的团队来说，是一个非常实用的方案。</p>
+<h4 class="md-h3">诚实的边界</h4>
+<p>作者也没有回避方法的局限：对话数据不适合代码这类高度依赖结构顺序的任务；大模型自评存在偏高倾向，所以最终选用了简单的启发式过滤。这些坦诚的讨论让整篇工作更加可信。</p>
+<p><strong>总的来说，MIND 给出了一个优雅的答案：与其费力去筛选更多数据，不如聪明地把已有数据重塑成更利于学习的形态。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MIND 把数学文本转成七种风格对话用于继续预训练</span> | <span class="highlight-tag">对话数据在数学和通用推理上均有提升，结构比长度更重要</span> | <span class="highlight-tag">小种子语料生成的对话能媲美 120B token 的 DeepSeekMath</span> | <span class="highlight-tag">为高质量数据稀缺、资源受限的场景提供实用方案</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                对话风格实例赏析：看合成数据长什么样
+            </h3>
+            <div class="section-content"><p>前面我们一直在谈 MIND 如何把原始文本变成对话，但抽象的描述总不如亲眼看一段真实样例来得直观。这一节我们就打开论文附录，挑几个不同风格的例子来品一品。<strong>理解了这些对话的样子，你就真正理解了 MIND 的核心思路。</strong></p>
+<h4 class="md-h3">例子一：LAYMAN KNOWALL（外行提问，专家回答）</h4>
+<p>原始网页是一段极其平淡的说明文字——一个「小数转百分比计算器」的介绍，核心内容不过一句话：<strong>要得到百分数，就把小数乘以 100，相当于把小数点往右移两位。</strong></p>
+<p>如果直接拿这段文字训练模型，它能学到的信息量很有限。但 MIND 把它改写成了一段「外行 vs 懂行人」的对话：</p>
+<p>&gt; Layman：为什么要乘以 100？背后的逻辑是什么？</p>
+<p>&gt; Me：嗯，逻辑我也说不太准，但笔记上说要这么做。不过我可以告诉你，乘以 100 就等于把小数点往右移两位。</p>
+<p>&gt; Layman：往右移两位是什么意思？能举个例子吗？</p>
+<p>&gt; Me：当然。比如 1.4 乘以 100，小数点右移两位，就变成 140。</p>
+<p><strong>看出门道了吗？</strong> 原文只是「陈述结论」，而对话强迫模型把这个结论拆开、追问、举例。外行角色不断问「为什么」「什么意思」，专家角色则不得不把隐含的步骤显式说出来。<strong>这种「把知识展开」的过程，正是原始文本缺失、而推理能力最需要的东西。</strong></p>
+<h4 class="md-h3">例子二：DEBATE（多人辩论）</h4>
+<p>这个例子的原文来自一个数学论坛帖子，几位用户在讨论「如何求前若干个奇数之和」。有人建议先用「前 n 个自然数之和」的公式，有人不理解为什么要这样绕。</p>
+<p>MIND 把这段松散的论坛回帖，改写成了一场结构清晰的辩论：</p>
+<p>&gt; jgens：我不明白为什么要用前 n 个自然数之和来解这个问题，原题问的是奇数之和啊。</p>
+<p>&gt; Cyosis：我明白你的疑问，但我的思路仍然成立。知道了自然数之和，就能很容易推出奇数之和。</p>
+<p>&gt; Manchot：让我来帮忙澄清一下。高斯小时候把 1 到 100 相加的故事在这里很相关：1+100=101，2+99=101……一共 50 对，所以和就是 50×101=5050。</p>
+<p><strong>辩论风格的妙处在于：不同角色代表不同的理解水平和视角。</strong> 有人质疑、有人辩护、有人举经典例子（高斯求和）来搭桥。模型在阅读这类数据时，实际上是在观摩一个「概念如何在争论中被逐步澄清」的完整过程。这远比单向陈述更接近人类真实的推理。</p>
+<h4 class="md-h3">例子三：INTERVIEW（访谈）与 PROBLEM SOLVING（问题求解）</h4>
+<p>访谈风格里，一位「访谈者」逐条询问「主题专家」关于几场学术讲座的核心思想；问题求解风格里，用户带着一份关于表面波实验的数据，向 AI 助手逐图（Figure 16、17、18）请教观察到的现象。</p>
+<p>这两种风格共同展示了 MIND 的另一个特点：<strong>即使原文是列表式、图表式的零碎信息，对话也能把它们串成一条有逻辑的问答链。</strong> 用户先问「这张图在讲什么」，助手回答后，用户再追问「那下一张图为什么不一样」，一步步把分散的知识点连接起来。</p>
+<p><strong>一个诚实的说明：</strong> 这些样例中出现的用户名（jgens、Cyosis、Manchot 等）和讲座名称（如 Fastpass 网络架构）都直接来自被改写的原始网页内容，MIND 在生成对话时保留了这些上下文细节。这也解释了为什么合成对话能与原始文本保持较高的内容一致性——它不是凭空捏造，而是「换一种方式复述」原文。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">对话风格的核心价值是把原文「陈述结论」的方式，转化为「展开推理步骤」的方式</span> | <span class="highlight-tag">外行提问强迫专家角色显式说出隐含的中间步骤，这正是推理能力所需</span> | <span class="highlight-tag">辩论风格让不同理解水平的角色相互质疑与澄清，模拟真实的概念形成过程</span> | <span class="highlight-tag">合成对话保留原文的具体细节（人名、术语），本质是「换种方式复述」而非凭空编造</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LAYMAN KNOWALL 例子：原文核心仅「小数乘 100 得百分数」，对话通过多轮追问将其展开</span> | <span class="data-tag">DEBATE 例子：原文为论坛帖，改写为 jgens/Cyosis/Manchot 等角色辩论奇数求和问题</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                结论、意义与未来展望
+            </h3>
+            <div class="section-content"><p>读完全文，我们可以给 MIND 这项工作一个整体的定位。</p>
+<h4 class="md-h3">一句话总结这篇论文</h4>
+<p><strong>优质的推理数据不一定要从头写，而是可以从已有的原始文本中「重构」出来。</strong> MIND 的核心贡献就是提供了一条可行的重构路径：把平铺直叙的数学网页，改写成蕴含推理过程的多风格对话，再用这些对话继续预训练模型。</p>
+<h4 class="md-h3">为什么这件事重要</h4>
+<p>第一，<strong>它解决了合成数据的一个根本难题——多样性与推理密度。</strong> 过去很多合成方法要么只是简单改写（信息量没增加），要么容易生成重复、单调的内容。MIND 通过设计多种对话角色（外行、辩论者、访谈者、问题求解者等），天然地让同一份原文产生风格迥异、推理深度不同的多个版本。</p>
+<p>第二，<strong>它揭示了「知识差距」的价值。</strong> 论文最有洞察力的发现之一是：让对话中的角色存在知识水平差异（一个懂、一个不懂），生成的数据质量反而更高。直觉上这很好理解——<strong>当一个人需要向不懂的人解释时，他必须把每一步都讲清楚，而这个「讲清楚」的过程恰恰就是最好的推理教材。</strong></p>
+<p>第三，<strong>它对资源受限场景特别友好。</strong> 你不需要拥有 GPT-4 级别的巨型模型，也不需要人工标注海量推理链。用一个开源模型（如 LLaMA3-70B-Instruct）就能把现成的网页语料「升级」成高质量训练数据。这让中小团队也有机会提升自己模型的数学能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d4889b39_img_0.png" alt="一张概念示意图，左侧是一堆灰色的、平淡的原始网页文本文档，中间是一个标注为 MIND 的转换引擎，右侧输出多个彩色的、带有对话气泡的师生问答场景，箭头显示信息密度和推理结构在转换后显著增强" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，左侧是一堆灰色的、平淡的原始网页文本文档，中间是一个标注为 MIND 的转换引擎，右侧输出多个彩色的、带有对话气泡的师生问答场景，箭头显示信息密度和推理结构在转换后显著增强</figcaption>
+</figure></p>
+<h4 class="md-h3">局限与开放问题</h4>
+<p>需要清醒地看到，MIND 并非万能。它依赖于原始语料本身包含足够的数学内容——<strong>如果原文质量太差，再好的改写也是「巧妇难为无米之炊」。</strong> 此外，合成对话的质量受生成模型能力的制约，生成模型自身的偏见和错误也可能被带入训练数据。</p>
+<p>还有一个值得关注的现象（论文在附录中有所讨论）：<strong>随着输入上下文变长，生成的对话反而倾向于变短</strong>，这提示我们在切分原文时需要权衡上下文长度与对话丰富度。另外，让模型给自己的生成结果打分时，它往往会给出偏高的评价——<strong>这提醒我们不能完全依赖模型自评来做数据筛选。</strong></p>
+<h4 class="md-h3">结语</h4>
+<p>MIND 的意义超出了数学这一个领域。它传递了一个更普遍的思想：<strong>训练数据的形式，和数据的内容一样重要。</strong> 同样的知识，用「对话式、展开式」的形式呈现，比用「陈述式、压缩式」的形式呈现，更有利于模型学会推理。这个洞见很可能会启发未来在代码、科学、法律等其他需要复杂推理领域的数据构建工作。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心思想：优质推理数据可从原始文本「重构」而非从头编写</span> | <span class="highlight-tag">知识差距是提升数据质量的关键——向不懂的人解释迫使推理步骤显式化</span> | <span class="highlight-tag">对资源受限团队友好：用开源模型即可升级现成语料</span> | <span class="highlight-tag">更普遍的启示：数据的形式与内容同等重要，对话式呈现更利于学会推理</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">正文实验使用 LLaMA3-70B-Instruct 作为对话生成模型</span> | <span class="data-tag">附录发现：输入上下文越长，生成对话反而越短（见 Figure 4）</span> | <span class="data-tag">附录观察：模型倾向于给自己的生成结果打偏高分（见 Figure 5）</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>MIND（Math Informed syNthetic Dialogue）的核心思想是：与其对数学网页文本做简单改写，不如让大模型将其重构为多轮对话（如师生问答、学生互相讨论），通过参与者的提问、澄清和补充解释，把复杂推理拆解成清晰的分步过程。</li>
+<li>整个方法流程分四步：手工设计多种对话风格的提示词、将提示词与原始文本一起喂给大模型生成多样化对话、用启发式过滤清洗低质量生成结果、用清洗后的对话数据继续预训练模型。</li>
+<li>实验证明对话式合成数据在数学推理任务（如 GSM8K）上全面优于原始文本和简单改写；将原始文本与七种对话风格拼接（Concat）的效果尤为突出。</li>
+<li>在上下文长度设计上，作者发现输入过长时模型倾向于'总结'而非'详细分步讲解'，因此需要控制切分窗口，这是提升对话数据质量的关键洞察。</li>
+<li>MIND 只需较小的种子数据（OWM-4B/OWM-14B），就能媲美甚至超越依赖大规模迭代淘金语料的 DeepSeekMath，说明数据的'形态'比单纯的'数量'更重要。</li>
+<li>作者诚实指出对话数据并非万能：在代码任务上，由于代码高度依赖顺序和结构，对话会打散代码并用自然语言包裹，反而破坏程序结构，导致效果不佳。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">核心洞察直观且有说服力——将'讲清楚思路'的教学隐喻转化为对话数据形态，为合成数据研究提供了新视角，超越了传统的改写/复述范式。</li>
+<li class="strength-item">实验设计系统全面，涵盖从零预训练、混合比例、拼接策略等多种对比，结论清晰可信。</li>
+<li class="strength-item">作者态度诚实，主动探讨方法的局限（代码任务水土不服），并深入做了上下文长度、对话长度、质量过滤等消融分析，增强了工作的可信度。</li>
+<li class="strength-item">在数据效率上具有实际价值：用小种子语料媲美大规模语料，降低了高质量数学预训练的门槛。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">对话数据的生成依赖一个已经较强的大模型（M），存在'用强模型的知识蒸馏来提升模型'的循环依赖，可能限制方法在缺乏强基础模型场景下的适用性。</li>
+<li class="weakness-item">方法主要验证在数学推理领域，虽提到代码任务失效，但对其他类型推理任务（如科学、常识多步推理）的泛化性缺乏验证。</li>
+<li class="weakness-item">启发式过滤的具体标准和对最终质量的影响缺乏细粒度的量化分析，过滤规则的通用性存疑。</li>
+<li class="weakness-item">合成对话可能引入生成模型自身的偏见、幻觉或错误推理，长期大规模使用是否会导致模型误差累积尚未充分探讨。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为合成数据研究指明了'重构数据形态'而非'扩大数据规模'的新方向，可能启发更多针对特定任务定制数据结构的工作。</li>
+<li class="question-item">对话式分步推理的思路与思维链（CoT）训练理念相通，暗示预训练阶段就注入结构化推理形态能带来长期收益。</li>
+<li class="question-item">揭示了数据形态与任务特性的匹配问题——对话有利于分步推理任务却不利于结构敏感的代码任务，提醒研究者需针对任务选择合适的数据变换方式。</li>
+<li class="question-item">在数据受限或版权受限的现实场景下，通过形态重构提升现有语料价值的思路具有重要的实践参考意义。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">5.8 分</span>
+            <span class="iter-summary">报告可读性和叙事能力优秀，但存在大量严重的事实性错误（模型规模、训练token数、核心实验分数均与原文矛盾）以及疑似臆造的附录数据，准确性硬伤突出，必须逐项核对原文数值后大幅修订。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.2 分</span>
+            <span class="iter-summary">报告叙述清晰、结构较有条理且可读性强，但存在严重的准确性隐患——多个章节（尤其消融、数据组合、DeepSeekMath对比）引用了大量在原文中无法确认、疑似编造的具体数字，加之结论章节明显冗余，必须优先核查所有数据来源并删除无据内容后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告结构清晰、可读性强、直觉化讲解出色，但存在大量事实错误与无法核实的数字（如 7B 误作 8B、700B 误作 300B，以及多处疑似编造的表格与精确数值），准确性严重不足，必须以原文为准彻底核对后方可采用。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 14:33
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

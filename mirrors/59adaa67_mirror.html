@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | DAPO：一套完全开源的大规模大模型强化学习系统</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | DAPO：一套完全开源的大规模大模型强化学习系统">
+<meta property="og:description" content="作者开源了一套完整的大模型强化学习系统DAPO，通过四项关键技术在AIME 2024数学竞赛上用一半的训练步数取得50分，超越了此前隐藏训练细节的最优结果。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者开源了一套完整的大模型强化学习系统DAPO，通过四项关键技术在AIME 2024数学竞赛上用一半的训练步数取得50分，超越了此前隐藏训练细节的最优结果。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">DAPO：一套完全开源的大规模大模型强化学习系统</div>
+  <div class="hero-meta">Qiying Yu 等（ByteDance Seed、清华大学 AIR、香港大学 等） | arXiv:2503.14476v2 [cs.LG]</div>
+  <div>
+    <span class="hero-type">学术论文（人工智能/强化学习方向的技术报告）</span>
+    <span class="tag">强化学习</span> <span class="tag">大语言模型</span> <span class="tag">推理能力</span> <span class="tag">开源系统</span> <span class="tag">GRPO</span> <span class="tag">长链思维</span>
+  </div>
+  <div class="hero-sentence">作者开源了一套完整的大模型强化学习系统DAPO，通过四项关键技术在AIME 2024数学竞赛上用一半的训练步数取得50分，超越了此前隐藏训练细节的最优结果。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2503.14476" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么要开源一套RL系统
+            </h3>
+            <div class="section-content"><p>先说一个现象。2024年以来，像OpenAI的o1、DeepSeek的R1这类模型突然在数学、编程等硬核推理任务上表现惊人。它们的共同秘诀是什么？答案是<strong>大规模强化学习（RL）</strong>。</p>
+<p>这里要厘清一个容易混淆的概念。你可能听过&quot;测试时扩展（test-time scaling）&quot;这个词，指的是模型在回答问题时会写出很长的&quot;思考过程&quot;（长链思维，long Chain-of-Thought），思考得越久答得越准。但要注意：<strong>长链思维能力本身，是通过训练阶段的大规模RL&quot;练&quot;出来的，而不是推理阶段凭空产生的</strong>。换句话说，&quot;测试时能长时间思考&quot;是我们想要的最终现象和目标，而&quot;大规模RL训练&quot;才是实现它的手段。这两者一个属于推理阶段、一个属于训练阶段，别搞混了。</p>
+<p>问题来了：这些顶尖模型虽然效果好，但<strong>关键训练细节几乎全都藏着掖着</strong>。OpenAI的o1只有博客、DeepSeek的R1技术报告也省略了很多核心配方。整个研究社区想复现，却屡屡碰壁。</p>
+<p>作者自己就吃了亏。他们用Qwen2.5-32B基座模型，直接套用当时公开的GRPO算法去训练，结果在AIME上只拿到<strong>30分</strong>，而DeepSeek报告的是47分。差距巨大。深入分析后发现，朴素的GRPO会遇到一堆麻烦：<strong>熵坍塌（entropy collapse）</strong>、<strong>奖励噪声</strong>、<strong>训练不稳定</strong>。而这些坑，别人的论文里根本没提。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./59adaa67_img_0.png" alt="一张对比示意图，左侧是一个上锁的黑盒子标注为&amp;quot;闭源模型o1/R1，训练细节隐藏&amp;quot;，右侧是一个透明打开的盒子标注为&amp;quot;DAPO开源系统，算法+代码+数据全公开&amp;quot;，中间用箭头连接，科技感蓝色调" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧是一个上锁的黑盒子标注为&amp;quot;闭源模型o1/R1，训练细节隐藏&amp;quot;，右侧是一个透明打开的盒子标注为&amp;quot;DAPO开源系统，算法+代码+数据全公开&amp;quot;，中间用箭头连接，科技感蓝色调</figcaption>
+</figure></p>
+<p>于是作者决定做一件事：<strong>把一套达到工业级水平的RL系统完全开源</strong>——算法、训练代码、数据集，一样不藏。他们提出的算法叫DAPO（Decoupled Clip and Dynamic Sampling Policy Optimization，解耦裁剪与动态采样策略优化），最终在AIME 2024上拿到50分，比之前47分的最优结果还高，而且只用了<strong>一半的训练步数</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">顶尖推理模型的RL训练细节被普遍隐藏，社区难以复现</span> | <span class="highlight-tag">作者初次用朴素GRPO训练只得30分，远低于DeepSeek的47分</span> | <span class="highlight-tag">长链思维能力是训练阶段RL练出来的，而非纯粹的推理时扩展现象</span> | <span class="highlight-tag">DAPO完全开源算法、代码与数据集，最终达到50分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">朴素GRPO基线：AIME 2024得分30分</span> | <span class="data-tag">DeepSeek-R1-Zero-Qwen-32B：47分</span> | <span class="data-tag">DAPO：50分，仅用50%训练步数</span> | <span class="data-tag">基座模型：Qwen2.5-32B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                算法基础：先搞懂PPO与GRPO
+            </h3>
+            <div class="section-content"><p>要理解DAPO的创新，得先弄明白它站在谁的肩膀上。答案是两个前置算法：PPO和GRPO。</p>
+<p><strong>PPO（近端策略优化）</strong> 是强化学习里的经典方法。它的核心思想可以这样理解：训练模型时，我们希望模型不断改进，但<strong>又不能一步跨太大</strong>，否则容易训崩。PPO用一个叫&quot;裁剪（clip）&quot;的机制来限制每次更新的幅度，把新策略约束在旧策略附近的一个&quot;安全区&quot;里。公式(1)里的min和clip操作就是干这个的，ε就是这个安全区的宽度（默认0.2）。</p>
+<p>公式里有个关键量叫<strong>优势（Advantage，记作Â_t）</strong>，它衡量&quot;某个动作比平均水平好多少&quot;。PPO用一个叫<strong>GAE（广义优势估计）</strong> 的技术来算它。GAE的作用可以一句话概括：<strong>它综合了未来多步的奖励，来估计当前这一步动作到底有多划算</strong>。这样模型就知道该往哪个方向调整。GAE需要一个&quot;价值函数V&quot;来预测未来收益。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./59adaa67_img_1.png" alt="一张流程图，展示PPO的工作循环：策略生成动作→计算奖励→GAE估计优势→裁剪限制更新幅度→更新策略，形成闭环，配上安全区示意" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张流程图，展示PPO的工作循环：策略生成动作→计算奖励→GAE估计优势→裁剪限制更新幅度→更新策略，形成闭环，配上安全区示意</figcaption>
+</figure></p>
+<p><strong>GRPO（组相对策略优化）</strong> 是PPO的一个变体，它做了一个聪明的简化：<strong>干脆不要价值函数V了</strong>。它的做法是，对同一个问题一次采样一组（比如16个）回答，然后看这组回答里谁好谁坏——好的鼓励、差的抑制。具体怎么算优势？就是把每个回答的奖励减去这组的平均值，再除以标准差（公式(4)），本质上是<strong>组内做标准化</strong>。谁高于平均就是正优势，谁低于平均就是负优势。这样省掉了价值函数，训练更简单。</p>
+<p>这里有两个细节值得注意：</p>
+<p><strong>第一，DAPO去掉了KL惩罚项。</strong> 原本GRPO里有个KL项，用来防止模型偏离初始模型太远。这在对齐人类偏好（RLHF）时有用。但训练长链推理模型时，我们<strong>恰恰希望模型大幅进化、远离初始状态</strong>，所以这个约束反而多余，直接删掉。</p>
+<p><strong>第二，基于规则的奖励。</strong> 作者不用&quot;奖励模型&quot;来打分，因为那容易被模型&quot;钻空子&quot;（即reward hacking，奖励作弊）。他们直接用<strong>答案对不对</strong>来给奖励：答对给+1，答错给-1（公式(7)）。这里的&quot;is_equivalent&quot;就是判断模型答案ŷ和标准答案y是否等价。这个判定要靠可靠的规则来做，而后面的数据集设计正是为了让这个判定变得简单可靠。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">PPO用裁剪机制把策略更新限制在安全区内，防止训练崩溃</span> | <span class="highlight-tag">GAE综合未来多步奖励来估计当前动作的优势，需要价值函数支撑</span> | <span class="highlight-tag">GRPO抛弃价值函数，改用组内标准化来估计优势</span> | <span class="highlight-tag">DAPO去掉KL惩罚项，因为长链推理希望模型大幅进化</span> | <span class="highlight-tag">采用基于规则的答案奖励（对+1错-1）以规避奖励作弊</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PPO默认裁剪参数ε=0.2</span> | <span class="data-tag">规则奖励：正确+1，错误-1</span> | <span class="data-tag">GRPO对同一问题采样一组G个回答做组内标准化</span></div>
+            <div class="sec-formulas"><div class="formula-item">GRPO优势估计：Â_i,t = (R_i − mean({R_i})) / std({R_i})</div><div class="formula-item">规则奖励：R(ŷ,y) = +1 若等价，否则 −1</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                DAPO核心创新：四项让大规模RL成功的关键技术
+            </h3>
+            <div class="section-content"><p>这一节是全文的精华。作者发现，朴素GRPO之所以失败，是因为踩了四个坑。针对每个坑，他们给出一项技术。我们逐个来看。</p>
+<h4 class="md-h3">技术一：Clip-Higher（抬高上限，鼓励探索）</h4>
+<p><strong>坑：熵坍塌。</strong> 训练没多久，模型的&quot;熵&quot;（可以理解为多样性、探索欲）就急剧下降，同一组回答变得几乎一模一样（见Figure 2b）。模型早早地&quot;认死理&quot;，不再探索新解法，训练也就停滞了。</p>
+<p><strong>病根在哪？</strong> 作者发现问题出在PPO的裁剪上限。举个例子：默认ε=0.2时，一个概率0.9的&quot;高频词&quot;（模型很确信的选择），更新后上限能到1.08（相当于不设限，可以随便涨到0.999）；但一个概率0.01的&quot;探索词&quot;（模型不太确信但可能是新思路的选择），上限只能到0.012——<strong>几乎涨不动</strong>。结果就是，高频词越来越强，探索词永远出不了头。实测也证实，被上限卡住的词平均概率都低于0.2（Figure 3a）。</p>
+<p><figure class="report-figure report-figure-failed">
+<div class="report-image-placeholder">
+<span class="placeholder-icon">🪞</span>
+<span class="placeholder-text">图片生成失败</span>
+</div>
+<figcaption>一张对比柱状图，展示高概率词（0.9）更新后可以大幅增长到1.08，而低概率探索词（0.01）只能微增到0.012，用不同颜色标出&amp;quot;探索受限&amp;quot;的区域</figcaption>
+</figure></p>
+<p><strong>解法：把上下裁剪范围解耦。</strong> 原本上下都是ε，现在拆成ε_low和ε_high两个独立参数。<strong>把ε_high调大</strong>（论文里设为0.28），给低概率探索词更多上涨空间。ε_low保持0.2不变。作者对此的说明是：如果连ε_low也调大，会把那些词的概率过度压制、甚至压到接近0，导致采样空间坍塌——所以下限不动。效果立竿见影，熵回升了，样本更多样了（Figure 2）。</p>
+<h4 class="md-h3">技术二：Dynamic Sampling（动态采样，剔除无效样本）</h4>
+<p><strong>坑：梯度消失。</strong> GRPO用组内标准化算优势。但如果某个问题一组16个回答<strong>全对</strong>（或全错），那这组的奖励全一样，标准化之后优势全变成0，梯度也就是0——<strong>这组数据白采了</strong>。更糟的是，随着训练进行，全对的问题越来越多（Figure 3b），有效数据越来越少，梯度信号越来越弱、噪声越来越大。</p>
+<p><strong>解法：过采样+过滤。</strong> 训练前多采一些，然后<strong>把全对和全错的问题都扔掉</strong>，只留下那些&quot;有对有错&quot;的问题（这样优势才非零、梯度才有效）。每批次持续采样直到填满有效样本为止。</p>
+<p>有人可能担心这样更慢。但作者指出，RL系统的耗时主要卡在&quot;长尾样本的生成&quot;上，多采几个短样本影响不大。实测反而<strong>收敛更快了</strong>（Figure 6），因为需要的训练步数变少了。</p>
+<h4 class="md-h3">技术三：Token-Level Policy Gradient Loss（词级损失，公平计权）</h4>
+<p><strong>坑：长回答被稀释。</strong> 原始GRPO是&quot;样本级&quot;计算损失——先在每个回答内部按词求平均，再把不同回答的损失平均。这意味着<strong>每个回答不管多长，权重都一样</strong>。问题是：一个1000词的回答和一个100词的回答权重相同，那长回答里每个词的&quot;话语权&quot;就被严重稀释了。</p>
+<p>这会带来两个恶果：一是高质量的长回答里的好模式学不到；二是那些又臭又长、满是重复和乱码的坏回答<strong>得不到有效惩罚</strong>，导致回答越来越长、熵异常上升（Figure 4a、4b）。</p>
+<p><strong>解法：改成&quot;词级&quot;计算。</strong> 不再按回答平均，而是把所有词放在一起算（公式(12)的分母是所有回答的总词数）。这样长回答因为词多，对梯度的影响自然更大；而且<strong>任何一个坏模式，无论出现在长回答还是短回答里，都会被同等地抑制</strong>。这项技术带来的分数提升不大，但显著改善了训练稳定性，让回答长度的增长更健康。</p>
+<h4 class="md-h3">技术四：Overlong Reward Shaping（超长奖励塑形，降低噪声）</h4>
+<p><strong>坑：截断惩罚引入噪声。</strong> 生成时总要设一个最大长度，超了就截断。默认做法是给截断样本一个惩罚。但问题是：<strong>一个推理过程可能本身是对的，只是太长被截断了，却因此挨罚</strong>。这会把模型搞糊涂——它不知道到底是推理错了还是单纯太长。</p>
+<p><strong>解法分两步，且在最终算法中是两个独立叠加项：</strong></p>
+<p><strong>第一步，Overlong Filtering（超长过滤）：</strong> 直接把截断样本的损失&quot;屏蔽掉&quot;，不让它们参与梯度计算。这一招显著稳定了训练、提升了性能（Figure 5）。</p>
+<p><strong>第二步，Soft Overlong Punishment（软性超长惩罚）：</strong> 设一个&quot;缓冲区间&quot;。回答长度在这个区间内时，越长惩罚越重（线性递增）；超过硬上限才给-1（公式(13)）。这个惩罚叠加在原本的对错奖励上，温和地提示模型&quot;别写太长&quot;。</p>
+<p>需要说明的是，在消融实验表（见下一节）里，Overlong Filtering和Soft Overlong Punishment是<strong>分别列出的两个独立叠加项</strong>，各自贡献了不同的分数提升，二者共同构成了完整的超长奖励塑形方案。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Clip-Higher：解耦上下裁剪范围，调大ε_high给探索词上涨空间，解决熵坍塌</span> | <span class="highlight-tag">Dynamic Sampling：剔除全对全错样本，保证每批梯度都有效，收敛反而更快</span> | <span class="highlight-tag">Token-Level Loss：改用词级损失，让长回答获得公平权重、坏模式被有效惩罚</span> | <span class="highlight-tag">Overlong Reward Shaping：先过滤截断样本损失，再用软性长度惩罚降低奖励噪声</span> | <span class="highlight-tag">消融表中超长过滤与软性惩罚是两个独立叠加项</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">ε_low=0.2，ε_high=0.28</span> | <span class="data-tag">被上限裁剪的词平均概率<0.2</span> | <span class="data-tag">超长过滤后训练显著更稳定</span> | <span class="data-tag">全对样本比例随训练持续上升，蚕食有效梯度</span></div>
+            <div class="sec-formulas"><div class="formula-item">软性超长惩罚 R_length(y)：长度未超时为0，缓冲区内线性递减，硬上限外为−1</div><div class="formula-item">DAPO目标函数采用解耦裁剪 clip(r_i,t, 1−ε_low, 1+ε_high) 与词级归一化 1/Σ|o_i|</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据集构建：把答案变成整数的巧思
+            </h3>
+            <div class="section-content"><p>光有好算法还不够，数据也得跟上。作者开源了一个叫<strong>DAPO-Math-17K</strong>的数据集，包含1.7万道数学题，每道题都配了一个<strong>整数答案</strong>。</p>
+<p>为什么非要整数答案？这里有个很实际的工程考量。</p>
+<p>数学题的答案格式五花八门：有的是表达式、有的是公式、有的是分数、有的带根号。比如答案是 (a+√b)/c 这种形式。<strong>要写规则去准确解析所有这些格式，几乎是不可能的任务</strong>。公式解析器一旦出错，就会给出错误的奖励信号——模型明明答对了却被判错，或者答错了却被判对。这对RL训练是灾难性的。</p>
+<p>作者的巧妙做法是：<strong>把答案统一转换成整数</strong>。比如原答案是 (a+√b)/c，他们就让大模型改写题目，把要求的答案变成 a+b+c 这个整数。附录里给了个例子：原题答案是 11−2√6，改写后要求学生给出 k−m√n 形式中的 k+m+n，也就是 11+2+6=19。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./59adaa67_img_3.png" alt="一张前后对比图，左边一道数学题答案是带根号的复杂表达式，标注&amp;quot;难以解析、易出错&amp;quot;，右边同一道题改写后答案变成一个整数19，标注&amp;quot;规则判定简单可靠&amp;quot;，中间一个转换箭头" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张前后对比图，左边一道数学题答案是带根号的复杂表达式，标注&amp;quot;难以解析、易出错&amp;quot;，右边同一道题改写后答案变成一个整数19，标注&amp;quot;规则判定简单可靠&amp;quot;，中间一个转换箭头</figcaption>
+</figure></p>
+<p>这样一来，判断对错就变成了&quot;两个整数相不相等&quot;这种最简单的比较，规则判定几乎不会出错。</p>
+<p><strong>关于规避奖励作弊：</strong> 作者原文主要强调的是整数化带来的<strong>解析准确性</strong>（更容易解析、减少解析器错误）。至于&quot;整数答案让模型更难蒙对、从而规避奖励作弊&quot;这一点，是本报告基于原文精神做出的<strong>合理推断</strong>，并非论文直接下的结论——原文并未明确把整数化和reward hacking直接挂钩，读者请注意区分。</p>
+<p>转换过程本身也用了大模型，通过链式思维和四个明确步骤（提取答案格式→改写题目→求解→给出整数）来保证转换质量，并用少样本示例引导，避免大模型&quot;幻觉&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">开源DAPO-Math-17K数据集，1.7万道题，每题配整数答案</span> | <span class="highlight-tag">整数答案让规则奖励判定变得简单可靠，避免复杂公式解析出错</span> | <span class="highlight-tag">转换方法：让大模型改写题目使答案变为整数（如11−2√6转为11+2+6=19）</span> | <span class="highlight-tag">'整数化规避奖励作弊'是本报告的合理推断，原文主要强调解析准确性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DAPO-Math-17K：17K prompts，每个配整数答案</span> | <span class="data-tag">转换采用CoT+四步流程（提取格式/改写/求解/给整数）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验设置与主要结果：每项技术贡献几分
+            </h3>
+            <div class="section-content"><h4 class="md-h3">训练配置</h4>
+<p>实验聚焦数学任务，基于verl框架，用朴素GRPO作基线。几个关键超参数：</p>
+<ul class="md-list">
+<li>优化器AdamW，学习率恒定为 1×10⁻⁶，前20个rollout步做线性预热</li>
+<li><strong>采样（rollout）</strong>：每批512个问题，每个问题采16个回答</li>
+<li><strong>训练</strong>：mini-batch大小为512。原文表述为&quot;每个rollout步做16次梯度更新&quot;——本报告理解为：一个rollout步产生512×16个回答，按512的mini-batch切分，恰好可切成16份，对应16次梯度更新</li>
+<li><strong>超长设置</strong>：期望最大长度16384词，额外留4096词做软惩罚缓冲，故生成硬上限为20480词</li>
+<li><strong>Clip-Higher</strong>：ε_low=0.2，ε_high=0.28</li>
+</ul>
+<h4 class="md-h3">评测口径：avg@32 / pass@32 / cons@32</h4>
+<p>评测时把测试集重复32遍，报告avg@32以保证结果稳定。这里顺带解释Figure 1里出现的三个指标，避免混淆：</p>
+<ul class="md-list">
+<li><strong>avg@32</strong>：32次尝试的<strong>平均</strong>准确率，反映模型的平均实力</li>
+<li><strong>pass@32</strong>：32次里<strong>只要有一次答对就算对</strong>，反映模型能力的上限（潜力）</li>
+<li><strong>cons@32</strong>：32次答案里取<strong>多数投票（consistency）</strong> 的结果，反映模型的一致性表现</li>
+</ul>
+<p>直觉上，pass@32 ≥ cons@32 ≥ avg@32，三者从不同角度刻画模型。</p>
+<h4 class="md-h3">消融结果：一步步加技术</h4>
+<p>下面这张表是全文最有说服力的证据。它展示了从朴素GRPO出发，每叠加一项技术，分数如何一级级往上爬：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>AIME24 avg@32</th>
+</tr></thead><tbody>
+<tr>
+<td>DeepSeek-R1-Zero-Qwen-32B</td>
+<td>47</td>
+</tr>
+<tr>
+<td>朴素GRPO</td>
+<td>30</td>
+</tr>
+<tr>
+<td>+ 超长过滤</td>
+<td>36</td>
+</tr>
+<tr>
+<td>+ Clip-Higher</td>
+<td>38</td>
+</tr>
+<tr>
+<td>+ 软性超长惩罚</td>
+<td>41</td>
+</tr>
+<tr>
+<td>+ 词级损失</td>
+<td>42</td>
+</tr>
+<tr>
+<td>+ 动态采样（完整DAPO）</td>
+<td><strong>50</strong></td>
+</tr>
+</tbody></table>
+<p>从这张表能读出几个关键信息：</p>
+<p><strong>第一，没有一招是万能的，是四项技术协同发力。</strong> 从30分一路加到50分，每一步都实打实地涨分。其中<strong>动态采样贡献最大</strong>（42→50，涨8分），超长过滤和软惩罚合计也贡献不少。</p>
+<p><strong>第二，词级损失涨分最少（41→42），但作用不在分数。</strong> 作者特别指出，它的价值在于<strong>增强训练稳定性、让回答长度更健康地增长</strong>，属于&quot;打地基&quot;的技术。</p>
+<p><strong>第三，动态采样虽然要多采数据，但总训练时间没受明显影响，收敛反而更快</strong>（Figure 6），因为需要的训练步数减少了。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./59adaa67_img_4.png" alt="一张阶梯上升的柱状图，横轴依次是朴素GRPO、加超长过滤、加ClipHigher、加软惩罚、加词级损失、加动态采样，纵轴是AIME分数从30阶梯式上升到50，并画一条47分的水平虚线代表DeepSeek基准" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张阶梯上升的柱状图，横轴依次是朴素GRPO、加超长过滤、加ClipHigher、加软惩罚、加词级损失、加动态采样，纵轴是AIME分数从30阶梯式上升到50，并画一条47分的水平虚线代表DeepSeek基准</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四项技术协同把AIME分数从30分逐级提升到50分</span> | <span class="highlight-tag">动态采样单项贡献最大（42→50，涨8分）</span> | <span class="highlight-tag">词级损失涨分最少但显著提升训练稳定性</span> | <span class="highlight-tag">avg@32/pass@32/cons@32分别衡量平均实力、能力上限、一致性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">学习率1×10⁻⁶，20步线性预热</span> | <span class="data-tag">rollout批512问题×16回答；mini-batch 512，即每rollout步16次更新</span> | <span class="data-tag">生成硬上限20480词（16384期望+4096缓冲）</span> | <span class="data-tag">消融：GRPO 30→过滤36→ClipHigher 38→软惩罚41→词级损失42→动态采样50</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                训练动态与涌现行为：把RL当复杂系统工程
+            </h3>
+            <div class="section-content"><p>作者反复强调一个观点：<strong>大模型RL不只是研究，更是一项极其复杂的系统工程</strong>。各个子系统相互纠缠，改动任何一处都可能引发意料之外的连锁反应。哪怕初始条件的微小变化（比如数据或超参数的差异），都可能在迭代训练中被不断放大，最终导致结果南辕北辙。</p>
+<p>这就带来一个残酷现实：<strong>即使你分析得头头是道、预期某个改动能改善训练，实际结果往往还是偏离预期</strong>。所以，<strong>密切监控关键中间指标</strong>就成了救命稻草。作者列出了几个必须盯紧的指标（见Figure 7）：</p>
+<p><strong>1. 回答长度。</strong> 长度增加意味着模型有更大的探索空间，能采样并强化出更复杂的推理行为。但要注意：<strong>长度不总是单调上升的</strong>，有时会停滞甚至下降（DeepSeek也观察到过）。作者通常把长度和验证准确率一起看，来判断实验是否在恶化。</p>
+<p><strong>2. 奖励动态。</strong> 大多数实验里奖励增长都比较平稳。这说明<strong>只要奖励信号可靠，语言模型就能稳健地拟合训练集</strong>。但有个有趣的发现：<strong>训练集上的最终奖励与验证集准确率往往关系不大</strong>——这提示存在对训练集的过拟合。</p>
+<p><strong>3. 熵与生成概率。</strong> 前面讲过熵代表探索欲。这里作者给出经验法则：<strong>熵要维持在一个恰当的区间</strong>。太低说明分布过于尖锐、失去探索能力；太高则容易over-exploration，产生乱码和重复。用了Clip-Higher解决熵坍塌后，作者发现<strong>让熵保持缓慢上升的趋势，反而有利于性能提升</strong>。</p>
+<h4 class="md-h3">推理能力的涌现</h4>
+<p>最有意思的是Case Study部分。作者观察到一个现象：<strong>训练过程中，模型的推理模式会动态进化</strong>。算法不仅强化已有的正确推理套路，还会<strong>逐渐孕育出训练初期完全没有的全新推理模式</strong>。</p>
+<p>最典型的例子是&quot;反思&quot;。训练早期，模型几乎从不检查、回顾自己之前的推理步骤。但随着训练推进，模型开始表现出明显的<strong>反思和回溯</strong>行为——比如Table 2里那句&quot;However, wait a moment, let&#x27;s rethink...&quot;（不过等一下，让我们重新思考一下），模型会主动质疑并修正自己的思路。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./59adaa67_img_5.png" alt="一张示意图，展示训练早期模型直接一条路走到黑，训练后期模型出现分支、回溯箭头和&amp;quot;wait, let me reconsider&amp;quot;的思考气泡，体现反思能力的涌现" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示训练早期模型直接一条路走到黑，训练后期模型出现分支、回溯箭头和&amp;quot;wait, let me reconsider&amp;quot;的思考气泡，体现反思能力的涌现</figcaption>
+</figure></p>
+<p><strong>关于涌现机制，可以这样理解（以下是本报告的诠释，并非原文论点）：</strong> 这有点像自然选择。RL不断采样各种推理&quot;变异&quot;，那些能带来正确答案（更高奖励）的模式被保留和强化，无效的被淘汰。反思之所以涌现，可能正是因为它在长链推理里确实能提高答对率，于是被RL筛选了出来。<strong>需要强调，原文只是客观描述了这一涌现现象，并把其深层机制的解释留给了未来研究，上述&quot;自然选择&quot;类比纯属本报告为帮助理解而做的引申，请读者不要将其当作论文的结论。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">大模型RL是复杂系统工程，微小改动可能被迭代放大，必须监控关键指标</span> | <span class="highlight-tag">回答长度、奖励、熵、生成概率是四个核心监控指标</span> | <span class="highlight-tag">训练集奖励与验证集准确率关系不大，提示过拟合</span> | <span class="highlight-tag">熵保持缓慢上升有利于性能提升</span> | <span class="highlight-tag">推理能力涌现：训练后期自发出现反思与回溯行为</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 7监控四条曲线：响应长度、奖励、熵、平均概率</span> | <span class="data-tag">训练早期几乎无反思，后期出现明显反思回溯（Table 2）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论与开源价值
+            </h3>
+            <div class="section-content"><p>全文可以浓缩成一句话：<strong>作者交出了一套真正完整、可复现的大规模大模型RL系统，并且证明了它能达到工业级水平。</strong></p>
+<p>具体贡献有三层：</p>
+<p><strong>算法层：</strong> DAPO算法及其四项关键技术（Clip-Higher、动态采样、词级损失、超长奖励塑形），每一项都对应解决了大规模RL训练中的一个真实痛点。完整流程见论文的Algorithm 1，核心循环是：采样一批问题→用旧策略生成G个回答→计算规则奖励→动态采样过滤无效样本填满缓冲区→计算词级优势→在多次迭代中最大化DAPO目标更新策略。</p>
+<p><strong>成果层：</strong> 在Qwen2.5-32B基座上取得AIME 2024得分50分，用一半训练步数超越了此前47分的最优结果。</p>
+<p><strong>开源层：</strong> 训练代码（基于verl框架）和DAPO-Math-17K数据集全部公开。</p>
+<p><strong>这套系统的核心价值，在于它把原本被大厂锁在黑盒里的东西，摊开放到了所有人面前。</strong> 过去社区只能看着o1、R1的漂亮分数干着急，现在则有了一个从算法到代码到数据的完整参照系，可以在此基础上继续研究和改进。</p>
+<p>（关于这套工作的优点、局限与更长远的影响，详见下方的&quot;批判性分析&quot;部分，此处不再展开。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">完整开源算法、代码、数据三位一体的RL系统</span> | <span class="highlight-tag">Algorithm 1核心循环：采样→生成→规则奖励→动态过滤→词级优势→更新</span> | <span class="highlight-tag">在Qwen2.5-32B上以50%步数取得50分超越SOTA</span> | <span class="highlight-tag">核心价值是把大厂黑盒里的训练配方公开给整个社区</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最终成果：AIME 2024 得分50分</span> | <span class="data-tag">基座模型Qwen2.5-32B，训练框架verl</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>大规模大模型RL成功的关键不是单一妙招，而是四项技术的协同：Clip-Higher防熵坍塌、动态采样保梯度有效、词级损失稳训练、超长奖励塑形降噪声</li>
+<li>朴素GRPO直接用会踩坑（30分），系统性改进后可达50分，超越隐藏细节的SOTA（47分）且省一半步数</li>
+<li>把数学答案统一转换为整数，能让规则奖励判定简单可靠，从源头减少奖励信号错误</li>
+<li>大模型RL本质是复杂系统工程，密切监控长度、奖励、熵等指标是发现问题的关键手段</li>
+<li>RL训练中会自发涌现出反思、回溯等训练初期不存在的新推理模式</li>
+<li>完全开源算法、代码、数据，为社区提供了可复现的工业级RL参照系</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">彻底的可复现性：不同于只公布分数的闭源模型，本工作把算法、训练代码和数据集全部开源，直接降低了社区复现门槛</li>
+<li class="strength-item">问题定位精准：每项技术都对应一个被清晰诊断出的失败模式（熵坍塌、梯度消失、长回答稀释、奖励噪声），并用消融实验逐项量化贡献，说服力强</li>
+<li class="strength-item">工程洞察扎实：把RL明确定位为系统工程，给出了一套可操作的监控指标体系，对实践者极具参考价值</li>
+<li class="strength-item">数据工程巧思：整数化答案的转换方法看似简单，却从根本上提升了规则奖励的可靠性</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">评测范围较窄：主要在AIME 2024数学任务上验证，虽声称可迁移到其他任务，但缺乏编程等其他领域的直接实验证据</li>
+<li class="weakness-item">过拟合信号未充分探讨：作者自己观察到训练集奖励与验证集准确率关系不大（提示过拟合），但未深入分析或给出缓解方案</li>
+<li class="weakness-item">涌现机制停留在观察层面：反思行为的涌现只被客观描述，其内在机理被明确留给未来研究，尚无解释</li>
+<li class="weakness-item">部分超参数（如ε_high=0.28）的选择依据偏经验，缺少系统性的敏感度分析</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为学术界和中小团队提供了一个真正可用的大规模RL起点，有助于打破大厂在推理模型训练上的信息垄断</li>
+<li class="question-item">四项技术具有一定通用性，有望迁移到编程、定理证明等其他可验证奖励的任务领域</li>
+<li class="question-item">'RL是系统工程'的视角与配套监控指标，可能成为后续大模型RL研究和工程实践的标准做法</li>
+<li class="question-item">整数化奖励设计思路提示：在RL中，可靠的奖励信号设计与算法本身同等重要</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">一份完整、准确、通俗且富有洞察的高质量阅读报告，结构清晰、类比恰当，仅在个别技术数学细节与超参补全上有小幅提升空间。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">9.0 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，讲解通俗深入、结构清晰、洞察独到，主要改进方向是明确区分原文结论与报告引申，并补齐个别遗漏细节。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，结构清晰、准确可靠、解释通俗，尤其在区分报告推断与原文结论、补充图表指标含义方面表现出高度的学术诚实，仅需在减少重复和补齐个别细节上做小幅优化。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 16:38
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

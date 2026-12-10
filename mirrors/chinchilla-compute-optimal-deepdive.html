@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chinchilla 深度解读 · Training Compute-Optimal LLMs</title>
+<style>
+:root{
+  --bg:#faf9f6; --fg:#1a1a1a; --muted:#666; --card:#fff; --border:#e5e2db;
+  --accent:#c8632a; --accent2:#2a6ec8; --code-bg:#f2efe9; --hl:#fff3d6;
+}
+html[data-theme="dark"]{
+  --bg:#16181c; --fg:#e6e6e6; --muted:#9aa0a6; --card:#1e2127; --border:#2c3038;
+  --accent:#e8875a; --accent2:#6aa5e8; --code-bg:#22262d; --hl:#3a3320;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.75;font-size:16px}
+.wrap{max-width:820px;margin:0 auto;padding:32px 20px 80px}
+header{border-bottom:2px solid var(--accent);padding-bottom:16px;margin-bottom:8px}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:var(--muted);font-size:14px}
+h2{font-size:21px;margin:34px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+h3{font-size:17px;margin:22px 0 8px;color:var(--accent2)}
+p{margin:10px 0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin:14px 0}
+.hl{background:var(--hl);padding:1px 5px;border-radius:4px}
+code{background:var(--code-bg);padding:2px 6px;border-radius:4px;font-size:14px;
+  font-family:"SF Mono",Consolas,monospace}
+.formula{background:var(--code-bg);border-radius:8px;padding:12px 16px;margin:12px 0;
+  font-family:"SF Mono",Consolas,monospace;font-size:15px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+th,td{border:1px solid var(--border);padding:8px 10px;text-align:left}
+th{background:var(--code-bg)}
+.big{font-size:15px;font-weight:600;color:var(--accent)}
+.toggle{position:fixed;top:16px;right:16px;background:var(--card);border:1px solid var(--border);
+  color:var(--fg);border-radius:20px;padding:6px 14px;cursor:pointer;font-size:13px;z-index:10}
+ul{margin:8px 0;padding-left:22px}
+li{margin:5px 0}
+.tag{display:inline-block;background:var(--accent);color:#fff;font-size:11px;
+  padding:2px 8px;border-radius:10px;margin-right:6px;vertical-align:middle}
+.note{font-size:13px;color:var(--muted);border-top:1px dashed var(--border);margin-top:8px;padding-top:8px}
+</style>
+</head>
+<body>
+<button class="toggle" id="tgl">◐ 主题</button>
+<div class="wrap">
+<header>
+<h1>Chinchilla：给定算力，模型该多大、数据该多少</h1>
+<div class="sub">Training Compute-Optimal Large Language Models · Hoffmann et al., DeepMind, 2022 · arXiv:2203.15556</div>
+</header>
+<p class="sub">一句话：同样的算力，与其造更大的模型，不如给适中的模型喂更多数据。作者用 400+ 模型拟合出「每 1 个参数配约 20 个 token」的黄金配比，纠正了 GPT-3 时代的「唯参数论」。</p>
+<div id="content">
+
+<h2>1 · 背景：大家都在拼参数，但可能拼错了</h2>
+<p>GPT-3（175B）之后，业界形成一个默认信念——<span class="hl">模型越大越强</span>。于是各家拼命堆参数：Gopher 280B、MT-NLG 530B、Jurassic 178B。但这些巨型模型有个共同点：训练数据量都卡在 3000 亿 token 左右，<b>参数疯涨、数据没跟上</b>。</p>
+<p>当时指导资源分配的经验法则来自 <b>Kaplan et al., 2020</b>（OpenAI 的 Scaling Laws）。它的结论是：算力增加时，应该<span class="hl">主要把预算投在把模型做大</span>上，数据量只需小幅增加（模型每涨 10 倍，数据只涨约 2 倍）。整个行业照着这个方向走了两年。</p>
+<div class="card">Chinchilla 的作者怀疑：Kaplan 的结论可能有系统性偏差，导致大家<b>把模型做得太大、数据喂得太少</b>——巨型模型其实处于「训练不足（undertrained）」状态，算力被浪费了。</div>
+
+<h2>2 · 要解决的问题</h2>
+<p class="big">给定一个固定的算力预算 C，参数量 N 和训练 token 数 D 该如何分配，才能让最终模型的 loss 最低？</p>
+<p>因为算力近似满足 <code>C ≈ 6·N·D</code>（每个 token 前向+反向约 6N flops），N 和 D 是此消彼长的——参数做大就只能少喂数据，反之亦然。问题就变成：这条约束线上的<b>最优切分点</b>在哪里。</p>
+
+<h2>3 · 方法：训 400+ 模型，用三条独立路径拟合最优点</h2>
+<p>作者训练了 <b>400 多个模型</b>，参数从 7000 万到 160 亿、数据从 50 亿到 5000 亿 token，系统扫描 (N, D) 组合。然后用<b>三种相互独立的方法</b>估计最优配比，三者结论一致才下定论（这正是它可信的关键——不是单一拟合的巧合）。</p>
+
+<h3>方法一：固定模型、扫数据（IsoFLOP 之外的直接观察）</h3>
+<p>对每个模型规模，画出「训练 token 数 → 最终 loss」曲线，再横切不同算力预算，读出每个预算下 loss 最低对应的 (N, D)。</p>
+
+<h3>方法二：IsoFLOP 曲线（固定算力、扫模型大小）</h3>
+<p>固定若干条算力预算（等 FLOP 线），在每条线上训一系列不同大小的模型。每条线的 loss 对模型规模会呈 <b>U 形</b>——太小欠拟合、太大则数据不够。U 形的<span class="hl">谷底</span>就是该预算的最优模型规模。把各预算的谷底连起来，得到「预算 → 最优 N、最优 D」的幂律。</p>
+
+<h3>方法三：拟合一个参数化的 loss 公式</h3>
+<p>直接对所有实验点拟合一个解析式，把 loss 拆成三项：</p>
+<div class="formula">L(N, D) = E + A / N<sup>α</sup> + B / D<sup>β</sup></div>
+<ul>
+<li><code>E</code>：自然文本的<b>不可约损失</b>（熵下限，再多算力也降不到它以下）</li>
+<li><code>A/N<sup>α</sup></code>：参数不够带来的损失（模型容量瓶颈）</li>
+<li><code>B/D<sup>β</sup></code>：数据不够带来的损失（没见够 token）</li>
+</ul>
+<p>拟合出 <code>α ≈ 0.34</code>、<code>β ≈ 0.28</code>——两者<b>接近相等</b>。这在数学上直接推出：增加算力时，N 和 D 应该<b>几乎等比例</b>一起涨。这与 Kaplan「主要涨 N」的结论正面冲突。</p>
+
+<h2>4 · 核心发现：20 token / 参数</h2>
+<div class="card">
+<p class="big">算力翻倍时，参数量和训练数据量应该各涨约 √2 倍（即等比例增长），而不是把钱几乎全砸在参数上。</p>
+<p>换算成好记的经验值：<span class="hl big">每 1 个模型参数，大约配 20 个训练 token（20:1）</span>。</p>
+</div>
+<p>按这个标准回看当时的巨型模型，全部<b>严重训练不足</b>：</p>
+<table>
+<tr><th>模型</th><th>参数</th><th>实际训练 token</th><th>按 20:1 应有</th><th>状态</th></tr>
+<tr><td>GPT-3</td><td>175B</td><td>300B</td><td>3.5T</td><td>欠训 ~12×</td></tr>
+<tr><td>Gopher</td><td>280B</td><td>300B</td><td>5.6T</td><td>欠训 ~19×</td></tr>
+<tr><td>MT-NLG</td><td>530B</td><td>270B</td><td>10.6T</td><td>欠训 ~40×</td></tr>
+</table>
+<p class="note">数字为量级示意，用于说明「参数远超数据配比」的普遍程度，非逐位精确。</p>
+
+<h2>5 · 最有力的证据：Chinchilla 打赢 Gopher</h2>
+<p>光有公式不够，作者用<b>和 Gopher 完全相同的算力</b>，训了一个反向配比的模型来实证：</p>
+<table>
+<tr><th></th><th>Gopher</th><th>Chinchilla</th></tr>
+<tr><td>参数</td><td>280B</td><td><b>70B（1/4）</b></td></tr>
+<tr><td>训练 token</td><td>300B</td><td><b>1.4T（4.7×）</b></td></tr>
+<tr><td>训练算力</td><td colspan="2" style="text-align:center">完全相同</td></tr>
+</table>
+<p>结果：Chinchilla 在几乎<b>所有下游任务上全面超过 Gopher</b>（MMLU、阅读理解、常识推理等大面积领先）。而且因为参数只有 1/4，<span class="hl">推理成本、显存占用都大幅更低</span>——训练更优、部署也更省。这是「小参数 + 大数据」优于「大参数 + 小数据」的一次干净对照实验。</p>
+
+<h2>6 · 为什么它和 Kaplan 分歧</h2>
+<p>两篇都在做 scaling law，为什么结论相反？后续分析（含作者自陈）指向几个技术原因：</p>
+<ul>
+<li><b>学习率调度</b>：Kaplan 的实验里，学习率的 cosine 衰减周期没有随训练 token 数正确对齐，导致对「多喂数据的收益」<b>系统性低估</b>——数据的价值被压低了，于是显得「不如加参数」。</li>
+<li><b>拟合范围与小模型权重</b>：两者覆盖的规模区间和对小模型点的加权不同，外推出的幂律斜率就不同。</li>
+<li><b>是否把 embedding 计入参数</b>等口径差异也有影响。</li>
+</ul>
+<p>Chinchilla 修正了这些，得到 α≈β 的对称结论。<b>教训</b>：scaling law 对实验设置极其敏感，一个没对齐的调度就能把整个行业的资源分配带偏两年。</p>
+
+<h2>7 · 影响与对「后训练数据」的意义</h2>
+<ul>
+<li><b>直接改写了行业配比</b>：此后 LLaMA、LLaMA-2 等开源模型走「适中参数 + 海量数据」路线（LLaMA-7B 喂 1T token，远超 20:1，甚至故意「过训练」换取推理便宜），思路都源于此。</li>
+<li><b>把「数据量」变成可计算的预算问题</b>：在此之前数据量多是拍脑袋，Chinchilla 之后它成了和参数、算力并列的一等公民。这正是<b>后训练里讨论 scaling</b>（SFT 数据加多少才够、何时饱和、偏好数据的边际收益）的方法论源头。</li>
+<li><b>催生「Chinchilla-optimal」这一术语</b>，成为衡量一个模型是否训练充分的默认基准。</li>
+</ul>
+
+<h2>8 · 一句话总括</h2>
+<div class="card big">Chinchilla 证明了「同算力下，与其造更大的模型，不如给适中的模型喂更多数据」，给出「≈20 token/参数」的黄金配比，并用 70B 打赢 280B 的实证纠正了 GPT-3 时代的「唯参数论」——它把数据量从直觉变成了工程预算。</div>
+
+<div class="note">本页由丹秘基于论文原文（arXiv:2203.15556）梳理，作为阿墨镜像（映照 6.8）的补充深读版。公式系数、配比数字为论文报告的近似值，精确细节以原文 Table/图为准。</div>
+
+</div>
+</div>
+<script>
+const T=document.getElementById('tgl');
+function apply(t){document.documentElement.setAttribute('data-theme',t);}
+let saved=localStorage.getItem('theme');
+if(!saved){saved=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';}
+apply(saved);
+T.onclick=()=>{let cur=document.documentElement.getAttribute('data-theme');
+  let nx=cur==='dark'?'light':'dark';apply(nx);localStorage.setItem('theme',nx);};
+</script>
+</body>
+</html>

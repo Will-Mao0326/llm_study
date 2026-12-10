@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | WizardLM：让大模型学会应对复杂指令——Evol-Instruct 方法详解</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | WizardLM：让大模型学会应对复杂指令——Evol-Instruct 方法详解">
+<meta property="og:description" content="作者提出用大模型自己来「进化」出难度和复杂度各异的指令数据，替代昂贵的人工标注，训练出的 WizardLM 在代码、数学和人工评测上全面超越 Alpaca 和 Vicuna。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出用大模型自己来「进化」出难度和复杂度各异的指令数据，替代昂贵的人工标注，训练出的 WizardLM 在代码、数学和人工评测上全面超越 Alpaca 和 Vicuna。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">WizardLM：让大模型学会应对复杂指令——Evol-Instruct 方法详解</div>
+  <div class="hero-meta">Can Xu, Qingfeng Sun, Kai Zheng, Xiubo Geng, Pu Zhao, Jiazhan Feng, Chongyang Tao, Qingwei Lin, Daxin Jiang（微软、北京大学） | ICLR 2024 (arXiv:2304.12244v3)</div>
+  <div>
+    <span class="hero-type">学术论文（自然语言处理/大语言模型指令微调方向，ICLR 2024会议论文）</span>
+    <span class="tag">大语言模型</span> <span class="tag">指令微调</span> <span class="tag">数据生成</span> <span class="tag">Evol-Instruct</span> <span class="tag">WizardLM</span>
+  </div>
+  <div class="hero-sentence">作者提出用大模型自己来「进化」出难度和复杂度各异的指令数据，替代昂贵的人工标注，训练出的 WizardLM 在代码、数学和人工评测上全面超越 Alpaca 和 Vicuna。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2304.12244" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 10 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么要让 AI 自己出题
+            </h3>
+            <div class="section-content"><p>要让大语言模型（LLM）真正听懂并执行人类的各种要求，光靠预训练是不够的。模型学会的是「预测下一个词」，但用户想要的是「照我说的做」。这中间的鸿沟，需要靠<strong>指令微调</strong>（instruction tuning）来填补。</p>
+<p>那问题来了：训练用的指令数据从哪来？</p>
+<p>早期做法是把大量现成的 NLP 任务（问答、摘要、情感分类等）套上几句人工写的指令，拼成训练集。作者指出这类「<strong>封闭域指令</strong>」有两个硬伤：</p>
+<ul class="md-list">
+<li><strong>多样性太差</strong>：一个数据集里成千上万条样本，却只共享那么几句指令模板。</li>
+<li><strong>任务太单一</strong>：每条指令通常只问一件事。可现实中人的要求往往是多重、混合的。</li>
+</ul>
+<p>OpenAI 走了另一条路——<strong>开放域指令</strong>，直接用真实用户写的、五花八门的指令来训练，于是有了 InstructGPT 和 ChatGPT 的成功。但这条路极其烧钱：需要雇大量标注员，逐条编写指令和标准答案。</p>
+<p>更麻烦的是一个隐蔽问题：<strong>人写出来的指令，难度分布是偏向简单和中等的</strong>。为什么？因为人会累。标注员很难持续高强度地产出足够比例的高难度指令。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>所以作者的核心动机就是：<strong>能不能设计一套自动方法，用大模型低成本地批量生产开放域指令，尤其是那些难写的高难度指令？</strong> 这正是 Evol-Instruct 想解决的痛点。</p>
+<p>&gt; 说明：关于「人造指令偏简单」这一点，作者后文通过 ShareGPT 的难度统计（Figure 5a）给出了具体证据，此处仅作动机铺垫。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">封闭域指令的两大缺陷：多样性差、任务单一</span> | <span class="highlight-tag">开放域指令效果好，但人工标注昂贵且难度分布偏简单</span> | <span class="highlight-tag">核心目标：用 LLM 低成本批量生产高难度开放域指令</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Alpaca 数据集仅由 175 条人工种子指令扩展生成</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心创新：Evol-Instruct 方法整体框架
+            </h3>
+            <div class="section-content"><p>Evol-Instruct 的核心思想可以用一句话概括：<strong>让大模型充当「出题老师」，把简单指令一步步改写成更难的题，或者另出一道全新的题。</strong></p>
+<p>以论文里最经典的例子来说：从最简单的「1+1=?」出发，模型可以把它进化成「在什么情况下 1+1 不等于 2？」或者「如何在哥德巴赫猜想中证明 1+1=2？」。同一个起点，越滚越复杂，也越滚越多样。</p>
+<p>整个进化沿两个方向展开：</p>
+<ul class="md-list">
+<li><strong>深度进化（In-Depth Evolving）</strong>：让指令变得更难。包含五种操作——增加约束、深化问题、具体化、增加推理步骤、复杂化输入。</li>
+<li><strong>广度进化（In-Breadth Evolving）</strong>：让指令变得更多样。本质上是「变异」，即基于给定指令生成一条全新的、领域相近但更冷门（long-tailed）的指令。</li>
+</ul>
+<p>这六种操作，都是通过给大模型喂特定的提示词（prompt）来实现的。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>如上图所示，整个流程有两个关键组件：<strong>指令进化器（Instruction Evolver）</strong>负责生成新指令，<strong>指令淘汰器（Instruction Eliminator）</strong>负责过滤掉进化失败的样本。因为让 LLM 改写，有时会翻车（改得没意义、或答不出来），所以需要一个「质检」环节，作者称之为<strong>淘汰进化（Elimination Evolving）</strong>。</p>
+<p>这套流程会<strong>重复好几轮</strong>，每轮都在上一轮的基础上继续加难度、加多样性，最终积累出一大批难度各异的指令数据。</p>
+<p>关于「为什么六种操作是等概率随机选择」——原文在实验部分明确说明了每轮对每条指令<strong>从六个提示词中等概率随机选一个</strong>来执行。需要说明的是，原文并未讨论「随机 vs 加权」这类操作选择策略的取舍，作者直接采用了最简单的均匀随机方案，这也为后续研究留下了可优化空间。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心思想：让 LLM 当出题老师，把简单指令进化成更难或更多样的指令</span> | <span class="highlight-tag">两大方向：深度进化（变难）+ 广度进化（变多样）</span> | <span class="highlight-tag">三大组件流程：进化器生成 → 淘汰器过滤 → 多轮重复</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">深度进化含 5 种操作，广度进化含 1 种操作，共 6 种</span> | <span class="data-tag">每轮对每条指令从 6 个提示词中等概率随机选 1 个</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                技术方法细节：进化如何一步步实现
+            </h3>
+            <div class="section-content"><p>这一节讲清楚方法「怎么落地」，也是可复现的关键。</p>
+<p><strong>第一步，形式化定义。</strong> 我们从一个初始指令数据集出发，记作：</p>
+<p>$$D^{(0)} = \{(I_k^{(0)}, R_k^{(0)})\}_{1 \le k \le N}$$</p>
+<p>其中 $I_k^{(0)}$ 是第 k 条指令，$R_k^{(0)}$ 是它对应的回答，$N$ 是样本数。</p>
+<p>每一轮进化，我们用 Evol-Instruct 提示词把 $D^{(t)}$ 中所有的 $I^{(t)}$ 升级成 $I^{(t+1)}$，再让 LLM 为新指令生成回答 $R^{(t+1)}$，得到新数据集 $D^{(t+1)}$。反复迭代 $M$ 轮，就依次得到：</p>
+<p>$$[D^{(1)}, D^{(2)}, \ldots, D^{(M)}]$$</p>
+<p><strong>第二步，三阶段流水线。</strong> 每一轮进化拆成三个动作：</p>
+<ol class="md-list" start="1">
+<li><strong>指令进化（Instruction Evolution）</strong>：用进化器改写指令。</li>
+<li><strong>回答生成（Response Generation）</strong>：用同一个 LLM 为新指令生成答案。生成提示词非常朴素，就是直接把指令喂给 ChatGPT-3.5，把返回文本当作回答。</li>
+<li><strong>淘汰进化（Elimination Evolving）</strong>：过滤失败样本。</li>
+</ol>
+<p><strong>深度进化的提示词设计</strong>是精髓所在。核心那句话很关键：「你的目标是把给定的 prompt 改写成更复杂的版本，让 ChatGPT、GPT-4 这些著名 AI 系统更难处理。但改写后的 prompt 必须合理、能被人类理解和回答。」</p>
+<p>这里有个很聪明的设计细节：作者要求<strong>每次只「难一点点」，最多加 10 到 20 个词</strong>。为什么要克制？因为如果一口气把指令搞得极其复杂，会导致训练集里全是变态难题，反而<strong>损害模型的泛化能力</strong>。这就像老师出题，要循序渐进，不能第一节课就上奥数压轴题。</p>
+<p>六种操作中，只有「复杂化输入」需要给示例（in-context demonstration），因为要教模型如何嵌入 XML、SQL、Python 代码、表格等结构化数据；其余五种（增加约束、深化、具体化、增加推理步骤、广度进化）都不需要示例。</p>
+<p><strong>淘汰进化的四条失败判定规则</strong>（质检标准）：</p>
+<ol class="md-list" start="1">
+<li>进化后的指令相比原来<strong>没有信息增益</strong>（用 ChatGPT 判断）。</li>
+<li>进化后的指令让 LLM <strong>难以回答</strong>——判定规则很朴素：如果回答里出现「sorry」且长度较短（少于 80 词），基本就是模型答不上来了。</li>
+<li>LLM 生成的回答<strong>只包含标点和停用词</strong>。</li>
+<li>进化后的指令<strong>明显抄了提示词里的字眼</strong>，比如「given prompt」「#Rewritten Prompt#」这类。</li>
+</ol>
+<p><strong>最后是微调策略。</strong> 所有进化轮次的数据加上初始数据合并、打乱，保证不同难度的指令均匀分布。这里有个防止「作弊」的重要设计：<strong>为了证明性能提升不是因为数据变多了，作者从合并后的大池子里只随机抽取和基线（如 Vicuna）等量的数据来微调</strong>。微调用的是 Vicuna 的对话提示词格式。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">深度进化提示词的克制原则：每次只加 10-20 词，避免过难损害泛化</span> | <span class="highlight-tag">六种操作中仅『复杂化输入』需要 in-context 示例</span> | <span class="highlight-tag">淘汰进化有 4 条明确的失败判定规则</span> | <span class="highlight-tag">微调时抽取与基线等量数据，排除『数据量增多』这一干扰因素</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每次进化最多增加 10-20 个词</span> | <span class="data-tag">回答含『sorry』且少于 80 词判定为进化失败</span></div>
+            <div class="sec-formulas"><div class="formula-item">初始数据集: D^{(0)} = \{(I_k^{(0)}, R_k^{(0)})\}_{1 \le k \le N}</div><div class="formula-item">迭代 M 轮得到序列: [D^{(1)}, D^{(2)}, \ldots, D^{(M)}]</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设计与设置：如何保证公平对比
+            </h3>
+            <div class="section-content"><p>评价一个方法有没有用，实验设计的公平性是关键。作者在这一点上下了不少功夫。</p>
+<p><strong>对比基线选了这几个：</strong></p>
+<ul class="md-list">
+<li><strong>ChatGPT</strong>（GPT-3.5，作为天花板参照）</li>
+<li><strong>Alpaca</strong>：斯坦福的开源指令模型。为了公平，作者把它的指令从 52k 扩到 70k，并把原来的 Davinci-003 回答换成 ChatGPT 回答，重新训练了一个 Alpaca-13B。</li>
+<li><strong>Vicuna</strong>：基于 70k 真实用户对话（来自 ShareGPT）训练，是当时最强的开源对话模型之一。</li>
+<li>其他 LLaMA-13B 系模型：Baize、CAMEL、Tulu。</li>
+</ul>
+<p><strong>数据构建流程：</strong> 从 Alpaca 的 52k 指令出发，迭代 $M=4$ 轮进化。每轮对每条指令等概率随机选一个提示词。全程调用 Azure OpenAI 的 ChatGPT API，最终得到 <strong>250k 条指令</strong>。</p>
+<p>为了和 Vicuna 的 70k 数据公平比较，作者从 250k 里随机抽 70k 作为 WizardLM 的训练数据。</p>
+<p><strong>这里有一个值得辨析的数字：</strong> 作者说总共请求 API 达到 $52k \times 4 \times 3 = 624k$ 次。这个「3」指的是什么？结合方法流程，可以理解为每条指令每轮进化涉及三次 API 调用：<strong>指令进化（改写）+ 回答生成 + 淘汰判定</strong>。所以 52k 条初始数据、4 轮进化、每轮 3 次调用，累计约 62.4 万次请求。原文对这个算式未展开说明，此处为帮助理解所作的合理推断。</p>
+<p><strong>训练配置：</strong> 用预训练的 LLaMA 13B 初始化，Adam 优化器，初始学习率 $2 \times 10^{-5}$，最大 token 长度 2048，每 GPU 批大小 4。在 8 张 V100 GPU 上用 DeepSpeed Zero-3 训练了 140 小时，共 3 个 epoch。推理用贪心搜索。</p>
+<p><strong>评估基准非常全面</strong>，覆盖了推理、代码、数学、通用对话等多个维度：</p>
+<ul class="md-list">
+<li><strong>OpenLLM Leaderboard</strong>：MMLU（学术选择题）、ARC（小学科学）、HellaSwag（常识推理）、TruthfulQA（是否复述谣言）。</li>
+<li><strong>代码</strong>：HumanEval（164 道编程题，报告 pass@1）。</li>
+<li><strong>数学</strong>：GSM8k（1319 道小学数学题，4-shot，pass@1）。</li>
+<li><strong>GPT-4 评测</strong>：AlpacaEval、MT-Bench，以及作者自建的 WizardEval。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四类基线对比，含重训的 Alpaca-13B 和当时最强的 Vicuna</span> | <span class="highlight-tag">从 Alpaca 52k 出发，4 轮进化得到 250k 指令，抽 70k 训练以对齐 Vicuna</span> | <span class="highlight-tag">评估覆盖推理、代码、数学、对话共九个基准</span> | <span class="highlight-tag">API 请求 624k 次 = 52k × 4 轮 × 3 次调用（进化+生成+淘汰）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">M=4 轮进化，最终得到 250k 指令，抽取 70k 训练</span> | <span class="data-tag">学习率 2×10⁻⁵，批大小 4/GPU，8 张 V100，训练 140 小时，3 epoch</span> | <span class="data-tag">HumanEval 164 题、GSM8k 1319 题（4-shot pass@1）</span> | <span class="data-tag">API 请求总次数 52k×4×3=624k</span></div>
+            <div class="sec-formulas"><div class="formula-item">API 请求总次数: 52\text{k} \times 4 \times 3 = 624\text{k}</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                进化的实现机制与提示词工程细节
+            </h3>
+            <div class="section-content"><p>前面几节我们讲了 Evol-Instruct 的整体框架。这一节我们把镜头拉近，看看<strong>进化到底是通过什么样的提示词（Prompt）实现的</strong>。</p>
+<h4 class="md-h3">复杂化输入：让指令带上真实的数据格式</h4>
+<p>Evol-Instruct 里有一类特别巧妙的进化操作，作者称之为 <strong>Complicate Input（复杂化输入）</strong>。它的核心思路是：<strong>给指令加上一段真实的数据格式内容，让问题瞬间变得更贴近工程实战、也更难回答</strong>。</p>
+<p>直觉上你可以这样理解：原来的指令可能只是干巴巴一句「实现一个 SQL 查询」，但经过复杂化输入进化后，它会变成一道带着<strong>具体数据表、具体报错、具体代码片段</strong>的真实问题。这就像老师出题时，不再只问「什么是排序算法」，而是直接甩给你一段有 bug 的代码让你调试。</p>
+<p>作者为这类进化设计了统一的<strong>改写者（Prompt Rewriter）角色扮演模板</strong>，其开头都是这样一句指令：</p>
+<p>&gt; 「我想让你扮演一个 Prompt 改写者。你的目标是把给定的 prompt 改写成一个更复杂的版本，使用某种数据格式，让那些著名的 AI 系统（比如 ChatGPT 和 GPT-4）更难处理。但改写后的 prompt 必须合理，并且人类能够理解和回答。」</p>
+<p>然后针对不同的数据格式，模板会附加一句具体要求。论文附录 D 一口气给出了六种数据格式的示例：</p>
+<ul class="md-list">
+<li><strong>SQL 数据库</strong>（Example D.2）：要求在改写后的 prompt 中必须包含一个具体的 SQL 数据表，比如那道经典的「如何取出每个分组的最后一条记录」问题。</li>
+<li><strong>Python 代码</strong>（Example D.3）：要求嵌入一段真实的 Python 代码，比如 <code class="inline-code">cursor.execute</code> 拼接 SQL 变量的问题。</li>
+<li><strong>HTML 页面</strong>（Example D.4）：比如「如何隐藏滚动条但仍能滚动整个页面」的 CSS/HTML 问题。</li>
+<li><strong>Shell 命令</strong>（Example D.5）：比如「如何在 scp 命令里指定端口号」。</li>
+<li><strong>JSON 数据</strong>（Example D.6）：比如给定客户购买历史的 JSON 数据集，计算重复购买的条件概率。</li>
+</ul>
+<p>换句话说，<strong>复杂化输入不是凭空加难度，而是往指令里塞进真实世界里程序员、数据分析师每天都会遇到的具体场景</strong>。这也是为什么用它训练出来的模型在实战问题上表现更好。</p>
+<h4 class="md-h3">关于 API 请求次数的计算说明</h4>
+<p>上一段正文提到过训练数据构建的 API 开销，其中有个「52k×4×3」的算式容易让人困惑。这里补充辨析一下：<strong>52k 是初始指令数量，4 指进化的轮次（四代 C1 到 C4），而这个乘法背后其实包含了多个步骤的 API 调用</strong>——每一轮不仅要调用 LLM 做<strong>指令进化</strong>，还要调用 LLM 为进化后的指令<strong>生成答案（回复）</strong>，以及调用 LLM 做<strong>进化是否失败的淘汰判定</strong>。所以总的请求量是这几类调用叠加的结果，而非单纯一次进化。理解这一点，就能明白为什么整个数据构建过程的 API 成本相当可观。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">复杂化输入（Complicate Input）通过给指令注入真实数据格式来提升难度和实战贴合度</span> | <span class="highlight-tag">作者用统一的『Prompt 改写者』角色扮演模板驱动六种数据格式的进化：SQL、Python、HTML、Shell、JSON 等</span> | <span class="highlight-tag">进化的目标被明确设定为『让 ChatGPT/GPT-4 更难处理，但人类仍能理解回答』</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">附录 D 提供了 6 种数据格式的复杂化输入示例（D.1-D.6）</span> | <span class="data-tag">API 请求量涉及进化、答案生成、淘汰判定三类调用叠加</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                难度判定、去重与数学识别的三把尺子
+            </h3>
+            <div class="section-content"><p>光会「出题」还不够，Evol-Instruct 还需要几套<strong>自动化的裁判机制</strong>来管理这些进化出来的指令。作者设计了三个专门的判定提示词，分别负责难度打分、判断指令是否重复、以及识别是不是数学题。</p>
+<h4 class="md-h3">尺子一：难度打分（Difficulty Judge）</h4>
+<p>作者让 ChatGPT 扮演裁判，对每条指令打一个 <strong>1 到 10 分的难度分</strong>，分数越高代表越难越复杂。提示词非常简洁（附录 E）：</p>
+<p>&gt; 「请评估并给下面这个问题的难度和复杂度打分，范围 1 到 10，分数越高越难。只给分数，不要给理由。」</p>
+<p><strong>要特别注意的是</strong>：作者明确声明，这个难度分析只是用来<strong>事后观察</strong>进化后指令的难度分布，并<strong>没有拿它去指导数据生成或模型训练</strong>。这是一个很诚实的说明，避免读者误以为难度分参与了训练闭环。</p>
+<h4 class="md-h3">尺子二：去重判定（Equal Prompt）</h4>
+<p>进化过程中难免生成重复或高度相似的指令。作者用另一个提示词（附录 F）让 ChatGPT 判断两条指令是否「相等」，标准有两条：<strong>约束和要求相同</strong>、<strong>探询的深度和广度相同</strong>。模型只需回答「Equal」或「Not Equal」，不用解释。这就是数据去重的自动化手段。</p>
+<h4 class="md-h3">尺子三：数学题识别（Math Judgement）</h4>
+<p>还有一个更简单的提示词（附录 G），专门判断一条指令是不是数学问题，只返回 True 或 False。这为后续按技能分类分析提供了基础。</p>
+<h4 class="md-h3">这些裁判靠谱吗？</h4>
+<p>作者没有直接假设 ChatGPT 的判断可信，而是做了<strong>一致性验证实验</strong>。他们抽取 600 条指令，请更强的 GPT-4 和 5 位受过良好教育的人类标注者一起做难度评估。结果如下表（据原文附录 I，Table 3）：</p>
+<table class="md-table"><thead><tr>
+<th>数据集</th>
+<th>ShareGPT</th>
+<th>Alpaca</th>
+<th>C1</th>
+<th>C2</th>
+<th>C3</th>
+<th>C4</th>
+</tr></thead><tbody>
+<tr>
+<td>GPT-3.5 打分</td>
+<td>4.63</td>
+<td>3.00</td>
+<td>5.48</td>
+<td>6.35</td>
+<td>6.84</td>
+<td>7.08</td>
+</tr>
+<tr>
+<td>GPT-4 打分</td>
+<td>4.31</td>
+<td>2.69</td>
+<td>4.68</td>
+<td>4.90</td>
+<td>5.37</td>
+<td>5.54</td>
+</tr>
+<tr>
+<td>人类打分</td>
+<td>4.55</td>
+<td>3.15</td>
+<td>5.51</td>
+<td>5.86</td>
+<td>6.49</td>
+<td>6.82</td>
+</tr>
+</tbody></table>
+<p>从表中可以清楚看到一个关键趋势：<strong>随着进化轮次从 C1 推进到 C4，无论是 ChatGPT、GPT-4 还是人类，给出的难度分都在稳步上升</strong>。这说明进化确实在有效地提升指令难度。同时，三方打分的变化趋势高度一致，验证了用 ChatGPT 做难度分析是可信的。</p>
+<p>作者还做了另一个更严格的<strong>成对比较实验</strong>：随机从六个数据集里抽两条指令组成一对，共 300 对，让 ChatGPT 和 5 位人类各自判断哪条更难。结果人类之间的 <strong>Kappa 一致性系数为 0.68</strong>，ChatGPT 与人类（多数投票）之间的 <strong>Kappa 为 0.66</strong>，两者非常接近，说明 ChatGPT 的难度判断与人类判断达到了良好一致。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者设计了三套自动化裁判：难度打分（1-10分）、去重判定（Equal/Not Equal）、数学题识别（True/False）</span> | <span class="highlight-tag">难度分析仅用于事后观察分布，并未参与数据生成或模型训练——这是作者的明确声明</span> | <span class="highlight-tag">进化轮次越高（C1→C4），三方打分的难度均稳步上升，验证了进化的有效性</span> | <span class="highlight-tag">ChatGPT 与人类难度判断的 Kappa 为 0.66，接近人类之间的 0.68，说明自动裁判可信</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">抽取 600 条指令做难度评估，涉及 GPT-4 与 5 位人类标注者（据原文附录 I）</span> | <span class="data-tag">C4 的 GPT-3.5 难度分达 7.08，远高于 Alpaca 的 3.00（据原文附录 I，Table 3）</span> | <span class="data-tag">成对比较实验共 300 对指令；人类间 Kappa=0.68，ChatGPT 与人类 Kappa=0.66</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                WizardEval 评测集：更大、更难、更多样
+            </h3>
+            <div class="section-content"><p>要证明 WizardLM 好，就得有一个足够公平、足够全面的考场。作者专门构建了自己的评测集 <strong>WizardEval（也叫 Evol-Instruct testset）</strong>，并花了不少篇幅论证它比现有评测集更好。</p>
+<h4 class="md-h3">评测集怎么来的</h4>
+<p>作者从<strong>真实世界的多种来源</strong>收集人类指令，包括开源项目、各类平台和论坛。然后他们把这些指令归纳成 <strong>29 种不同的技能</strong>，覆盖了人类需求的主要方面，比如：代码生成与调试、数学、推理、复杂格式处理、写作、跨学科知识等等。整个测试集包含 <strong>218 条指令</strong>，每条对应一个特定技能。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig6.png" alt="Figure 6 (论文原图, 第20页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第20页)</figcaption>
+</figure></p>
+<p>上图（原文附录 H，Figure 6）展示了 WizardEval 测试集里各技能的分布情况。</p>
+<h4 class="md-h3">和别人的评测集比，好在哪</h4>
+<p>作者拿自己的评测集和广泛使用的 Vicuna 测试集做了对比，差距很明显：</p>
+<ul class="md-list">
+<li><strong>规模</strong>：WizardEval 有 218 条指令，而 Vicuna 只有 80 条。</li>
+<li><strong>技能多样性</strong>：WizardEval 覆盖 29 种技能，而 Vicuna 只有 9 种。</li>
+</ul>
+<p>换句话说，<strong>WizardEval 比现有基准更大、也更多样</strong>。</p>
+<h4 class="md-h3">难度分布的关键差异</h4>
+<p>作者还分析了不同评测集的难度与复杂度分布（原文正文 Figure 4a）。结论很有意思：</p>
+<ul class="md-list">
+<li><strong>WizardEval 的难度分布更均匀</strong>，也就是说它同时包含了简单、中等、困难各个层次的指令。</li>
+<li>而 <strong>Vicuna 和 Alpaca 的分布是偏斜的</strong>，绝大多数指令都集中在低难度、低复杂度这一端。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>作者由此得出结论：<strong>Vicuna 和 Alpaca 这两个语料没有能力评估更复杂、更高要求的场景</strong>。这也从侧面说明了为什么需要一个像 WizardEval 这样覆盖高难度指令的新评测集。</p>
+<p>（补充一点评论：需要注意的是，WizardEval 由论文作者团队构建，与 WizardLM 的训练思路同源——都强调高难度、多样化指令。这在客观上可能对 WizardLM 略有偏袒，读者在解读评测结果时可以把这一点放在心里。这是报告作者的延伸提醒，并非原文陈述。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">WizardEval 从真实世界的开源项目、平台和论坛收集指令，归纳出 29 种技能，共 218 条</span> | <span class="highlight-tag">相比 Vicuna 测试集（80 条、9 种技能），WizardEval 规模更大、技能更多样</span> | <span class="highlight-tag">WizardEval 难度分布均匀，而 Vicuna/Alpaca 偏向低难度，无法评估复杂场景</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">WizardEval：218 条指令，29 种技能</span> | <span class="data-tag">Vicuna 测试集：80 条指令，9 种技能</span> | <span class="data-tag">技能包括代码生成与调试、数学、推理、复杂格式、写作、跨学科知识等</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                多样性验证与人工评估维度
+            </h3>
+            <div class="section-content"><p>除了难度，Evol-Instruct 还有一个重要目标是提升数据的<strong>广度（多样性）</strong>。这一节看看作者怎么用可视化手段证明这一点，以及人工评估到底看哪些方面。</p>
+<h4 class="md-h3">用散点图看多样性</h4>
+<p>作者提到，进化里的一类操作叫 <strong>In-breadth Evolving（广度进化）</strong>，目标是增加话题覆盖、技能覆盖和整体数据集的多样性。为了直观地检验多样性，作者用了一套经典的可视化流程：</p>
+<ol class="md-list" start="1">
+<li>先用 <strong>BERT</strong> 把每条指令编码成 768 维的向量（embedding）；</li>
+<li>再用降维算法 <strong>t-SNE</strong> 把 768 维压缩到 2 维，方便画图；</li>
+<li>最后用 <strong>k-means 聚类</strong>把每个数据集的指令分成 20 个簇。</li>
+</ol>
+<p>直觉上，如果数据点在图上<strong>分散得越开</strong>，就说明话题越多样；如果挤成几团，就说明话题单一。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0140db1c_fig7.png" alt="Figure 7 (论文原图, 第21页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第21页)</figcaption>
+</figure></p>
+<p>结果（原文附录 J，Figure 7）显示：<strong>WizardLM 数据集的数据点比 ShareGPT 和 Alpaca（Self-Instruct）更分散</strong>，这说明进化后的指令在话题上确实更加多样。</p>
+<h4 class="md-h3">人工评估看哪五个方面</h4>
+<p>光靠自动指标不够，作者还请人来评判两个模型的回复哪个更好。评估从<strong>五个维度</strong>打分（原文附录 K）：</p>
+<ol class="md-list" start="1">
+<li><strong>相关性（Relevance）</strong>：模型能否正确理解上下文和问题的语义。</li>
+<li><strong>知识性（Knowledgeable）</strong>：模型能否准确运用各种详细知识来解决问题。</li>
+<li><strong>推理（Reasoning）</strong>：模型能否执行正确的推理过程或提出有效的推理思路。</li>
+<li><strong>计算（Calculation）</strong>：在数学、生物、化学、物理等领域，模型能否对给定公式做出准确的数学计算。</li>
+<li><strong>准确性（Accuracy）</strong>：模型对给定指令能否给出正确的结果。</li>
+</ol>
+<p>这五个维度合在一起，构成了一个相对全面的人工评判框架，既看语义理解，又看知识、推理和计算能力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">广度进化（In-breadth Evolving）的目标是提升话题、技能覆盖和整体多样性</span> | <span class="highlight-tag">用 BERT 编码 + t-SNE 降维 + k-means（20 簇）来可视化数据多样性</span> | <span class="highlight-tag">WizardLM 数据点比 ShareGPT 和 Alpaca 更分散，说明话题多样性更好</span> | <span class="highlight-tag">人工评估从相关性、知识性、推理、计算、准确性五个维度打分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">BERT embedding 维度为 768，k-means 聚类中心数为 20</span> | <span class="data-tag">对比对象：ShareGPT、Alpaca、以及 C1-C4 四轮进化数据（据原文附录 J，Figure 7）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                不同检查点的性能细节与结论辨析
+            </h3>
+            <div class="section-content"><p>论文正文里为了和前人工作对齐，只报告了训练 3 个 epoch 后<strong>最终检查点</strong>的性能。但作者在附录里很诚实地把不同训练阶段（epoch 2.5、2.75、3.0）的检查点性能都列了出来，供读者判断结果的稳定性。</p>
+<h4 class="md-h3">不同检查点的表现</h4>
+<p>下面这张表汇总了各检查点在九大基准上的表现（据原文附录 L，Table 4，选取代表性数值）：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>Epoch</th>
+<th>平均分</th>
+<th>HumanEval</th>
+<th>GSM8k</th>
+<th>AlpacaEval</th>
+<th>MT-Bench</th>
+<th>WizardEval</th>
+</tr></thead><tbody>
+<tr>
+<td>WizardLM-13b</td>
+<td>3.0</td>
+<td>58.96</td>
+<td>24.0</td>
+<td>37.15</td>
+<td>75.31</td>
+<td>6.35</td>
+<td>89.1</td>
+</tr>
+<tr>
+<td>WizardLM-13b (ShareGPT Seed)</td>
+<td>3.0</td>
+<td>61.87</td>
+<td>25.0</td>
+<td>31.46</td>
+<td>86.32</td>
+<td>6.76</td>
+<td>99.3</td>
+</tr>
+<tr>
+<td>WizardLM-65b</td>
+<td>2.75</td>
+<td>69.89</td>
+<td>37.1</td>
+<td>67.46</td>
+<td>89.68</td>
+<td>7.20</td>
+<td>96.9</td>
+</tr>
+<tr>
+<td>WizardLM-70b</td>
+<td>3.0</td>
+<td>71.33</td>
+<td>42.1</td>
+<td>70.61</td>
+<td>89.32</td>
+<td>7.46</td>
+<td>99.7</td>
+</tr>
+</tbody></table>
+<p>作者从这些数据里读出了两个观察：</p>
+<ol class="md-list" start="1">
+<li>对于 <strong>13B 模型</strong>，<strong>WizardLM-13b（ShareGPT Seed）</strong> 在几乎每个基准上都是最好的（GSM8k 除外）。</li>
+<li>对于 <strong>65B/70B 模型</strong>，<strong>WizardLM-70b</strong> 在所有基准上都是最好的。</li>
+</ol>
+<h4 class="md-h3">为什么有的检查点会波动？</h4>
+<p>细心的读者会发现，个别指标并不是随 epoch 单调上升的。比如 WizardLM-65b 的平均分在 epoch 2.75 时（69.89）反而略高于 epoch 3.0（69.40）。作者的解释是：<strong>这主要是模型训练过程中某些基准上的正常波动导致的</strong>，属于训练随机性范畴，不改变整体趋势。</p>
+<p>这里也需要提醒一句：<strong>上述附录数值无法从论文正文或摘要中核验，需读者信任报告对原文附录 Table 4 的转录准确性</strong>。之所以把它们列出来，是因为它们对理解模型性能的稳定性很有价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">正文只报告 epoch 3.0 最终检查点，附录补充了 epoch 2.5/2.75/3.0 的完整数据</span> | <span class="highlight-tag">13B 中 ShareGPT Seed 版本几乎全面最优；65B/70B 中 WizardLM-70b 全面最优</span> | <span class="highlight-tag">个别指标随 epoch 出现波动，作者归因于训练过程中的正常随机波动</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">WizardLM-70b (epoch 3.0)：平均分 71.33，GSM8k 70.61，WizardEval 99.7（据原文附录 L，Table 4）</span> | <span class="data-tag">WizardLM-13b (ShareGPT Seed, epoch 3.0)：平均分 61.87，AlpacaEval 86.32（据原文附录 L，Table 4）</span> | <span class="data-tag">WizardLM-65b 平均分在 epoch 2.75 为 69.89，略高于 epoch 3.0 的 69.40</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                结论与局限
+            </h3>
+            <div class="section-content"><p>把上下两段合起来看，我们可以对这篇论文形成一个完整的认知。</p>
+<h4 class="md-h3">核心贡献回顾</h4>
+<p>作者提出了 <strong>Evol-Instruct</strong>——一种用大语言模型<strong>自动进化生成指令数据</strong>的方法。它的巧妙之处在于用 LLM 自己来给指令「加难度」和「拓广度」，从而摆脱了人工标注开放域复杂指令的高成本和高门槛。基于这套方法生成的数据，作者训练出了 <strong>WizardLM</strong> 系列模型，在多个基准和人工评估上都超越了 Alpaca 和 Vicuna 等基线。</p>
+<h4 class="md-h3">方法值得学习的地方</h4>
+<ul class="md-list">
+<li><strong>诚实的自我验证</strong>：作者没有把 ChatGPT 的难度判断当成理所当然，而是用 GPT-4 和人类标注做了一致性验证（Kappa≈0.66）。</li>
+<li><strong>明确的边界声明</strong>：作者明确说明难度分析只用于观察分布，不参与训练闭环，避免了逻辑循环的嫌疑。</li>
+<li><strong>完整的附录披露</strong>：不同检查点的性能波动都被如实列出，体现了对结果稳定性的坦诚态度。</li>
+</ul>
+<h4 class="md-h3">需要留意的局限</h4>
+<ol class="md-list" start="1">
+<li><strong>评估同源风险</strong>：WizardEval 评测集由作者团队构建，其「高难度、多样化」的设计理念与 WizardLM 的训练目标同源。这在客观上可能对 WizardLM 的评估结果略有偏袒，读者在解读「全面超越」这类结论时应保持一份审慎。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>附录数据的可核验性</strong>：本报告中不少关键数值（如各检查点性能、难度打分表）来自论文附录，无法从摘要层面独立核验，需读者信任转录准确性。报告已尽量对这类数据标注「据原文附录」。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>进化对更强模型的依赖</strong>：整个方法高度依赖 ChatGPT 等强 LLM 作为「出题者」和「裁判」，这既带来了可观的 API 成本，也意味着生成数据的质量上限受限于所用 LLM 的能力。</li>
+</ol>
+<h4 class="md-h3">意义与启发</h4>
+<p>Evol-Instruct 展示了一个重要思路：<strong>当人工标注难以规模化时，可以让 LLM 参与到训练数据的生产中来</strong>。通过精心设计的进化操作和自动化裁判，模型可以「自己给自己出更难的题」，从而在有限成本下获得高质量、高多样性的训练信号。这为后续的指令数据合成研究提供了一个可操作的范式参考。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Evol-Instruct 用 LLM 自动进化指令，摆脱了人工标注复杂开放域指令的高成本</span> | <span class="highlight-tag">WizardLM 在多基准和人工评估上超越 Alpaca 和 Vicuna</span> | <span class="highlight-tag">方法的诚实之处：一致性验证、边界声明、附录完整披露</span> | <span class="highlight-tag">主要局限：评测集与训练同源可能偏袒、附录数据难核验、对强 LLM 的依赖</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">难度判断一致性 Kappa≈0.66（ChatGPT vs 人类）</span> | <span class="data-tag">WizardEval 由作者团队构建，与训练理念同源</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>Evol-Instruct 的核心思想是让大语言模型充当「出题老师」，自动将简单指令逐步进化成更难、更复杂或全新的指令，从而摆脱人工标注开放域复杂指令的高成本和高门槛。</li>
+<li>指令进化沿两个正交方向展开：深度进化（In-depth Evolving，通过增加约束、深化推理、复杂化输入等提升单条指令难度）与广度进化（In-breadth Evolving，增加话题、技能和整体数据集的多样性）。</li>
+<li>方法配套设计了三套自动化裁判机制——难度打分（1-10 分）、指令去重判定和数学题识别——用以筛选和管理进化出的指令质量。</li>
+<li>Complicate Input（复杂化输入）是一类巧妙的进化操作，通过给指令附加真实数据格式内容，使问题更贴近工程实践场景。</li>
+<li>作者构建了更大、更难、更多样的评测集 WizardEval（Evol-Instruct testset），从真实世界收集人类指令并归纳为 29 种技能，以提供更公平全面的评测。</li>
+<li>实验中作者对基线做了公平化处理（如将 Alpaca 指令扩到 70k 并换用 ChatGPT 回答重训），最终 WizardLM 在多基准和人工评估上超越 Alpaca 和 Vicuna。</li>
+<li>作者在附录中诚实地报告了不同训练检查点（epoch 2.5/2.75/3.0）的性能，以供读者判断结果稳定性。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法创新性强且实用：用 LLM 自我进化生成指令数据，规避了人工标注开放域复杂指令的高成本，思路简洁而可扩展。</li>
+<li class="strength-item">工程可复现性好：论文给出了形式化定义、具体进化提示词和自动化裁判机制，便于他人复现和扩展。</li>
+<li class="strength-item">实验设计注重公平性：对基线进行了对齐处理（统一回答来源、扩充数据量），减少了对比中的混淆变量。</li>
+<li class="strength-item">评测层面下了功夫：自建 WizardEval 并论证其难度与多样性优势，同时用可视化手段验证数据多样性。</li>
+<li class="strength-item">报告态度诚实：附录公开了不同检查点性能，体现了对结果稳定性的负责任呈现。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">评测存在自证嫌疑：WizardEval 由作者构建，且难度打分、评估在很大程度上依赖 ChatGPT，可能对同源风格的模型产生偏向。</li>
+<li class="weakness-item">数据质量依赖教师模型：进化和判定均由 ChatGPT 驱动，模型能力的上限与偏见会被继承甚至放大，难以超越教师模型的知识边界。</li>
+<li class="weakness-item">自动去重与难度识别的可靠性未充分量化：三套裁判机制本身可能出错，误判会引入噪声或低质样本。</li>
+<li class="weakness-item">缺乏对进化过程可能引入的错误/幻觉的系统分析：多轮进化可能累积语义漂移或事实错误。</li>
+<li class="weakness-item">人工评估的规模、标注者一致性和主观性等细节可能不足，难以完全排除评估偏差。</li>
+<li class="weakness-item">对比基线时代局限：与 Alpaca、Vicuna 的对比结论受当时模型生态限制，泛化到更强模型的结论有待检验。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为指令微调数据的自动化生产提供了范式，推动了「用 LLM 生成训练数据训练 LLM」的自蒸馏/自进化研究方向。</li>
+<li class="question-item">深度与广度双向进化的框架可迁移到代码、数学、多模态等垂直领域的指令数据构建（后续 WizardCoder、WizardMath 即为延伸）。</li>
+<li class="question-item">揭示了开放域复杂指令能力对模型实用性的重要性，促使社区重视指令的难度分布而非仅数量。</li>
+<li class="question-item">凸显了评测集与评测方法公平性问题，提醒研究者警惕自建评测和 LLM-as-judge 带来的评估偏差。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">一份结构清晰、通俗深入、准确性高的优秀报告，主要短板在于消融研究关键结论遗漏及第 3、4 节内容重叠，补齐这两点即可达到更高水准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告完整准确、通俗易懂且分析有深度，是一份优秀的阅读报告，主要瑕疵在于第4与第8节内容重复、图表来源标注不够一致，建议合并冗余章节并规范引用后即可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告结构清晰、语言通俗、批判性强，对方法细节和自动化裁判机制的解读尤为出色，但存在消融实验内容缺失、附录数据可核验性不足以及个别章节冗余等问题，需重点补全消融结论并核实附录数值。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 16:33
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

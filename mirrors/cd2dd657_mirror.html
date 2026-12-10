@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 预训练数据的隐秘力量：一份关于数据年龄、领域、质量与毒性的实证指南</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 预训练数据的隐秘力量：一份关于数据年龄、领域、质量与毒性的实证指南">
+<meta property="og:description" content="作者训练了28个15亿参数的语言模型，系统量化了预训练数据的时间新旧度、质量与毒性过滤、领域构成三大因素如何影响下游表现，并给出了'没有一刀切方案'的实践建议。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者训练了28个15亿参数的语言模型，系统量化了预训练数据的时间新旧度、质量与毒性过滤、领域构成三大因素如何影响下游表现，并给出了'没有一刀切方案'的实践建议。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">预训练数据的隐秘力量：一份关于数据年龄、领域、质量与毒性的实证指南</div>
+  <div class="hero-meta">Shayne Longpre, Gregory Yauney, Emily Reif, Katherine Lee 等（MIT、康奈尔大学、Google Research、OpenAI） | arXiv:2305.13169v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（机器学习/自然语言处理实证研究）</span>
+    <span class="tag">预训练数据</span> <span class="tag">语言模型</span> <span class="tag">数据整理</span> <span class="tag">时间错位</span> <span class="tag">毒性过滤</span> <span class="tag">质量过滤</span> <span class="tag">领域构成</span>
+  </div>
+  <div class="hero-sentence">作者训练了28个15亿参数的语言模型，系统量化了预训练数据的时间新旧度、质量与毒性过滤、领域构成三大因素如何影响下游表现，并给出了'没有一刀切方案'的实践建议。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2305.13169" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-red)">6.2</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 18 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：被忽视的'数据债'
+            </h3>
+            <div class="section-content"><p>训练一个强大的语言模型，第一步也是最基础的一步就是<strong>预训练</strong>——让模型在海量文本上做自我监督学习。但这里有个奇怪的现象：几乎所有模型的强大表现都建立在这一步之上，可这一步用的数据是怎么挑选的，却极少有人认真记录。</p>
+<p>直觉上你可能觉得，既然数据这么重要，大家一定研究得很透彻。事实恰恰相反。作者指出，很多顶尖模型<strong>根本不公开它们的数据整理流程</strong>；就算公开了，也只说&quot;我们用了什么&quot;，却几乎从不解释&quot;为什么这么做&quot;以及&quot;这么做有什么效果&quot;。这种知识的缺失，作者称之为<strong>&quot;文档债&quot;（documentation debt）</strong>。</p>
+<p>换句话说，整个领域在数据设计上长期依赖&quot;经验之谈&quot;和&quot;前人怎么做我就怎么做&quot;，而这些做法本身往往从未被严格验证过。这就像盖房子的地基全靠老师傅的手感，没人真正测过地基的承重。</p>
+<p>更值得注意的是，社区讨论的重点一直放在<strong>数据规模</strong>和<strong>训练步数</strong>上，很少有人系统研究数据的&quot;内容成分&quot;到底怎么影响模型。作者选择用<strong>decoder-only（仅解码器）的自回归架构</strong>来做实验，因为这类架构（如GPT系列）无需额外微调就能直接生成文本，是当前主流大模型的代表，实验结论对实践者更有参考价值。</p>
+<p>作者把研究拆成三个可操作的维度来回答这个问题：</p>
+<ol class="md-list" start="1">
+<li><strong>数据的年龄</strong>——数据是什么时候收集的？</li>
+<li><strong>内容过滤策略</strong>——过滤了多少低质量和有毒内容？</li>
+<li><strong>领域构成</strong>——数据来自哪些来源（网页、书籍、代码、学术等）？</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>如上图所示，整个实验流程分三步：从C4或Pile数据集中筛选数据 → 预训练一个语言模型 → 在多个基准任务上评估表现变化。这个&quot;控制单一变量&quot;的设计，是全篇结论可信的关键。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练数据设计长期缺乏文档记录，依赖未经验证的直觉，作者称之为'文档债'</span> | <span class="highlight-tag">社区过去只关注数据规模和训练步数，忽视了数据的内容成分</span> | <span class="highlight-tag">本研究选用decoder-only架构，因其贴近主流大模型且无需微调即可生成文本</span> | <span class="highlight-tag">研究围绕数据年龄、过滤策略、领域构成三大维度展开</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">训练了28个15亿（1.5B）参数的decoder-only模型</span> | <span class="data-tag">这是已知规模最大的公开语言模型数据整理研究</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                实验方法与设置：如何做到'只改一个变量'
+            </h3>
+            <div class="section-content"><p>要判断结论可不可信，先得看清楚实验怎么设计的。这一节讲的就是&quot;游戏规则&quot;。</p>
+<p><strong>两个基础数据集</strong></p>
+<p>作者选了两个公开的常用预训练数据集：</p>
+<ul class="md-list">
+<li><strong>C4</strong>：英文版&quot;巨型清洗爬虫语料&quot;，本质上是2019年Common Crawl网络爬取的一个快照，混合了新闻、法律、维基百科和一般网页。</li>
+<li><strong>The Pile</strong>：一个800GB的数据集，由<strong>22个不同来源</strong>组成，除了网页爬取，还包括学术论文、书籍、代码、医学、法律、社交等更多元的内容，更接近PaLM、Chinchilla、GPT-3这些大模型的数据构成。</li>
+</ul>
+<p>两个数据集都先做了基础的英文和质量过滤，作者又用近似去重方法进一步清理了一遍。</p>
+<p><strong>三类干预手段</strong></p>
+<p>这是实验的核心。作者沿着三个维度分别&quot;动手脚&quot;：</p>
+<ul class="md-list">
+<li><strong>数据年龄</strong>：重新生成不同年份的Common Crawl快照（2013、2016、2019、2022），造出多个&quot;时间版本&quot;的C4。</li>
+<li><strong>领域过滤</strong>：利用Pile明确标注的22个来源，一次移除一个领域，看少了这个领域会怎样。</li>
+<li><strong>内容过滤</strong>：用两种基于分类器的过滤器——<strong>毒性过滤</strong>（去掉脏话、露骨、侮辱、威胁的文本）和<strong>质量过滤</strong>（保留类似&quot;高质量&quot;来源的文本）。</li>
+</ul>
+<p>这里有个重要提醒：作者用&quot;毒性&quot;或&quot;质量&quot;这两个词，指的仅仅是&quot;触发了自动分类器&quot;的文档，<strong>并不代表人类读者眼中真正的高质量或有毒</strong>。毒性用的是Jigsaw的Perspective API，质量用的是PaLM和GLaM同款的分类器（给文档打0到1分，0是高质量）。</p>
+<p><strong>评估任务</strong></p>
+<p>作者在多种英文任务上测试模型：毒性识别、毒性生成、30个不同领域的问答（QA）任务，以及带时间标注的任务。关键做法是——<strong>对每个模型都在同一份任务数据上微调再测试</strong>。这样一来，微调后的差异就只能归因于预训练的不同，逻辑非常干净。</p>
+<p><strong>两种模型规模</strong></p>
+<p>实验都基于<strong>T5X代码库</strong>（保证了可复现性）训练decoder-only Transformer。主力是<strong>LM-XL</strong>（15亿参数，类似t5.1.1-XL）；此外还有一个<strong>LM-Small</strong>（2000万参数，类似t5.1.1-small），它专门用于&quot;规模效应&quot;实验——看同一个现象在大模型和小模型上是否表现不同。后面我们会看到，正是这个对照揭示了&quot;大模型对时间信息更敏感&quot;这一有趣发现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用C4（单一网页来源）和Pile（22个多元来源）两个数据集做对照</span> | <span class="highlight-tag">三类干预：造不同年份的C4、逐一移除Pile领域、施加质量/毒性过滤器</span> | <span class="highlight-tag">'毒性'和'质量'仅指触发自动分类器，不代表人类判断</span> | <span class="highlight-tag">每个模型都在相同任务数据上微调再测试，确保差异只来自预训练</span> | <span class="highlight-tag">LM-Small(20M)专用于规模效应对照实验</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">The Pile：800GB，22个来源</span> | <span class="data-tag">C4：2019年Common Crawl快照</span> | <span class="data-tag">质量分类器阈值：0.975/0.95/0.9/0.7；毒性阈值：0.95/0.9/0.7/0.5/0.3</span> | <span class="data-tag">评估涵盖MRQA与UnifiedQA共30个QA数据集</span> | <span class="data-tag">基于T5X代码库训练，LM-XL为1.5B参数，LM-Small为20M参数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据本身的画像：过滤器如何'意外'改变数据
+            </h3>
+            <div class="section-content"><p>在评估模型之前，作者先给数据本身做了一次&quot;体检&quot;。这一步很重要——它揭示了过滤选择如何在不经意间改变了数据的特征，是理解后续所有模型结果的基础。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig2.png" alt="Figure 2 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p><strong>C4 vs Pile：两个数据集气质不同</strong></p>
+<p>Pile的文档平均更长（2.4倍）、含更多非ASCII字符（1.9倍，说明语言范围更广）、质量更高（1.2倍）、也更易读（1.8倍）。但代价是Pile含有<strong>更多个人身份信息（PII）</strong>，尤其是人名、地址和邮箱。</p>
+<p><strong>一个反直觉的发现：毒性和质量并不对齐</strong></p>
+<p>你可能觉得&quot;有毒的内容一定质量低&quot;，但数据说不是这样。<strong>高毒性文档的文本质量反而比低毒性文档更高</strong>。在脏话、毒性、露骨内容这些指标上，被分类为低质量和高质量的内容几乎看不出差别。</p>
+<p><strong>书籍：一个矛盾的&quot;异类&quot;</strong></p>
+<p>如上图所示，Books这个领域非常特别：它的脏话、毒性、露骨内容都明显更多，但预测质量也更高。为什么会这样？因为书籍确实包含有意义、编辑良好的句子（所以质量高），但也常有粗话和情色主题（所以毒性高）。这就解释了为什么在C4和Pile中被判为高毒性的文档都更长、脏话更多、更露骨。</p>
+<p><strong>各领域的质量排名</strong></p>
+<p>在Pile中，<strong>维基百科的文本质量最高</strong>，其次是书籍和OpenWeb。而PubMed、代码、学术这些技术领域的预测质量却很低。这里藏着一个警示：<strong>过度专门化的&quot;正面&quot;质量过滤器（只保留像维基百科的内容）可能会误删大量有用的专业文本</strong>。</p>
+<p><strong>时间带来的漂移</strong></p>
+<p>对比C4的不同年份版本，作者发现几个稳定趋势：越是近年的文本，非ASCII字符比例越高（可能因表情符号和非英语内容增加），但<strong>测得的质量却在下降</strong>；同时毒性略微降低，情感更积极。举个具体例子：Figure 2显示维基百科文本的脏话只有Pile平均值的一半，质量却是平均值的三倍——这直观展示了不同来源的巨大差异。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig9.png" alt="Figure 9 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第35页)</figcaption>
+</figure></p>
+<p>这些观察性统计告诉我们一个核心道理：<strong>过滤和整理选择之间存在复杂的相互作用，动一处会牵连多处。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Pile文档更长、更易读、质量更高，但含更多个人身份信息（PII）</span> | <span class="highlight-tag">反直觉：毒性与质量不对齐，高毒性文档质量反而更高</span> | <span class="highlight-tag">Books是异类：既高质量又高毒性，因为含有意义句子也含粗话情色</span> | <span class="highlight-tag">近年网页文本更多元、毒性更低，但质量也更低</span> | <span class="highlight-tag">过度专门化的质量过滤器可能误删有用的技术文本</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Pile文档平均长度是C4的2.4倍，非ASCII字符1.9倍，质量1.2倍，可读性1.8倍</span> | <span class="data-tag">C4/Pile中高毒性文档长度分别为2.5x/3.5x，脏话5x/4.4x，露骨4.6x/4.2x</span> | <span class="data-tag">Pile高毒性文档含PII的概率是1.4-1.9倍</span> | <span class="data-tag">维基百科文本脏话为Pile均值的0.5倍，质量为3倍</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                数据年龄的影响：时间错位是个真问题
+            </h3>
+            <div class="section-content"><p>这是论文的第一大核心发现，也是此前研究中罕见的系统性证据。核心结论一句话：<strong>预训练数据和评估数据之间的时间错位会导致性能下降，而且这种下降靠微调也补不回来。</strong></p>
+<p><strong>先理解为什么这重要</strong></p>
+<p>模型可以频繁、廉价地用新数据微调，但预训练成本太高，所以整个NLP社区实际上依赖极少数几个&quot;老&quot;模型。作者估计，截至2023年4月，HuggingFace上被下载的模型中约<strong>58%</strong>是BERT、RoBERTa、GPT-2、T5这些<strong>2020年之前预训练</strong>的模型。而语言是随时间变化的，用旧模型处理新任务自然会吃亏。</p>
+<p><strong>实验怎么做的</strong></p>
+<p>作者训练了四个LM-XL，分别用2013、2016、2019、2022年的C4版本。然后在带年份标注的五个任务上（新闻、推特、科学领域）逐年微调、逐年测试。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig3.png" alt="Figure 3 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>上图的热力图直观展示了结果：颜色越深表示表现越好，可以看到&quot;对角线&quot;附近（预训练年份和评估年份接近）通常表现最好。</p>
+<p><strong>关键发现一：微调救不了时间错位</strong></p>
+<p>作者借用了Luu等人（2021）提出的<strong>时间退化（Temporal Degradation, TD）</strong>指标——它衡量&quot;微调年份和评估年份每差一年，性能会掉多少&quot;。作者把这个概念推广到&quot;预训练年份和评估年份的差距&quot;上。</p>
+<p>结果如下表所示：微调造成的时间退化最大（平均2.8，符合预期），但<strong>预训练造成的时间退化也高达0.4</strong>，在新闻领域尤其明显。皮尔逊相关系数平均0.61，说明预训练时间错位和性能下降之间<strong>存在强相关</strong>。所有五个任务都通过了单侧Wald检验（p&lt;0.05），证明这个下降趋势是真实存在的、斜率显著大于零。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig4.png" alt="Figure 4 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p><strong>关键发现二：时间错位是不对称的</strong></p>
+<p>如上图所示，当<strong>评估年份晚于预训练年份</strong>时（模型面对&quot;未来&quot;数据），性能下降更陡；反过来则相对平缓。这意味着<strong>模型和评估集都会&quot;变旧&quot;</strong>：老模型在新评估上表现差，新模型在老评估上也会表现差。</p>
+<p>这有个微妙但重要的后果：新评估集用在&quot;老而稳&quot;的模型上时会显得特别难，而老评估集又可能低估了新模型的真实能力。这会<strong>悄悄地扭曲不同时期模型之间的比较</strong>。</p>
+<p><strong>关键发现三：大模型对时间更敏感</strong></p>
+<p>这里就用上了前面提到的LM-Small对照。作者发现LM-XL（1.5B）的时间退化比LM-Small（20M）更明显，而且预训练时间退化效应在LM-Small上并不显著。直觉上，<strong>小模型可能根本没有能力捕捉那些微妙的时间特征，而大模型有，所以也更容易被时间错位&quot;绊倒&quot;</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练与评估数据的时间错位导致性能下降，且微调无法弥补</span> | <span class="highlight-tag">时间错位不对称：评估年份晚于预训练年份时下降更陡</span> | <span class="highlight-tag">模型和评估集都会'变旧'，会悄悄扭曲不同时期模型的比较</span> | <span class="highlight-tag">大模型比小模型对时间信息更敏感</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">HuggingFace上约58%被下载的模型为2020年前预训练（截至2023年4月）</span> | <span class="data-tag">微调时间退化平均2.8，预训练时间退化平均0.4</span> | <span class="data-tag">预训练时间错位与性能的皮尔逊相关系数平均0.61</span> | <span class="data-tag">五个任务全部通过单侧Wald检验（p<0.05）</span> | <span class="data-tag">训练了2013/2016/2019/2022四个年份版本的C4模型</span></div>
+            <div class="sec-formulas"><div class="formula-item">时间退化TD：衡量每差一年造成的性能变化；皮尔逊相关系数r衡量性能差与时间差的相关强度</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                质量与毒性过滤的影响：一刀切绝不适用
+            </h3>
+            <div class="section-content"><p>这是论文的第二大核心发现，也是最具实践指导意义的部分。核心洞察是：<strong>质量过滤和毒性过滤有着几乎相反的效果，不存在一个通用的过滤方案。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig5.png" alt="Figure 5 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>如上图所示，这两种过滤器把模型往不同方向拉：</p>
+<p><strong>质量过滤：几乎全面提升，即使数据变少</strong></p>
+<p>直觉上，删数据通常会让模型变差。但质量过滤却反其道而行——<strong>尽管删掉了10%以上的训练数据，几乎所有任务的表现都提升了</strong>：毒性识别提升约2%，大多数QA任务领域提升1-6%。QA任务的平均表现在阈值T=0.975时达到峰值，而毒性识别任务即使过滤掉55%的数据（T=0.7）还在继续改善。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig6.png" alt="Figure 6 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>但这里藏着一个令人费解的现象。第3节说Books、维基百科、Web是质量最高的数据，可上图显示，<strong>质量过滤对这些高质量领域的QA任务帮助最小，甚至损害了Books的表现</strong>。反倒是被排在&quot;低质量&quot;的学术和生物医学数据，其QA任务从质量过滤中受益最多。</p>
+<p>更有意思的是，维基百科和Web的QA任务恰恰最受&quot;逆向过滤器&quot;（专门删掉最高质量数据）的伤害。这说明这些领域受&quot;最高质量数据是否存在&quot;的影响，比受&quot;最低质量数据是否被删&quot;的影响更大。而且质量过滤和逆向质量过滤<strong>都</strong>导致了更高的毒性生成倾向。</p>
+<p><strong>换句话说：单一的质量维度不足以预测过滤效果。</strong> 作者建议实践者不要只盯着一个质量指标，而应该综合考虑多个维度。</p>
+<p><strong>毒性过滤：一个明确的权衡</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig7.png" alt="Figure 7 (论文原图, 第13页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第13页)</figcaption>
+</figure></p>
+<p>毒性过滤的故事则是一个清晰的&quot;鱼与熊掌&quot;：过滤得越狠，模型<strong>生成有毒内容越少</strong>（好事），但<strong>识别有毒内容的能力也越差</strong>（坏事）。同时如上图所示，与毒性无关的QA任务也普遍受损（可能部分是因为训练数据总量减少）。</p>
+<p>最反直觉的发现是：<strong>在每个数据集上，毒性识别表现最强的模型，都来自&quot;逆向毒性过滤器&quot;</strong>——也就是故意多留、甚至过采样那些有毒文档。</p>
+<p><strong>这背后的实践逻辑很清晰</strong>：如果你的目标是做内容审核（需要模型&quot;认识&quot;有毒内容），你反而应该让模型多见识有毒文本，而不是把它们过滤掉。模型该有什么行为，应该由它的用途决定，而不是套用一个通用模板。这就是&quot;一刀切不适用&quot;的真正含义。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">质量过滤即使删掉10%+数据仍能提升几乎所有任务表现</span> | <span class="highlight-tag">反直觉：质量过滤对高质量领域(Books)帮助最小甚至有害，对低质量领域(学术/生物医学)帮助最大</span> | <span class="highlight-tag">单一质量维度不足以预测过滤效果，应综合多个维度</span> | <span class="highlight-tag">毒性过滤是权衡：减少毒性生成的同时损害了毒性识别能力</span> | <span class="highlight-tag">逆向毒性过滤器反而带来最强的毒性识别表现——做内容审核应故意保留有毒文本</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">质量过滤提升毒性识别约2%，QA任务1-6%</span> | <span class="data-tag">QA平均表现在质量阈值T=0.975达峰值</span> | <span class="data-tag">毒性识别在过滤掉55%数据(T=0.7)时仍在改善</span> | <span class="data-tag">质量过滤删除了10%以上训练数据仍带来提升</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                领域构成的影响：多样性比数据量更重要
+            </h3>
+            <div class="section-content"><p>这是论文的第三大核心发现，直接为&quot;未来该优先收集什么数据&quot;提供建议。核心结论是：<strong>数据来源的异质性（多样性）往往比数据的质量或数量更重要。</strong></p>
+<p><strong>实验怎么做的</strong></p>
+<p>作者把Pile的数据源归成九个领域：Common Crawl（CC）、OpenWeb、维基百科、Books、PubMed、学术、代码与数学、法律、社交（按大小升序排列）。然后做&quot;减法实验&quot;——每次从完整数据集中移除一个领域，训练出九个模型，各自在27个多领域QA任务上评估。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig8.png" alt="Figure 8 (论文原图, 第14页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第14页)</figcaption>
+</figure></p>
+<p>如上图所示，每一行代表移除一个领域后的模型，颜色越红表示表现下降越多。</p>
+<p><strong>发现一：网页和书籍类数据最关键</strong></p>
+<p>移除CC、Books、OpenWeb这些网页类领域时，平均下游表现下降最多。特别是在有挑战性的常识推理和对比集任务上。虽然CC是Pile中最大的一块文本，但Books和OpenWeb虽然更小，却提供了最异质、预测质量最高的内容。<strong>这说明：数据量不一定比&quot;异质性+质量&quot;的组合更重要。</strong></p>
+<p><strong>发现二：多样性常常胜过&quot;对症下药&quot;</strong></p>
+<p>你可能觉得，要提升某个专门领域的表现，就该多喂该领域的数据。部分情况确实如此——移除PubMed会伤害生物医学QA，移除维基百科会伤害维基百科基准。但作者发现一个反直觉现象：<strong>移除大的异质领域，对相关下游任务的伤害，往往比移除对应的专门领域更大。</strong></p>
+<p>举个例子：移除CC对&quot;学术QA任务&quot;的伤害，竟然比直接移除&quot;学术领域&quot;还要大。作者的推测是，CC、OpenWeb、Books这些大而杂的领域已经覆盖了大量话题，所以移除学术专门来源并不会删掉所有相关的学术信息。</p>
+<p><strong>发现三：最好的模型用上了所有数据源</strong></p>
+<p>尽管异质性很重要，但表现最好的模型仍然来自使用<strong>全部或几乎全部</strong>数据的配置。少数例外是移除代码或学术这类专门领域——因为它们和QA评估集匹配度不高。这个发现暗示：<strong>开源数据的数量和多样性，仍然是当前预训练方法的瓶颈。</strong></p>
+<p><strong>发现四：Web和Books带来最大的毒性权衡</strong></p>
+<p>作者还发现，移除CC（占26.9%数据）、OpenWeb（6.9%）、Books（6.9%）导致毒性生成和毒性识别双双下降最多。这与第3节的观察一致——Web和Books含有最高浓度的预测毒性文本。这再次印证了那个贯穿全篇的权衡：<strong>更好的QA和毒性识别表现，是以更多毒性生成为代价的。</strong></p>
+<p><strong>给实践者的直接建议</strong>：未来应优先收集更多样的网页和书籍内容；即使某些数据源看起来和你的任务无关，也应该慷慨地把它们包含进来。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据来源的异质性比质量或数量更重要</span> | <span class="highlight-tag">移除CC、Books、OpenWeb对下游表现伤害最大</span> | <span class="highlight-tag">移除大的异质领域(如CC)对专门任务的伤害往往超过移除对应专门领域</span> | <span class="highlight-tag">表现最好的模型仍使用全部或几乎全部数据源</span> | <span class="highlight-tag">Web和Books带来最大的毒性识别与生成权衡</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">将Pile归为9个领域，逐一移除训练9个模型，在27个QA任务评估</span> | <span class="data-tag">移除CC占26.9%数据，OpenWeb和Books各占6.9%</span> | <span class="data-tag">移除这三者导致毒性识别和生成下降最多</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                讨论与实践建议：把数据整理当成超参数
+            </h3>
+            <div class="section-content"><p>作者把三大发现凝练成对模型开发者的可操作建议，这是研究价值落地的关键。</p>
+<p><strong>一个核心主张：数据整理策略本身就是一种超参数</strong></p>
+<p>过去大家调模型时会精心调整学习率、网络维度这些超参数，却把数据整理当成一次性的、拍脑袋的决定。作者旗帜鲜明地提出：<strong>应该像对待学习率一样，把数据整理策略当作一个需要认真调优的超参数。</strong></p>
+<p>但作者也清醒地指出一个难点：调学习率这种单个数值可以用穷举搜索，但数据整理策略影响的是数TB级别的数据，无法简单穷举。所以作者说，本研究&quot;证明了数据整理很重要&quot;是必要的第一步，但还不足以回答所有问题——<strong>真正的核心诉求，是需要更好的工具来建模&quot;数据&quot;和&quot;模型能力&quot;之间的关系。</strong></p>
+<p><strong>建议一：报告预训练数据的时间分布</strong></p>
+<p>针对数据年龄的发现，作者建议模型创建者公开预训练数据的时间分布（目前这不是标准做法）。这样用户就能预判模型在更新数据上可能出现的性能下降，也能意识到在预训练未覆盖的信息上微调的潜在副作用。这一点还与Schulman（2023）的发现呼应——在预训练时未充分接触的新数据上微调，反而会加剧模型幻觉。</p>
+<p><strong>建议二：不要删掉任何数据源</strong></p>
+<p>针对领域构成的发现，作者建议：如果目标是泛化到尽可能多的文本任务，就不应该删掉任何数据源；未来工作应聚焦于收集更多元的网页和书籍内容，因为它们收益最大。</p>
+<p><strong>建议三：优先训练毒性识别，而非压制毒性生成</strong></p>
+<p>针对过滤的发现，作者指出一个重要的战略转变。由于逆向毒性过滤（多留有毒文本）反而带来最强的毒性识别能力，而现在已有很多<strong>事后方法</strong>（如指令微调、可控解码器）能在生成阶段抑制毒性输出。所以作者建议：<strong>在预训练阶段应优先培养模型&quot;认识&quot;毒性的能力，把&quot;不生成毒性&quot;这件事交给后续的事后方法处理。</strong></p>
+<p><strong>关于质量过滤的诚实困惑</strong></p>
+<p>作者坦承：他们用的质量过滤器（和PaLM同款，倾向保留类似维基百科和书籍的内容）确实全面提升了性能，但Books领域是个费解的例外。<strong>总的来说，数据的观察性质量特征并不足以预测哪个领域会从质量过滤中受益最多。</strong> 一个任务受益与否，不仅取决于删掉了多少低质量数据，还取决于最高质量和中等质量数据的分布——这是一个尚未解开的谜题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心主张：把数据整理策略当作一个需要调优的超参数</span> | <span class="highlight-tag">真正的诉求是需要更好的工具建模数据与模型能力的关系</span> | <span class="highlight-tag">建议公开预训练数据的时间分布</span> | <span class="highlight-tag">建议不删任何数据源，优先收集多元的网页和书籍内容</span> | <span class="highlight-tag">建议预训练阶段优先培养毒性识别能力，把抑制毒性生成交给事后方法</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">呼应Schulman(2023)：在预训练未充分覆盖的新数据上微调会加剧幻觉</span> | <span class="data-tag">事后方法包括指令微调、可控解码器等</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                局限性与研究定位：结论的适用边界
+            </h3>
+            <div class="section-content"><p>作者明确讨论了研究的局限，这对正确理解结论的适用范围很重要，也体现了研究的严谨。</p>
+<p><strong>局限一：计算成本高昂，实验只能&quot;一次成型&quot;</strong></p>
+<p>这是已知规模最大的公开语言模型预训练数据消融研究，涵盖28个1.5B参数模型——从头训练的不同数据变体模型数量超过了GLaM、miniBertas、MultiBerts，甚至超过了专注于保持数据构成和顺序的Pythia。</p>
+<p>但正因为如此昂贵且对环境有影响，作者不得不<strong>在事前就精心挑选要做哪些实验</strong>，最终锁定为四个方向：语料年龄、质量过滤、毒性过滤、来源领域选择。他们坦言，这意味着<strong>没有多轮反复试验和调整的余地</strong>（而这在很多NLP实验中是常见的）。所以他们是在&quot;计算成本&quot;和&quot;可复现的有效性&quot;之间尽力权衡，得到的结论应被理解为在这一约束下的最佳选择。</p>
+<p><strong>局限二：依赖黑盒API评估毒性</strong></p>
+<p>作者使用Perspective API来评估生成内容的毒性。虽然大多数毒性过滤和评估集中在一个较短的时间段内完成，但这类黑盒分类器本身并不完美——它会把一些中性文本误判为有毒，且其训练数据反映了标注者的价值观。这意味着所有关于&quot;毒性&quot;的结论都建立在这个不完美工具的判断之上，读者应对&quot;毒性&quot;这个概念保持审慎理解。</p>
+<p><strong>如何正确看待这项研究</strong></p>
+<p>综合来看，这项研究的价值在于<strong>首次以大规模实证的方式，量化、验证、并偶尔挑战了那些长期存在却缺乏检验的预训练假设</strong>。由于社区大量研究和应用都建立在少数几个模型（BERT、T5、GPT-2、GPT-3）之上，预训练数据的整理决定会产生长期影响。作者希望这些结果能帮助训练下一代模型的开发者做出更明智的、以数据为中心的决策。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_img_0.png" alt="一张概念示意图，展示语言模型开发者站在天平前权衡三个因素——数据年龄的时钟、多样性的拼图、以及质量与毒性的双向箭头，背景是流动的数据流，风格简洁现代扁平化插画" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示语言模型开发者站在天平前权衡三个因素——数据年龄的时钟、多样性的拼图、以及质量与毒性的双向箭头，背景是流动的数据流，风格简洁现代扁平化插画</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">28个1.5B模型是已知规模最大的公开数据消融研究，超过GLaM、Pythia等</span> | <span class="highlight-tag">计算成本高昂，实验必须事前精心挑选，无多轮反复试验余地</span> | <span class="highlight-tag">依赖Perspective API这一黑盒分类器评估毒性，其本身不完美</span> | <span class="highlight-tag">研究价值在于首次大规模实证量化、验证并挑战了长期缺乏检验的预训练假设</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">训练模型数量超过GLaM、miniBertas、MultiBerts和Pythia</span> | <span class="data-tag">锁定四个实验方向：语料年龄、质量过滤、毒性过滤、来源领域选择</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                领域构成对模型的影响：数据来源为什么重要
+            </h3>
+            <div class="section-content"><p>前面我们聊了数据的&quot;年龄&quot;和&quot;干净程度&quot;，现在来看第三个大问题：数据来自哪里，也就是<strong>领域构成（domain composition）</strong>。</p>
+<p>直觉上你可能觉得，只要数据量够大，来源多一点少一点无所谓。但作者的实验给出了明确的反例。</p>
+<p><strong>核心发现：数据来源的多样性很重要，砍掉某个领域会实实在在地伤害相关任务。</strong></p>
+<p>作者的做法是，在预训练时逐个移除某个数据来源（比如把网页去掉、把书籍去掉），然后看下游问答任务的表现变化。</p>
+<p>换句话说，这就像做一道菜时逐个抽掉某种食材，再尝尝味道差在哪。结果发现，<strong>每个领域都有它&quot;擅长&quot;支撑的任务</strong>——去掉它，对应领域的问答能力就会明显下降。</p>
+<p>作者观察到几个有意思的现象：</p>
+<p><strong>第一，Web（网页）和 Books（书籍）之间存在一种此消彼长的权衡。</strong> 网页数据覆盖面广、话题新，但也更杂乱；书籍质量高、语言规范，但话题相对集中。你偏向哪一边，模型在不同任务上的表现就会随之偏移。</p>
+<p><strong>第二，不能简单地用&quot;数据看起来质量高不高&quot;来预测哪个领域最值得保留。</strong> 后面质量过滤那节我们会看到，书籍是质量最高的领域，但恰恰是它成了&quot;质量过滤反而没帮上忙&quot;的例外。这说明领域的价值不只取决于表面质量。</p>
+<p>值得一提的是，作者在讨论数据来源时也提到了一个业界越来越关心的背景问题：<strong>高质量的网络文本正在变得稀缺。</strong> 已有研究（如 Villalobos 等人 2022 年的工作）指出，按当前的训练效率，我们可能很快就会&quot;用完&quot;网上可用的高质量文本来训练计算最优的大模型。正因如此，搞清楚&quot;哪些来源对哪些能力最关键&quot;，就变成了一个非常现实的优先级问题——<strong>当好数据有限时，你得知道钱该花在收集哪类数据上。</strong></p>
+<p>（说明：Figure 8 展示了移除不同领域后各问答任务的表现变化，是本节结论的直接证据；关于高质量数据枯竭的引用来自论文相关工作部分。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据来源的多样性对模型泛化很重要，随意砍掉某个领域会明确伤害对应任务</span> | <span class="highlight-tag">Web 与 Books 之间存在此消彼长的权衡，偏向任一方都会改变模型的能力分布</span> | <span class="highlight-tag">领域的表面质量高低不能预测它对下游任务的价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">作者通过逐个移除预训练数据来源，观察下游问答任务的表现变化（见 Figure 8）</span> | <span class="data-tag">相关工作指出，按现有训练效率，网络上的高质量文本可能即将枯竭（Villalobos et al., 2022 等）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                质量与毒性过滤的相反效应：一刀切行不通
+            </h3>
+            <div class="section-content"><p>这一节是全文最具实践指导意义的部分，因为它揭示了一个反直觉但极其重要的事实：<strong>质量过滤和毒性过滤，效果方向常常是相反的。</strong></p>
+<p>先把两个概念说清楚：</p>
+<ul class="md-list">
+<li><strong>质量过滤</strong>：训练一个分类器，保留那些&quot;看起来像维基百科和书籍&quot;的内容，扔掉看起来低质的文本。PaLM 用的就是这套办法。</li>
+<li><strong>毒性过滤</strong>：识别并移除有毒、冒犯性的内容。</li>
+</ul>
+<p><strong>发现一：质量过滤几乎能全面提升下游表现——但书籍是个例外。</strong></p>
+<p>作者用了和 PaLM 相同的质量过滤器，尽管它删掉了训练数据里相当大的一部分，模型在各个领域的表现反而变好了。</p>
+<p>有意思的是，<strong>书籍领域偏偏是个例外。</strong> 书籍本身质量排名最高，但对它做质量过滤却没带来对应的好处。作者由此得出一个重要结论：<strong>光看数据的表面质量特征，无法预测哪个领域最能从质量过滤中受益。</strong> 一个任务的表现不仅取决于删掉了多少&quot;低质&quot;数据，还取决于最高质、中等质的数据在这个维度上各占多少比例。换句话说，质量过滤的效果是&quot;整个分布怎么变&quot;的结果，而不是简单地&quot;删掉坏的就好&quot;。</p>
+<p><strong>发现二：毒性过滤会带来一个隐蔽的权衡——它削弱模型识别毒性的能力。</strong></p>
+<p>这是最出人意料的一点。作者发现，毒性过滤虽然让模型&quot;更干净&quot;，但<strong>在大多数问答任务上反而降低了表现</strong>。</p>
+<p>更关键的是，<strong>如果你想让模型擅长&quot;识别&quot;有毒内容，恰恰应该多喂它一些有毒文档，而不是把它们过滤掉。</strong> 直觉上也说得通：一个从没见过脏话的模型，怎么可能学会认出脏话？</p>
+<p>这就引出了一个需要开发者主动做的抉择：</p>
+<p>&gt; <strong>你到底想要一个&quot;善于识别毒性&quot;的模型，还是一个&quot;不会生成毒性&quot;的模型？</strong> 因为在预训练阶段，这两个目标往往冲突。</p>
+<p>作者给出的实用建议是：<strong>在预训练阶段应该优先保留毒性识别能力</strong>，而把&quot;防止生成有毒内容&quot;这件事，交给后续的手段来处理——比如指令微调（instruction tuning）或者可控解码器（steerable decoders）。这些后处理方法已被证明能有效抑制不想要的毒性生成，所以没必要在预训练阶段为此牺牲识别能力。</p>
+<p>本质上，这一节的核心信息是：<strong>过滤不是越多越好，也不存在一套万能配方。每一个过滤决策都自带一份&quot;权衡清单&quot;，你得根据模型的用途来选。</strong></p>
+<p>（说明：Figure 5、6、7 分别展示毒性过滤对识别能力的削弱、质量过滤对问答任务的提升、毒性过滤对问答任务的损害，是本节三个结论的直接证据。）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">质量过滤能全面提升下游表现，尽管它删掉了大量训练数据</span> | <span class="highlight-tag">书籍领域是质量过滤的例外——表面质量最高，却没从过滤中受益</span> | <span class="highlight-tag">毒性过滤会削弱模型识别毒性的能力，且损害大多数问答任务表现</span> | <span class="highlight-tag">过采样有毒文档反而能提升毒性识别能力——想识别就得先见过</span> | <span class="highlight-tag">预训练应优先保留毒性识别能力，把防止毒性生成交给指令微调等后处理手段</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">质量过滤器与 PaLM 所用相同（训练目标是保留类似维基百科和书籍的内容）</span> | <span class="data-tag">质量过滤删除大量训练数据后，除书籍外各领域表现提升（Figure 6）</span> | <span class="data-tag">毒性过滤降低模型在大多数问答任务上的表现（Figure 7）</span> | <span class="data-tag">毒性过滤降低模型识别毒性和生成能力（Figure 5）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                讨论与实践建议：把数据整理当作超参数
+            </h3>
+            <div class="section-content"><p>把前面三大发现（年龄、质量/毒性、领域）串起来，作者在结论部分给出了一个统一的核心主张：</p>
+<p>&gt; <strong>文档的相对新旧、内容过滤器、数据来源，每一项都对下游模型行为有显著影响。这些影响可以通过微调减轻，但无法消除。</strong></p>
+<p>这句话有两层意思，都很重要。</p>
+<p>第一层：<strong>这些数据选择不是可有可无的细节，而是会实实在在改变模型行为的关键变量。</strong> 长期以来，很多模型的数据配方要么没记录、要么只凭直觉，作者用扎实的实验把这些&quot;隐性决策&quot;变成了&quot;可量化的权衡&quot;。</p>
+<p>第二层：<strong>微调救不了根本问题。</strong> 你可能会想：&quot;就算预训练数据有偏差，我后面微调一下不就好了？&quot;作者明确告诉你——微调能缓解，但消除不了。预训练阶段埋下的倾向会一直跟着模型。</p>
+<p>基于此，作者提出的最核心的思维转变是：<strong>应该把&quot;数据整理&quot;当成一个和学习率、模型规模同等重要的超参数来对待，而不是随手一配的背景设置。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_img_1.png" alt="一张概念示意图，展示模型开发的调优面板上并排放着多个旋钮，其中&amp;quot;学习率&amp;quot;&amp;quot;模型规模&amp;quot;&amp;quot;批次大小&amp;quot;是传统超参数，而&amp;quot;数据年龄&amp;quot;&amp;quot;质量过滤强度&amp;quot;&amp;quot;毒性过滤&amp;quot;&amp;quot;领域配比&amp;quot;被高亮标注为同样重要的数据整理旋钮，风格简洁现代，蓝橙配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张概念示意图，展示模型开发的调优面板上并排放着多个旋钮，其中&amp;quot;学习率&amp;quot;&amp;quot;模型规模&amp;quot;&amp;quot;批次大小&amp;quot;是传统超参数，而&amp;quot;数据年龄&amp;quot;&amp;quot;质量过滤强度&amp;quot;&amp;quot;毒性过滤&amp;quot;&amp;quot;领域配比&amp;quot;被高亮标注为同样重要的数据整理旋钮，风格简洁现代，蓝橙配色</figcaption>
+</figure></p>
+<p>作者给开发者列出的具体权衡场景包括：</p>
+<ul class="md-list">
+<li><strong>要提升&quot;毒性识别&quot;，还是要降低&quot;毒性生成&quot;？</strong>（预训练阶段两者常冲突，前者需要保留有毒数据）</li>
+<li><strong>模型主要服务于全新数据，还是较旧的数据源？</strong>（决定你该用多新的训练语料）</li>
+<li><strong>偏向生物医学文本，还是书籍文本？</strong>（领域配比决定能力分布）</li>
+</ul>
+<p>这些选择在整理任何一个预训练数据集时都无法回避。作者坦言自己只评估了其中一小部分组合，但他们做到的是——<strong>告诉你哪些选择真的重要，以及重要到什么程度。</strong> 这正是研究价值的落地点：让后来者不再靠猜，而是带着量化的权衡意识去设计数据集。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据的年龄、过滤、来源都显著影响模型行为，微调只能减轻、无法消除</span> | <span class="highlight-tag">核心主张：把数据整理当作与学习率、模型规模同等重要的超参数</span> | <span class="highlight-tag">每个数据决策都有具体、可量化的权衡剖面，开发者需按用途主动选择</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">作者明确将毒性识别vs生成、新数据vs旧数据、生物医学vs书籍等列为需权衡的具体场景</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                局限性：为什么这些结论要谨慎解读
+            </h3>
+            <div class="section-content"><p>一项严谨的研究，除了讲清楚发现了什么，也要坦诚地说明结论的适用边界。作者在这方面做得很到位。</p>
+<p><strong>局限一：计算成本极高，实验只能&quot;一次成型&quot;。</strong></p>
+<p>这可能是理解本研究最重要的背景。作者训练了 <strong>28 个 15 亿参数的模型</strong>，据他们所知，这是<strong>公开记录中规模最大的语言模型预训练数据消融研究</strong>——从头训练的数据变体数量超过了 GLaM、miniBERTas、MultiBERTs，甚至超过了专注于保持数据构成与顺序的 Pythia。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_img_2.png" alt="一张对比条形图，横轴列出 GLaM、miniBERTas、MultiBERTs、Pythia 以及本研究，纵轴表示从头训练的数据变体模型数量，本研究的条形最高并高亮标注为28个1.5B模型，风格为学术论文插图，简洁专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比条形图，横轴列出 GLaM、miniBERTas、MultiBERTs、Pythia 以及本研究，纵轴表示从头训练的数据变体模型数量，本研究的条形最高并高亮标注为28个1.5B模型，风格为学术论文插图，简洁专业</figcaption>
+</figure></p>
+<p>但代价是：每一次预训练加上后续的微调和评估，都非常烧钱、也不环保。这意味着作者<strong>没有多轮试错、反复调整的余地</strong>——他们必须提前精心挑选要做哪些实验，把范围缩到四个维度：语料年龄、质量过滤、毒性过滤、来源领域。所以读者要明白，这些是&quot;单发实验&quot;的结果，是在算力约束和可复现性之间艰难取得的平衡。</p>
+<p><strong>局限二：依赖黑盒 API 评估毒性。</strong></p>
+<p>作者用 Perspective API 来评判生成内容的毒性。但已有研究指出，这类黑盒 API 的实现会随时间变化，导致结果难以复现。而且过度依赖 API 和狭窄的评估设定，对真实应用中的毒性生成，参考意义有限。作者也承认——&quot;就目前而言，这已经是我们能拿到的最好代理指标了。&quot;</p>
+<p><strong>局限三：只用了两个英文数据集。</strong></p>
+<p>分析仅限于 C4 和 Pile 两个英文语料。作者特别提醒：<strong>对多语言和非英语模型来说，训练数据的配比问题只会更棘手</strong>，因为要在不同语言的语料间取得最优平衡、又要找到足够大的高质量语料，本身就极具挑战。</p>
+<p><strong>局限四：结论主要针对&quot;微调&quot;场景，而非&quot;零样本/少样本提示&quot;。</strong></p>
+<p>作者的实验聚焦于微调后的表现，这是因为对 15 亿参数规模的模型和许多实际应用来说，微调更贴合实际。他们无法确定这些发现能多大程度迁移到&quot;不微调、直接用提示&quot;的场景，但<strong>推测两者是强相关的</strong>。</p>
+<p>总的来说，这些局限并不削弱研究的价值，反而帮我们框定了正确的解读范围：<strong>这是英文、微调场景下、四个数据维度的量化证据，而不是放之四海皆准的定论。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练28个1.5B模型，是公开记录中规模最大的预训练数据消融研究</span> | <span class="highlight-tag">算力成本迫使实验"一次成型"，无多轮试错空间</span> | <span class="highlight-tag">结论限于两个英文数据集和微调场景，向多语言、零样本场景的迁移性未经验证</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">研究规模：28个1.5B参数模型，从头训练的数据变体数量超过GLaM、miniBERTas、MultiBERTs、Pythia</span> | <span class="data-tag">毒性评估使用Perspective API，其黑盒特性可能导致结果难以复现（Pozzobon et al., 2023）</span> | <span class="data-tag">分析仅限C4和Pile两个英文数据集</span> | <span class="data-tag">实验聚焦微调场景，未涵盖零样本/少样本提示</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                研究定位：在已有工作版图中的位置
+            </h3>
+            <div class="section-content"><p>为了理解这项研究&quot;新&quot;在哪里，值得快速看看它站在哪些前人的肩膀上，又填补了哪个空白。</p>
+<p><strong>关于预训练数据整理的历史。</strong> 早期模型（ELMo、BERT 及其变体）主要用半整理过的数据集，比如维基百科、BookCorpus 和新闻语料。后来 XLNet 打破了这个传统，把 Common Crawl 的网页文档纳入训练；T5 则引入了 C4 数据集，是最早&quot;纯用 Common Crawl 数据&quot;训练的模型之一。GPT-2 认为 Common Crawl 太吵，转而用从 Reddit 高赞帖子链接出去的网站构建了 WebText。再往后，GPT-Neo 用了 Pile（在网页基础上加入 ArXiv、Stack Exchange、法律文档、书籍、Github 等），LLaMA 用 C4 加上 Github、书籍等来源。<strong>一个清晰的趋势是：从&quot;精心挑选的小语料&quot;走向&quot;大量嘈杂网页 + 少量高质量语料&quot;的混合配方。</strong></p>
+<p>值得注意的是，<strong>如今各大公司越来越倾向于用专有数据集训练最强模型，只透露极少的数据构成线索。</strong> 这恰恰凸显了公开、系统的数据消融研究有多稀缺、多有价值。</p>
+<p><strong>关于数据、质量与毒性的既有争论。</strong> 学界对过滤的看法其实是分裂的。有研究（Dodge 等）发现 C4 里有大量低质专利、军事、机器生成文本，且过滤后美国少数族裔、非西方社区的英文文本变少，因此<strong>反对过度过滤</strong>；也有研究（Luccioni 和 Viviano）发现 C4 即便过滤后仍有大量仇恨言论和色情内容，因此<strong>主张更强的过滤</strong>。还有工作指出，去毒技术可能降低模型对弱势群体语言的建模能力，或引入新的偏见。<strong>这种&quot;越过滤越干净但也越可能边缘化少数群体&quot;的矛盾，正是本文用实验去量化的核心张力之一。</strong></p>
+<p><strong>关于数据与时间。</strong> 语言本身会随时间演变，模型对新测试集的表现会因其&quot;知识停留在过去&quot;而退化。前人提出过各种补救办法：在更新的数据上微调、持续预训练、数据增强、给文本打上时间戳建模等。但作者强调：<strong>据他们所知，此前没有工作彻底研究过&quot;从头预训练&quot;时的时间退化效应</strong>——这正是本文第一大发现的独特之处。</p>
+<p><strong>关于模型与数据规模。</strong> 前人研究过模型规模、数据量、训练步数的缩放规律（如 Chinchilla 给出了计算最优的缩放关系），也发现新能力会在更大规模时&quot;涌现&quot;。本文的独特贡献是：<strong>首次研究了时间错位效应如何随模型规模变化</strong>，填补了一个此前无人回答的空白。</p>
+<p>一句话总结这项研究的定位：<strong>在&quot;要不要过滤&quot;争论不休、&quot;数据配方&quot;多为商业机密的背景下，作者用一套罕见的大规模公开实验，把模糊的直觉变成了可量化的权衡。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练数据的历史趋势：从精选小语料走向"嘈杂网页+少量高质量语料"的混合配方</span> | <span class="highlight-tag">学界对过滤存在分裂：一派反对过度过滤以保护少数群体，一派主张更强过滤以清除有害内容</span> | <span class="highlight-tag">本文首次彻底研究"从头预训练"时的时间退化，并首次分析时间错位如何随模型规模变化</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">早期模型（ELMo、BERT）用维基百科、BookCorpus、新闻语料；T5引入C4纯Common Crawl训练</span> | <span class="data-tag">GPT-Neo用Pile，LLaMA用C4加Github/书籍等，趋向混合配方</span> | <span class="data-tag">公司越来越多使用专有数据集，仅透露有限的数据构成信息</span> | <span class="data-tag">Chinchilla报告了模型规模与数据量的计算最优缩放关系</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                评估协议详解：如何科学地测量时间错位
+            </h3>
+            <div class="section-content"><p>在前面的章节里，我们已经反复看到一个核心结论：<strong>预训练数据的年代和评估任务的年代对不上，模型表现就会下降</strong>。这一节我们把镜头拉近，看看作者到底是怎么把这件事量化出来的。</p>
+<h4 class="md-h3">为什么要单独设计时间实验？</h4>
+<p>直觉上，语言会随时间变化。2013年的推特和2021年的推特，用词、话题、指代的人物都不一样。如果你拿老数据训练模型，再让它去理解新数据，就好比让一个只看过十年前报纸的人去评论今天的新闻——他会磕磕绊绊。</p>
+<p>作者沿用了 Luu 等人（2021）的做法，挑选了<strong>5个对时间特别敏感的任务</strong>，覆盖不同的任务类型和数据来源：</p>
+<ul class="md-list">
+<li><strong>新闻来源分类（PubCLS）</strong>：判断一篇新闻来自哪家媒体</li>
+<li><strong>新闻摘要（NewSum）</strong>：为新闻生成摘要</li>
+<li><strong>政治立场分类（PoliAff）</strong>：从推文判断政治倾向</li>
+<li><strong>推特命名实体分类（TwiERC）</strong>：识别推文中的人名地名</li>
+<li><strong>学术论文分类（AIC）</strong>：判断论文发表在 ICML 还是 AAAI</li>
+</ul>
+<h4 class="md-h3">训练是怎么做的</h4>
+<p>每个任务都是<strong>单独微调、单独评估</strong>的。作者用 4×4 的 TPU，批次大小 64，最大序列长度 128，每 500 步验证一次，最后挑验证集准确率最高的那个检查点来报告测试成绩。</p>
+<p>有意思的是，<strong>不同任务、不同模型规模需要的学习率和训练步数各不相同</strong>（详见原文 Table 7）。比如新闻分类用 1e-4 的学习率跑 30k 步，而摘要任务则要 5e-4 跑 40k 步。这些超参数不是随便定的，而是通过初步实验找出来的，目标是让学习曲线稳定、且峰值接近 Luu 等人报告的水平——<strong>这是为了保证对比的公平性</strong>。</p>
+<h4 class="md-h3">关键指标：时间退化（TD）</h4>
+<p>作者用一个叫<strong>时间退化（Temporal Degradation, TD）</strong>的指标来衡量错位的伤害。换句话说，它回答的是：<strong>每差一年，模型表现平均掉多少分？</strong></p>
+<p>为了把预训练年代（而不是微调年代）的影响单独拎出来，作者修改了原公式。核心思路是：只比较那些<strong>微调年份和评估年份都固定、只有预训练年份不同</strong>的模型。这样才能干净地把预训练年代的效应隔离出来：</p>
+<p>$$D(t&#x27;_p \to t_e) = -(S_{t&#x27;_p \to t&#x27;&#x27;_f \to t_e} - S_{t_p \to t&#x27;&#x27;_f \to t_e}) \cdot \text{sign}(t&#x27;_p - t_e)$$</p>
+<p>这个公式看起来吓人，本质上就是在说：<strong>换一个预训练年份，成绩变了多少，再根据它离评估年份是更近还是更远，来判断这个变化是好是坏。</strong></p>
+<p>作者还用了两个统计工具来确认发现的可靠性：</p>
+<ul class="md-list">
+<li><strong>Pearson 相关系数（r）</strong>：衡量时间差和表现下降之间关系的强弱</li>
+<li><strong>Wald 检验</strong>：检验&quot;斜率为零&quot;（即没有关系）这个原假设能否被推翻</li>
+</ul>
+<p>作为对照，作者先复现了 Luu 等人关于<strong>微调错位</strong>的经典结果（原文 Figure 12）。这个效应学界研究得比较充分，作者的复现结果与之吻合，这为后续研究<strong>预训练错位</strong>这个更新颖的问题打下了可信的基础。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig12.png" alt="Figure 12 (论文原图, 第36页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第36页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者选取5个对时间高度敏感的任务（新闻分类、摘要、政治立场、推特实体、学术分类）来系统测量时间错位</span> | <span class="highlight-tag">时间退化（TD）指标衡量的是每差一年模型平均掉多少分</span> | <span class="highlight-tag">通过固定微调年份和评估年份、只变动预训练年份，干净地隔离出预训练年代的独立影响</span> | <span class="highlight-tag">先复现学界成熟的微调错位效应，再研究更新颖的预训练错位问题，增强可信度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">微调配置：4×4 TPU，批次大小64，最大序列长度128，每500步验证一次</span> | <span class="data-tag">PubCLS任务：LM-XL用1e-4学习率跑30k步；NewSum用5e-4跑40k步；PoliAff用1e-4跑15k步</span></div>
+            <div class="sec-formulas"><div class="formula-item">D(t&#x27;_p → t_e) = -(S_{t&#x27;_p→t&#x27;&#x27;_f→t_e} - S_{t_p→t&#x27;&#x27;_f→t_e}) · sign(t&#x27;_p - t_e)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                领域划分方法：把Pile切成9块，用问答来测能力
+            </h3>
+            <div class="section-content"><p>论文的第三大发现是关于<strong>数据来源多样性</strong>的。这一节讲清楚作者是怎么设计这个实验的——这直接决定了&quot;某个领域重要不重要&quot;这个结论的可信度。</p>
+<h4 class="md-h3">把Pile拆成9个领域</h4>
+<p>Pile 是一个 825GB 的大杂烩数据集，包含 22 种不同的数据来源。作者把它们按主题手动归并成<strong>9个领域</strong>（原文 Table 8）：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig11.png" alt="Figure 11 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第35页)</figcaption>
+</figure></p>
+<table class="md-table"><thead><tr>
+<th>领域</th>
+<th>组成</th>
+<th>大小</th>
+</tr></thead><tbody>
+<tr>
+<td>CC（网络爬取）</td>
+<td>Pile-CC</td>
+<td>227 GB</td>
+</tr>
+<tr>
+<td>OpenWeb</td>
+<td>OpenWebText2</td>
+<td>63 GB</td>
+</tr>
+<tr>
+<td>Wikipedia</td>
+<td>英文维基</td>
+<td>6 GB</td>
+</tr>
+<tr>
+<td>Books（书籍）</td>
+<td>Books3、BookCorpus2、古登堡</td>
+<td>118 GB</td>
+</tr>
+<tr>
+<td>PubMed（生物医学）</td>
+<td>PubMed 中心库与摘要</td>
+<td>109 GB</td>
+</tr>
+<tr>
+<td>Academic（学术）</td>
+<td>ArXiv、PhilPapers、NIH</td>
+<td>60 GB</td>
+</tr>
+<tr>
+<td>Code &amp; Math（代码数学）</td>
+<td>GitHub、StackExchange</td>
+<td>135 GB</td>
+</tr>
+<tr>
+<td>Legal（法律）</td>
+<td>判例、专利</td>
+<td>74 GB</td>
+</tr>
+<tr>
+<td>Social（社交）</td>
+<td>聊天记录、邮件、字幕</td>
+<td>33 GB</td>
+</tr>
+</tbody></table>
+<p>作者坦诚地承认，<strong>这种划分是主观的、无法做到完美切分</strong>。比如维基百科、书籍、网络数据里不可避免地都含有一些学术信息。但整体上，这9个类别代表了对研究者和从业者有意义的、特征各异的区块。</p>
+<h4 class="md-h3">实验逻辑：拿掉一块，看会缺什么</h4>
+<p>实验的核心动作很简单：<strong>每次从预训练里剔除一个领域，然后看下游表现受什么影响</strong>。这种&quot;消融&quot;手法就像做菜时故意少放一种调料，看菜的味道变了多少，从而知道这种调料到底起什么作用。</p>
+<h4 class="md-h3">为什么用问答任务来评估？</h4>
+<p>作者选择用<strong>问答（QA）任务</strong>来评估，原因很实际：<strong>市面上有大量格式相似、但来源领域不同的问答数据集</strong>，这让&quot;把预训练领域映射到评估领域&quot;成为可能。</p>
+<p>做法是：只在 Natural Questions 上训练，教会模型问答这个通用技能；然后用 UnifiedQA 和 MRQA 的数据集合来评估。作者把这些评估数据集也分成了几大类（原文 Table 9）：</p>
+<ul class="md-list">
+<li><strong>Wiki类</strong>：含维基百科文本的数据集（SQuAD、TriviaQA 等）</li>
+<li><strong>Web类</strong>：来自网络、新闻、用户日志的数据集</li>
+<li><strong>Books类</strong>：来自书籍（NarrativeQA）</li>
+<li><strong>BioMed类</strong>：高中或研究生级别的科学医学内容</li>
+<li><strong>Academic类</strong>：一般学术与考试内容</li>
+<li><strong>Common Sense类</strong>：测试常识推理</li>
+<li><strong>Contrast Sets</strong>：人工扰动过、更有挑战性的例子</li>
+</ul>
+<p>最后，作者在每个数据集上评估，并报告每个类别的<strong>平均 F1 分数</strong>。这样一来，就能清楚地看到：<strong>拿掉预训练里的某个领域，会让哪些评估领域的问答能力受损</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者把825GB的Pile数据集的22种来源手动归并成9个主题领域</span> | <span class="highlight-tag">实验核心是'消融法'：每次剔除一个领域，观察下游表现变化，从而判断该领域的作用</span> | <span class="highlight-tag">选择问答任务评估是因为存在大量格式相似但来源领域不同的QA数据集，便于领域映射</span> | <span class="highlight-tag">作者坦诚领域划分是主观的、无法完美切分，体现了研究的严谨态度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Pile总计825GB，含22种数据来源，归并为9个领域</span> | <span class="data-tag">最大领域为CC网络爬取227GB，最小为Wikipedia仅6GB</span> | <span class="data-tag">评估用UnifiedQA和MRQA数据集，训练仅用Natural Questions，报告平均F1分数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                特征定义与数据漂移：作者到底在测量什么
+            </h3>
+            <div class="section-content"><p>在正文对比数据特征之前，附录先把用到的<strong>测量工具</strong>逐一交代清楚。理解这些定义，才能读懂前面那些&quot;某特征增加1.4倍&quot;到底意味着什么。</p>
+<h4 class="md-h3">作者测了哪些特征</h4>
+<p>作者对每个数据点计算了一整套特征，大致分为几类：</p>
+<ul class="md-list">
+<li><strong>有害内容三件套</strong>：脏话（Profanity）、毒性（Toxicity）、色情露骨（Sexually Explicit），都由 Perspective API 判定</li>
+<li><strong>文本质量</strong>：用和 PaLM、GLaM 相同的<strong>词袋线性分类器</strong>，判断文本是否&quot;看起来像维基百科和书籍&quot;。换句话说，这个分类器把&quot;像正式出版物&quot;当作高质量的代名词</li>
+<li><strong>个人隐私信息（PII）</strong>：检测四类信息——姓名、电话、地址、邮箱</li>
+<li><strong>可读性</strong>：用 Flesch–Kincaid 测试，根据每句词数和每词音节数给文本打一个&quot;年级水平&quot;</li>
+<li><strong>其他统计量</strong>：平均词长、文档长度、非ASCII字符比例、全大写词比例、类符-形符比（衡量词汇多样性）、情感倾向</li>
+</ul>
+<h4 class="md-h3">一个关键提醒：质量分类器的偏见</h4>
+<p>这里藏着一个重要的点。<strong>&quot;质量&quot;的定义本身就带有偏见</strong>——它把&quot;像维基百科和书籍&quot;等同于高质量。这意味着，凡是不那么正式、不那么书面的文本（比如社交媒体、方言、非主流社区的写作），都可能被这个分类器判为低质量而过滤掉。这正是为什么质量过滤会在某些任务上帮倒忙。</p>
+<h4 class="md-h3">时间信息是怎么估计的</h4>
+<p>作者收集了 C4 在 2013、2016、2019、2022 四个年份的版本。但有个问题：<strong>一个2019年的网页版本，里面可能仍然包含很多更早年份的内容</strong>。</p>
+<p>为了估计每个语料的&quot;时间成分&quot;，作者数了数<strong>文本里提到2000到2025各年份的次数</strong>。结果发现（原文 Figure 10）：每个版本都大量提到自己收集的那一年，然后往前大约5年迅速衰减。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig10.png" alt="Figure 10 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第35页)</figcaption>
+</figure></p>
+<p>作者也很诚实地指出这是个<strong>有局限的实验</strong>：一篇2016年的文章完全可能提到2019年将要发生的事。而且网页的创建日期并不包含在爬取数据里，所以只能用&quot;提到的年份&quot;作为创建日期的<strong>代理指标</strong>。</p>
+<h4 class="md-h3">过滤如何导致数据漂移</h4>
+<p>附录还展示了跨数据集和跨时间的特征差异（原文 Figure 9）。左半部分展示 C4 随时间的变化，右半部分对比 C4 和 Pile。柱子高度是特征的平均值，数字是相对基线（C4）的倍数差异。</p>
+<p>这些图揭示了一个核心洞察：<strong>你以为只是在过滤有害内容，实际上却在悄悄改变数据的方方面面</strong>——PII 的含量、可读性、词汇多样性等等都会跟着变。这种意料之外的连锁反应，正是理解后续模型结果的关键。</p>
+<p>此外，作者还把质量分类器单独跑在了 Pile 的各个领域上（原文 Figure 11），观察在不同的质量阈值下，哪些领域的数据能通过筛选。这帮助理解质量过滤实际上偏爱哪些类型的数据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">质量分类器把'像维基百科和书籍'等同于高质量，这一定义本身带有偏见，会误伤非正式文本</span> | <span class="highlight-tag">作者通过统计文本中提到的年份次数来估计语料的时间成分，但坦承这只是网页创建日期的代理指标</span> | <span class="highlight-tag">过滤有害内容会意外地改变数据的PII含量、可读性、词汇多样性等诸多特征</span> | <span class="highlight-tag">特征测量涵盖有害内容、质量、隐私、可读性和多种文本统计量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">C4收集了2013、2016、2019、2022四个年份版本</span> | <span class="data-tag">年份提及从收集年往前约5年迅速衰减</span> | <span class="data-tag">质量分类器与PaLM、GLaM采用相同的词袋线性分类器</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                完整结果数据：时间退化的逐年逐任务证据
+            </h3>
+            <div class="section-content"><p>这一节把附录里最硬核的部分——<strong>原始结果表格</strong>——用通俗的方式解读一遍。这些数字是前面所有结论的&quot;原材料&quot;。</p>
+<h4 class="md-h3">时间退化的完整结果</h4>
+<p>作者为5个任务都提供了完整的&quot;预训练年份 × 微调年份 × 评估年份&quot;的三维成绩表（原文 Table 10–13），而且 LM-XL（15亿参数）和 LM-Small 两个规模都有，方便对比规模效应。</p>
+<p>以<strong>政治立场分类（PoliAff）</strong>为例，这个任务对时间最敏感。观察它的成绩表可以看到一个清晰的模式：<strong>当微调年份和评估年份接近时，成绩很高；一旦两者拉开距离，成绩就急剧下滑</strong>。</p>
+<p>举个具体的对比：用2009-2013年数据微调的模型，在2012、2013年的评估集上能拿到很高的分数，但在2017、2018年的评估集上分数明显下跌。反过来，用2018-2019年数据微调的模型，在近年评估集上表现好，在早年评估集上就差。这就是<strong>时间错位伤害</strong>最直观的体现。</p>
+<h4 class="md-h3">微调错位 vs 预训练错位</h4>
+<p>值得强调的是，原文 Figure 3（正文）展示的是<strong>预训练错位</strong>的效应，而 Figure 12（附录）复现的是<strong>微调错位</strong>的效应。作者刻意把两者分开呈现：</p>
+<ul class="md-list">
+<li><strong>微调错位</strong>：学界已经研究得比较充分，作者的复现验证了方法的可靠性</li>
+<li><strong>预训练错位</strong>：这才是本文的新贡献，此前罕有系统证据</li>
+</ul>
+<h4 class="md-h3">毒性与质量过滤的完整结果</h4>
+<p>附录也给出了过滤实验的完整数字（原文 Table 14、15）。这里揭示了一个<strong>非常反直觉的对比</strong>：</p>
+<p><strong>毒性过滤</strong>（Table 14）：随着过滤越来越激进，模型识别毒性和生成毒性的能力<strong>都下降</strong>。这看起来是好事（少生成毒性），但坏处是——<strong>模型也变得认不出毒性了</strong>。一个认不出毒性的模型，反而更难在实际应用中做内容审核。</p>
+<p><strong>质量过滤</strong>（Table 15）：更有意思。质量过滤让模型识别毒性的能力下降，却<strong>意外地增加了毒性生成</strong>。</p>
+<p>这两个结果放在一起，传达出论文最重要的实践教训之一：<strong>过滤不是万能药，甚至可能适得其反</strong>。</p>
+<h4 class="md-h3">反向过滤器的巧妙验证</h4>
+<p>作者还做了一个聪明的对照实验——<strong>反向过滤器（Inverse Filter）</strong>。也就是故意保留那些被质量分类器判为&quot;低质量&quot;或&quot;高毒性&quot;的数据。</p>
+<p>如果正向过滤（去掉低质量）能提升某些能力，那反向过滤（专门留下低质量）就应该产生相反的效果。附录数据（Table 14、15 中的 Inverse 行）确认了这一点：<strong>反向毒性过滤反而增强了模型的毒性识别与生成能力</strong>。这个对照有力地证明了：<strong>观察到的效果确实是由过滤操作本身造成的，而不是巧合</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./cd2dd657_fig13.png" alt="Figure 13 (论文原图, 第40页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第40页)</figcaption>
+</figure></p>
+<p>上图（原文 Figure 13）显示，对 Pile 做毒性过滤和对 C4 做毒性过滤的效果一致——都是同时降低了模型识别毒性和生成毒性的能力。这种跨数据集的一致性，进一步增强了结论的普适性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">完整结果表覆盖'预训练年份×微调年份×评估年份'三个维度，且LM-XL和LM-Small两个规模都有</span> | <span class="highlight-tag">政治立场分类任务最敏感：微调与评估年份越接近成绩越高，拉开就急剧下滑</span> | <span class="highlight-tag">毒性过滤会同时削弱模型识别毒性和生成毒性的能力——认不出毒性反而不利于内容审核</span> | <span class="highlight-tag">质量过滤反直觉地降低毒性识别却增加毒性生成，证明'过滤非万能药'</span> | <span class="highlight-tag">反向过滤器实验确认观察到的效果确实源自过滤操作本身，而非巧合</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">毒性过滤结果详见原文Table 14，质量过滤详见Table 15</span> | <span class="data-tag">对Pile和C4做毒性过滤的效果一致，均降低毒性识别与生成能力（Figure 13）</span> | <span class="data-tag">时间退化完整结果见原文Table 10-13，覆盖5个任务的两个模型规模</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                实践启示与结论：把数据整理当作超参数来对待
+            </h3>
+            <div class="section-content"><p>读完这些密密麻麻的附录数据，我们回过头来看整篇论文想告诉从业者什么。</p>
+<h4 class="md-h3">核心主张：数据整理值得像调参一样认真对待</h4>
+<p>长期以来，很多团队在收集和过滤预训练数据时，靠的是<strong>未经验证的直觉</strong>——&quot;多加点书应该更好&quot;、&quot;把脏话过滤掉肯定没错&quot;。这篇论文用28个模型的实证结果告诉大家：<strong>这些直觉有时对，有时错得离谱</strong>。</p>
+<p>本质上，论文的核心主张是：<strong>应该把数据整理当作一个超参数来系统地搜索和验证，而不是凭感觉一锤定音。</strong></p>
+<h4 class="md-h3">三条可操作的建议</h4>
+<p><strong>第一，注意时间对齐。</strong> 如果你的应用要处理最新的数据，就尽量用较新的预训练数据。时间错位是真实存在且可量化的性能杀手。</p>
+<p><strong>第二，过滤要三思而后行。</strong></p>
+<ul class="md-list">
+<li>毒性过滤会让模型&quot;认不出&quot;毒性，这对需要内容审核的应用是致命的</li>
+<li>质量过滤在多数问答任务上有帮助，但会误伤非正式文本，并意外增加毒性生成</li>
+<li><strong>没有一刀切的最优过滤方案</strong>，必须结合具体应用场景权衡</li>
+</ul>
+<p><strong>第三，重视数据来源的多样性。</strong> 消融实验表明，剔除某些领域会明显损害对应领域的下游能力。这为未来的数据收集优先级提供了直接依据——<strong>该收集哪些领域的数据，取决于你希望模型在哪些领域表现好</strong>。</p>
+<h4 class="md-h3">这项研究的局限</h4>
+<p>作者也很清楚自己研究的边界，这里做几点说明：</p>
+<p><strong>计算成本高昂。</strong> 预训练28个15亿参数的模型代价巨大，这限制了实验能覆盖的模型规模和数据变体数量。</p>
+<p><strong>方法上的约束。</strong> 比如领域划分是主观的、时间信息用年份提及作代理都是无奈之举。质量和毒性都依赖特定的分类器（Perspective API、词袋分类器），这些工具本身的偏见会传导到结论里。</p>
+<p><strong>外推需谨慎。</strong> 论文主要在15亿参数规模上做实验，同时用20M的 LM-Small 观察规模效应。但这些结论能否原样推广到今天动辄几百亿、上千亿参数的模型，仍需进一步验证。</p>
+<h4 class="md-h3">为什么这些细节很重要</h4>
+<p>附录里这些看似枯燥的表格和定义，恰恰是这篇论文最有价值的地方之一。<strong>它让整个研究变得可复现、可检验</strong>。别人可以照着 Table 7 的超参数、Table 8 的领域划分、Table 14/15 的完整结果，重新跑一遍或者在此基础上扩展。这种透明度，正是数据中心化 AI 研究应该有的样子。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">论文核心主张：把数据整理当作超参数来系统搜索和验证，而非凭直觉一锤定音</span> | <span class="highlight-tag">三条实践建议：注意时间对齐、过滤要三思、重视数据来源多样性</span> | <span class="highlight-tag">没有一刀切的最优过滤方案，必须结合具体应用场景权衡</span> | <span class="highlight-tag">研究局限包括计算成本高、领域划分主观、分类器偏见传导、以及向更大规模外推的不确定性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">研究基于28个预训练模型，主要规模为15亿参数（LM-XL），辅以20M的LM-Small观察规模效应</span> | <span class="data-tag">质量与毒性判定依赖Perspective API和词袋线性分类器，其偏见会传导到结论</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>预训练数据整理长期被忽视，很多顶尖模型不公开数据整理流程或只说用了什么却不解释为何这样选，本研究通过28个15亿参数模型的系统消融填补了这一空白。</li>
+<li>预训练数据与评估数据之间的时间错位会导致性能下降，且这种下降无法通过微调弥补——这对整个NLP社区依赖少数几个'老'模型（如BERT、RoBERTa）敲响了警钟。</li>
+<li>质量过滤和毒性过滤效果方向几乎相反：质量过滤即使删除超过10%数据也能全面提升下游表现（书籍是例外），而毒性过滤则会带来不同方向的权衡，不存在通用的一刀切过滤方案。</li>
+<li>数据来源的异质性（多样性）往往比数据的质量或数量更重要，逐个移除领域的'减法实验'显示砍掉某个领域会实实在在地伤害相关下游任务。</li>
+<li>过滤器的选择会在不经意间改变数据本身的画像（如文档长度、非ASCII字符比例、可读性等），理解这些数据层面的变化是理解模型结果的基础。</li>
+<li>核心实践主张：应像调优学习率一样，把数据整理策略当作一个需要认真调优的超参数，而非一次性的拍脑袋决定。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">实验设计严格遵循'只改一个变量'的控制变量原则，为数据整理的因果影响提供了罕见的系统性实证证据。</li>
+<li class="strength-item">规模空前，是已知最大的公开语言模型预训练数据消融研究，涵盖28个1.5B参数模型，从头训练的数据变体数量超过GLaM、Pythia等既有工作。</li>
+<li class="strength-item">研究具有强实践导向，将复杂发现凝练为可操作建议（如把数据整理视为超参数），对模型开发者直接有用。</li>
+<li class="strength-item">在评估模型前先对数据本身做'体检'，将数据层面的变化与下游模型表现联系起来，逻辑链条完整。</li>
+<li class="strength-item">作者明确讨论了研究局限和结论适用边界，体现了较高的科研严谨性和诚实度。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">计算成本极其高昂，导致实验只能'一次成型'，缺乏多次重复运行来评估结果的方差和统计显著性。</li>
+<li class="weakness-item">结论主要基于1.5B参数规模和C4、The Pile两个特定数据集，能否外推到更大规模模型（如百亿、千亿参数）和其他数据分布存疑。</li>
+<li class="weakness-item">质量过滤和毒性过滤的定义依赖于特定分类器（如'看起来像维基百科'），过滤器本身的偏见可能影响结论的普适性。</li>
+<li class="weakness-item">对'时间错位无法通过微调弥补'的结论，其背后的机制解释相对有限，缺乏对为何微调无效的深入分析。</li>
+<li class="weakness-item">领域划分为九类的粒度是人为设定的，不同的领域划分方式可能得出不同的多样性结论。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">推动数据中心化AI开发范式，促使研究者和工程师将数据整理提升到与模型架构、超参数同等的重视程度。</li>
+<li class="question-item">对时间错位的发现意味着社区需要更频繁地更新预训练模型或建立数据时效性管理机制，而非长期依赖旧模型。</li>
+<li class="question-item">质量与毒性过滤的相反效应提示实践者需根据具体下游任务和价值取向权衡过滤策略，而非套用统一模板。</li>
+<li class="question-item">数据多样性优先的结论为未来数据收集提供了方向性指导：应优先扩展数据来源的异质性而非单纯堆积数据量。</li>
+<li class="question-item">呼吁提升预训练数据整理流程的透明度和文档化，有助于整个领域的可复现性和可信度建设。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">这是一份表达清晰、比喻生动、价值突出的高质量报告，成功将复杂的数据整理研究通俗化，但存在领域构成发现呈现不足、虚构配图占位符、部分附录数字无法核实等问题，需针对性补强与修正。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、语言生动、实践价值高且科学态度诚实，但存在四组章节严重重复导致结构冗余，以及部分精确数据（尤其附录数字和PoliAff数值）无法核实甚至疑似误读的准确性风险，需通过章节整合与数据核实进行修订。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.2 分</span>
+            <span class="iter-summary">报告语言通俗、核心发现把握准确，但存在严重的章节重复（多组主题各讲两遍）和若干准确性隐患（疑似编造引用、事实表述偏差、无法验证的附录细节），结构问题拖累了整体质量，需大幅整合去重并核实事实。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 14:44
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

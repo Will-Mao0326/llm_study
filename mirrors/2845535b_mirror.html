@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 去重让语言模型更优秀：训练数据中的重复问题与解决之道</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 去重让语言模型更优秀：训练数据中的重复问题与解决之道">
+<meta property="og:description" content="作者发现主流语言模型训练数据中充斥着大量近似重复和长串重复文本，通过两种可扩展的去重技术，能把模型逐字复制训练数据的比例降低约十倍，同时不损害甚至提升模型质量，还能减少训练-测试泄漏、加快训练。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者发现主流语言模型训练数据中充斥着大量近似重复和长串重复文本，通过两种可扩展的去重技术，能把模型逐字复制训练数据的比例降低约十倍，同时不损害甚至提升模型质量，还能减少训练-测试泄漏、加快训练。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">去重让语言模型更优秀：训练数据中的重复问题与解决之道</div>
+  <div class="hero-meta">Katherine Lee, Daphne Ippolito, Andrew Nystrom, Chiyuan Zhang, Douglas Eck, Chris Callison-Burch, Nicholas Carlini | arXiv:2107.06499v2 (Google Research & University of Pennsylvania)</div>
+  <div>
+    <span class="hero-type">学术论文（自然语言处理/机器学习方向）</span>
+    <span class="tag">语言模型</span> <span class="tag">数据去重</span> <span class="tag">记忆化</span> <span class="tag">训练数据质量</span> <span class="tag">隐私</span> <span class="tag">MinHash</span> <span class="tag">后缀数组</span>
+  </div>
+  <div class="hero-sentence">作者发现主流语言模型训练数据中充斥着大量近似重复和长串重复文本，通过两种可扩展的去重技术，能把模型逐字复制训练数据的比例降低约十倍，同时不损害甚至提升模型质量，还能减少训练-测试泄漏、加快训练。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2107.06499" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.6</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 12 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：数据变大了，质量却掉队了
+            </h3>
+            <div class="section-content"><p>近年来自然语言处理的进步，很大程度上靠的是<strong>越来越大的文本语料库</strong>。这些数据集在几年间从几个 GB 膨胀到近 1 TB。</p>
+<p>但问题也随之而来。数据集一大，人工审查和整理的成本就高得离谱。<strong>结果就是：数据集越大，质量往往越差。</strong></p>
+<p>这可不只是困惑度（perplexity）或验证损失这些数字上的小毛病。原文明确指出，模型会<strong>继承训练数据里的偏差</strong>（作者引用了 Bender 等人 2021、Wallace 等 2019、Sheng 等 2020 的工作）。换句话说，训练数据里有什么毛病，模型就会照单全收。正因如此，原文强调<strong>“定量和定性地理解这些数据集本身就是一项独立的研究挑战”</strong>（Dodge 等 2021a）。</p>
+<p>本文聚焦其中一种具体的偏差来源——<strong>重复的训练样本</strong>。作者研究的四个常见 NLP 数据集，无一例外都含有重复内容。更糟的是，这四个数据集对应的验证集里，也都出现了本该只属于训练集的文本。</p>
+<p>你可能会想：去重不是很简单吗？直觉上确实如此，而且这些数据集在制作时也都做过一些朴素的去重。但作者指出，<strong>要在超大规模上做彻底的去重，既有计算上的挑战，也需要精巧的技术。</strong> 这正是本文要解决的问题。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_img_0.png" alt="一个巨大的文本数据集示意图，里面散落着许多用高亮色标记的重复段落和几乎一模一样的文档，旁边一个漏斗形的去重工具正在过滤掉这些重复内容，扁平化信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个巨大的文本数据集示意图，里面散落着许多用高亮色标记的重复段落和几乎一模一样的文档，旁边一个漏斗形的去重工具正在过滤掉这些重复内容，扁平化信息图风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练数据集在几年间从几 GB 膨胀到近 1 TB，规模暴涨导致质量难以保证</span> | <span class="highlight-tag">模型会继承训练数据的偏差，重复样本是一种被忽视的偏差来源</span> | <span class="highlight-tag">研究的四个数据集全部含有重复内容，且验证集与训练集存在文本重叠</span> | <span class="highlight-tag">朴素去重容易，但大规模彻底去重在计算和技术上都是难题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">数据集规模从单 GB 增长到约 1 TB（近年趋势）</span> | <span class="data-tag">研究了 4 个常见 NLP 数据集，全部含重复</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与四大关键发现
+            </h3>
+            <div class="section-content"><p>作者把去重带来的好处浓缩成了<strong>四条明确的优势</strong>，这也是整篇论文价值的核心。我们逐条来看。</p>
+<p><strong>第一，大幅减少“逐字背诵”训练数据的现象。</strong> 在标准数据集（比如 C4）上训练的模型，<strong>在无提示（unprompted）生成时，超过 1% 的输出 token 是从训练数据里逐字抄来的</strong>。请注意这个反差：模型只有 15 亿参数，却要“记住”一个 350 GB 的数据集，按理说记不了那么多，可它偏偏能一字不差地复述。去重之后，这种逐字复制的比例<strong>降到了原来的十分之一</strong>。</p>
+<p><strong>第二，训练集和测试集之间的重叠非常普遍。</strong> 举一个触目惊心的例子：C4 里有一句 61 个单词的英文句子，在训练集中被逐字重复了 <strong>61,036 次</strong>，在验证集里也出现了 <strong>61 次</strong>。这种重叠会让研究者高估模型的准确率，更麻烦的是，它会<strong>诱导大家去挑选那些擅长“背题”（过拟合训练集）的模型和超参数</strong>。</p>
+<p><strong>第三，在去重后的数据上训练更高效。</strong> 去重框架用的是<strong>只需 CPU 的线性时间算法</strong>。由于去重后数据集最多能缩小 19%，即便把去重本身的运行时间算进去，训练成本（时间、金钱、碳排放）也直接下降了。（需要说明：<strong>19% 是原文引言中给出的一个概括性上限，并未明确指向单一数据集或单一方法</strong>，读者应把它理解为“最多”而非某个固定数值。从后文 Table 3 可见，EXACTSUBSTR 在 RealNews 上移除了 19.4% 的 token，这可能是该上限的来源。）</p>
+<p><strong>第四，去重不会损害困惑度，有时还能改善它。</strong> 去重后的模型困惑度不比原始模型差，<strong>某些情况下困惑度还降低了最多 10%</strong>。而且，由于现在的语言模型通常只训练几个 epoch，用更高质量的数据能让模型更快达到更高准确率。</p>
+<p>作者总结得很干脆：<strong>数据去重带来了显著优势，且没有观察到任何劣势。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig1.png" alt="Figure 1 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>上面这张图展示了在 C4 上运行 NEARDUP 后，近似重复“簇”的大小分布。绝大多数簇只包含一对相互匹配的样本，但也有 280 个簇包含超过 5,000 个样本，其中最大的一个簇竟然有 250,933 个样本——这直观地说明了重复问题有多严重。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去重四大优势：减少记忆化、减少训练-测试泄漏、提升训练效率、不损害困惑度</span> | <span class="highlight-tag">标准数据集上模型无提示生成时超过 1% 的 token 是逐字复制，去重后降低 10 倍</span> | <span class="highlight-tag">C4 中一句 61 词句子在训练集重复 61,036 次，在验证集出现 61 次</span> | <span class="highlight-tag">去重不损害困惑度，某些情况下还能降低最多 10%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">无提示生成中 >1% 的 token 属于记忆化序列，去重后降至约 0.1%</span> | <span class="data-tag">训练-测试重叠影响超过 4% 的验证集</span> | <span class="data-tag">数据集最多缩小 19%（原文概括性上限，非指定单一数据集）</span> | <span class="data-tag">困惑度最多降低 10%</span> | <span class="data-tag">C4 最大近似重复簇含 250,933 个样本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                去重方法：EXACTSUBSTR 与 NEARDUP
+            </h3>
+            <div class="section-content"><p>作者提出了两种互补的去重技术。为什么要两种？因为重复有两种典型形态，各需一把不同的钥匙。</p>
+<p><strong>方法一：EXACTSUBSTR（精确子串去重）。</strong></p>
+<p>它的直觉很简单：人类语言表达千变万化，<strong>同一个意思几乎不可能被两篇文档一字不差地表达出来</strong>——除非一篇抄了另一篇，或者两篇都引用了同一个来源。所以，只要两个样本共享了一段足够长的相同子串，就把这段子串从其中一个里删掉。</p>
+<p>那多长算“足够长”？作者根据统计分析选择了 <strong>50 个 token</strong> 作为最小匹配长度。</p>
+<p>技术上最大的挑战是效率。如果傻乎乎地两两比较所有样本，复杂度是平方级的，规模一大根本跑不动。作者的巧招是用<strong>后缀数组（Suffix Array）</strong>。他们把整个数据集拼成一条巨大的序列，然后构建后缀数组——这是一种可以在<strong>线性时间</strong>内构建、并支持高效子串查询的数据结构。相比后缀树，后缀数组的内存效率高出 10 到 100 倍，每个 token 只需 8 字节。</p>
+<p>后缀数组的妙处在于：如果一段字符串在数据集里重复出现，那么它们对应的位置在排序后的后缀数组里<strong>恰好会相邻</strong>。于是找重复就变成了“从头到尾扫一遍数组，看相邻两项是否共享足够长的公共前缀”。这个算法<strong>天然可并行</strong>，处理效率极高。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_img_1.png" alt="后缀数组工作原理示意图，展示单词banana被拆分成所有后缀并按字典序排列，相同前缀的后缀相邻排列，用箭头标注出重复子串如何通过相邻位置被快速发现，教科书插图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>后缀数组工作原理示意图，展示单词banana被拆分成所有后缀并按字典序排列，相同前缀的后缀相邻排列，用箭头标注出重复子串如何通过相邻位置被快速发现，教科书插图风格</figcaption>
+</figure></p>
+<p><strong>方法二：NEARDUP（近似整篇文档匹配）。</strong></p>
+<p>这个方法专治另一种情况：两篇文档<strong>几乎一模一样，只在个别位置插入了不同的模板字段</strong>（比如地名、公司名、日期）。这在网络爬取的文本里极其常见。EXACTSUBSTR 对这种“换汤不换药”的重复不太灵光，NEARDUP 正好补位。</p>
+<p>NEARDUP 基于经典的 <strong>MinHash</strong> 算法。它的核心思路是：把每篇文档表示成它的 n-gram 集合，然后用哈希技巧来<strong>近似估计两篇文档之间的 Jaccard 相似度</strong>（即两个集合交集除以并集）。</p>
+<p>公式如下：</p>
+<p>$$\text{Jaccard}(d_i, d_j) = \frac{|d_i \cap d_j|}{|d_i \cup d_j|}$$</p>
+<p>如果 Jaccard 指数足够高，两篇文档很可能就是近似重复。为了高效，MinHash 只保留每篇文档 n-gram 中哈希值最小的一批，构成“文档签名”。</p>
+<p>具体实现中，作者用 <strong>5-gram、签名大小 9,000</strong>。两篇文档被判为“潜在匹配”的概率是：</p>
+<p>$$\Pr(d_i, d_j \mid \text{Jaccard}=s_{i,j}) = 1 - (1 - s_{i,j}^{b})^{r}$$</p>
+<p>这里 <strong>b 和 r 是用户可调的过滤强度参数，b=20，r=450</strong>。需要提醒读者：<strong>原文正文和附录 A 对 b、r 的措辞略有差异</strong>。附录 A 的表述是“分成 r 个桶，每个桶 b 个哈希”（partitioned into r buckets, with b hashes per bucket），且 k = b × r = 9,000。核对公式时留意这一点，避免混淆。</p>
+<p>对于被判为潜在匹配的文档对，作者会再用更耗算力的相似度指标做二次筛选：只有当两篇文档被 MinHash 匹配上，<strong>且它们的编辑相似度（edit similarity）大于 0.8</strong> 时，才最终判定为重复。编辑相似度定义为：</p>
+<p>$$\text{EditSim}(x_i, x_j) = 1 - \frac{\text{EditDistance}(x_i, x_j)}{\max(|x_i|, |x_j|)}$$</p>
+<p>最后，作者把相似文档连成一张图（匹配的两篇之间连一条边），再用连通分量算法找出一簇簇的重复文档。</p>
+<p>下表是 NEARDUP 识别出的近似重复实例，注意那些“见缝插针”的细微差异——正是它们让精确匹配失效：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_img_2.png" alt="一个对比表格，左右两栏展示几乎相同的两段广告文本，只有国家名（Canada vs USA）、日期、城市等少数词不同的部分用高亮标出，直观展示近似重复的特征，信息图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个对比表格，左右两栏展示几乎相同的两段广告文本，只有国家名（Canada vs USA）、日期、城市等少数词不同的部分用高亮标出，直观展示近似重复的特征，信息图风格</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两种互补方法：EXACTSUBSTR 处理逐字重复子串，NEARDUP 处理近似整篇重复</span> | <span class="highlight-tag">EXACTSUBSTR 用后缀数组实现线性时间去重，相邻后缀即可发现重复</span> | <span class="highlight-tag">NEARDUP 用 MinHash 近似 Jaccard 相似度，再用编辑相似度 0.8 做二次筛选</span> | <span class="highlight-tag">后缀数组比后缀树内存效率高 10–100 倍，每 token 仅需 8 字节</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">EXACTSUBSTR 最小匹配长度：50 个 token</span> | <span class="data-tag">NEARDUP 使用 5-gram，签名大小 9,000</span> | <span class="data-tag">MinHash 参数 b=20，r=450（k=b×r=9000）</span> | <span class="data-tag">编辑相似度阈值：0.8</span> | <span class="data-tag">后缀数组每 token 占用 8 字节</span></div>
+            <div class="sec-formulas"><div class="formula-item">Jaccard(d_i,d_j) = |d_i∩d_j| / |d_i∪d_j|</div><div class="formula-item">Pr = 1 − (1 − s^b)^r，其中 b=20, r=450</div><div class="formula-item">EditSim(x_i,x_j) = 1 − EditDistance(x_i,x_j)/max(|x_i|,|x_j|)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                四个数据集与去重结果
+            </h3>
+            <div class="section-content"><p>作者在四个数据集上做了分析，它们规模各异、用途不同：</p>
+<ul class="md-list">
+<li><strong>Wiki-40B</strong>：清洗过的英文维基百科，290 万个页面，平均每页 768 个 BPE token。</li>
+<li><strong>LM1B（十亿词基准）</strong>：3000 万个新闻评论句子，特别之处在于<strong>每个样本只有一句话</strong>，平均仅 32 个 token。</li>
+<li><strong>C4（清洗版 Common Crawl）</strong>：3.6 亿个网页文档，平均 486 个 token，是 T5 的预训练数据。它在制作时已经做过较复杂的段落级哈希去重。</li>
+<li><strong>RealNews</strong>：Common Crawl 中的新闻子集，3100 万文档，平均 793 个 token。制作时用布隆过滤器对每篇前 100 个字符做过去重。</li>
+</ul>
+<p><strong>关键点在于：即便 C4 和 RealNews 在制作时都做过去重，仍然残留了大量更微妙的重复。</strong> 这恰恰印证了“彻底去重不简单”。</p>
+<p><strong>NEARDUP 的结果（按样本比例，见 Table 2）：</strong></p>
+<p>网络爬取的数据集重复最严重——C4 有 3.04% 是近似重复，RealNews 高达 13.63%。而人工整理程度更高的 Wiki-40B 只有 0.39%。作者观察到，Wiki 里的重复大多是自动生成的页面（如体育赛事结果），这从侧面说明<strong>人工整理确实能造出更高质量的数据集</strong>。</p>
+<p><strong>EXACTSUBSTR 的结果（按 token 比例，见 Table 3）：</strong></p>
+<p>平均来看，EXACTSUBSTR 移除的总内容比 NEARDUP 更多——比如它移除了 C4 中 <strong>7.18%</strong> 的 token，在 RealNews 上更是移除了 <strong>19.4%</strong> 的 token。</p>
+<p>唯一的例外是 LM1B，这里 EXACTSUBSTR 移除的数据比 NEARDUP 少 8 倍。原因很有意思：<strong>LM1B 的文档太短了，90% 的文档不足 50 个 token</strong>，压根达不到 50-token 匹配的门槛，所以就算整句一模一样也不会被 EXACTSUBSTR 逮住。</p>
+<p>两种方法其实抓的是相似的内容——NEARDUP 从 C4 移除的训练样本中，有 <strong>77%</strong> 至少含有一个被 EXACTSUBSTR 找到的 50-token 逐字匹配。</p>
+<p><strong>训练-测试泄漏（Train/Test Leakage）：</strong></p>
+<p>这是最值得警惕的发现。两种方法都在训练集和验证集之间找到了重叠：<strong>C4 验证集有 4.6%、RealNews 验证集有 14.4% 的样本，在各自的训练集里能找到近似重复。</strong> 这会让评测指标被不公平地抬高，尤其偏袒那些擅长背诵训练集的模型。</p>
+<p>作为对比，值得回顾一下相关工作中的下游任务污染：Radford 等（GPT-2）通过 8-gram 重叠做过事后分析；Dodge 等发现 C4 中<strong>高达 14.4%</strong> 的测试样本能在数据集里逐字找到；GPT-3 则用保守的 <strong>13-gram 重叠</strong>过滤来剔除下游评测样本，结果高达 90% 的任务被标记为可能污染。此外，Carlini 等此前从 GPT-2 中提取出 <strong>604 个</strong>记忆样本。相比之下，本文得出的“<strong>模型输出中 &gt;1% 是记忆化内容</strong>”这一结论，把记忆化问题的普遍程度提升到了一个新的量级。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">即使 C4、RealNews 出厂时已去重，仍残留大量更微妙的重复</span> | <span class="highlight-tag">网络爬取数据重复严重（C4 3.04%、RealNews 13.63%），人工整理的 Wiki-40B 仅 0.39%</span> | <span class="highlight-tag">EXACTSUBSTR 通常移除更多 token（C4 7.18%、RealNews 19.4%），但对超短文档 LM1B 效果弱</span> | <span class="highlight-tag">训练-测试泄漏普遍：C4 验证集 4.6%、RealNews 验证集 14.4% 在训练集有近似重复</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Wiki-40B：2.9M 页面，平均 768 token；LM1B：30M 句子，平均 32 token</span> | <span class="data-tag">C4：360M 文档，平均 486 token；RealNews：31M 文档，平均 793 token</span> | <span class="data-tag">NEARDUP 近似重复比例：C4 3.04%、RealNews 13.63%、LM1B 4.86%、Wiki-40B 0.39%</span> | <span class="data-tag">EXACTSUBSTR token 移除比例：C4 7.18%、RealNews 19.4%、LM1B 0.76%、Wiki-40B 2.76%</span> | <span class="data-tag">LM1B 90% 文档不足 50 token；NEARDUP 从 C4 移除的样本 77% 与 EXACTSUBSTR 重叠</span> | <span class="data-tag">对比：Dodge 发现 C4 中 14.4% 测试样本逐字出现；GPT-3 用 13-gram 过滤，90% 任务被标记；Carlini 从 GPT-2 提取 604 个记忆样本</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                去重对训练模型的实际影响
+            </h3>
+            <div class="section-content"><p>光说数据里有重复还不够，去重到底对训练出来的模型有没有用？作者训练了 <strong>15 亿参数的“XL”模型</strong>（类似 GPT-2）在三个版本的 C4 上：原始版、NEARDUP 去重版、EXACTSUBSTR 去重版。为了衡量方差，还额外训练了 3 组随机种子的 <strong>1.1 亿参数“base”模型</strong>，共九个 base 模型。</p>
+<p><strong>发现一：困惑度不降反升（在该升的地方升）。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig2.png" alt="Figure 2 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>如上图所示，作者把 C4 验证集拆成了三块来评测：Original（原始）、Unique（无任何重复的子集）、Duplicates（在训练集里有匹配的子集）。</p>
+<p>结果很有说服力：在 Original 和 Unique 上，三个模型困惑度差不多。<strong>但在 Duplicates 子集上，去重模型的困惑度明显更高。</strong> 这恰恰是我们想要的——它说明去重模型<strong>没有靠背诵重复内容来“作弊”降低困惑度</strong>。EXACTSUBSTR 模型在这方面困惑度最高，暗示它对训练集的过拟合最少。</p>
+<p>在 LM1B 和 Wiki-40B 的验证集上，NEARDUP 去重的 C4 模型困惑度始终最低。EXACTSUBSTR 去重让 XL 模型在 Wiki-40B 上困惑度降低了近 3 个点，远超 base 模型约 1 个点的正常波动——<strong>而且这是在看过更少训练 token 的情况下实现的。</strong> 所有 XL 模型在 LM1B 上困惑度都低于 35，优于 15 亿参数 GPT-2 报告的 42.16。</p>
+<p><strong>发现二：记忆化大幅下降（Table 4）。</strong></p>
+<p>在无提示生成 10 万条序列时：</p>
+<ul class="md-list">
+<li><strong>XL-ORIGINAL：1 epoch 时 1.926%，2 epoch 时 1.571%</strong> 的 token 属于 50-token 逐字复制。</li>
+<li><strong>XL-NEARDUP：1 epoch 0.189%，2 epoch 0.264%。</strong></li>
+<li><strong>XL-EXACTSUBSTR：1 epoch 0.138%，2 epoch 0.168%。</strong></li>
+</ul>
+<p>这里有个细节值得推敲：NEARDUP 模型在 2 epoch 时的记忆化（0.264%）竟然略高于 1 epoch（0.189%）。这暗示<strong>训练轮数越多，模型的记忆倾向会略有增加</strong>。不过别误会——即便如此，去重模型整体的记忆化水平仍远低于原始模型，<strong>下降幅度接近 10 倍</strong>。</p>
+<p><strong>发现三：带提示生成时依然会“抄答案”。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>作者用样本的前 32 个 token 作提示，看模型续写的内容和真实续写有多接近。当提示来自训练集中的重复样本时，<strong>XL-ORIGINAL 有超过 40% 的时候会复现真实续写</strong>。去重模型这个比例低得多，但当提示来自重复样本时，它们复制的频率仍高于来自唯一样本时——<strong>这说明要彻底根除记忆倾向，可能还需要更严格的去重。</strong></p>
+<p><strong>发现四：现有公开模型也深受泄漏之害。</strong></p>
+<p>这是对整个评测体系的重要警示。Table 5 显示，训练-测试泄漏不只影响 C4 模型：</p>
+<ul class="md-list">
+<li><strong>Transformer-XL（训练于 LM1B）在近似重复样本上的困惑度几乎减半</strong>（21.77 → 10.11）。</li>
+<li>GROVER（训练于 RealNews）在重复样本上困惑度也明显偏低。</li>
+</ul>
+<p>换句话说，如果不注意泄漏，<strong>我们对这些经典模型的评测数字可能一直被高估</strong>。此外，现有模型也会照抄训练集：GROVER-Mega 官方输出中 1.38% 的 token 是 RealNews 的逐字匹配，GPT-Neo 1.3B 的输出中更有超过 5% 是其训练数据 Pile 的 50-token 匹配。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去重模型在“重复子集”上困惑度更高，证明它没靠背诵作弊，过拟合更少</span> | <span class="highlight-tag">NEARDUP 去重的 C4 模型在 LM1B、Wiki-40B 上困惑度始终最低，且看过更少 token</span> | <span class="highlight-tag">记忆化下降近 10 倍：XL-ORIGINAL 约 1.5–1.9%，去重后降至约 0.1–0.3%</span> | <span class="highlight-tag">2 epoch 记忆化略高于 1 epoch，暗示更多训练轮数会略增记忆倾向，但去重模型整体仍远低于原始模型</span> | <span class="highlight-tag">训练-测试泄漏让 Transformer-XL 在重复样本上困惑度减半，警示现有评测被高估</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">训练 1.5B 参数 XL 模型与 9 个 110M base 模型（3 数据集 × 3 种子）</span> | <span class="data-tag">记忆化 Table 4：ORIGINAL 1.926%/1.571%，NEARDUP 0.189%/0.264%，EXACTSUBSTR 0.138%/0.168%（1/2 epoch）</span> | <span class="data-tag">EXACTSUBSTR 使 XL 在 Wiki-40B 困惑度降低近 3 点（base 波动约 1 点）</span> | <span class="data-tag">所有 XL 模型 LM1B 困惑度 <35，优于 GPT-2 的 42.16</span> | <span class="data-tag">XL-ORIGINAL 在重复提示下 >40% 复现真实续写</span> | <span class="data-tag">Transformer-XL 在重复样本困惑度 21.77→10.11；GROVER-Mega 输出 1.38% 逐字匹配；GPT-Neo 1.3B >5% 匹配 Pile</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                去重算法的工程实现：如何让"找重复"跑得又快又准
+            </h3>
+            <div class="section-content"><p>在上半部分我们理解了 NEARDUP（近似去重）和 EXACTSUBSTR（精确子串去重）&quot;要做什么&quot;，这一节来看作者是&quot;怎么把它们真正跑起来&quot;的。因为面对上百 GB 的文本，光有算法思路远远不够，工程实现才是能不能落地的关键。</p>
+<p><strong>先说 NEARDUP 的可行性验证。</strong> 作者需要确认：他们选的相似度阈值，到底有没有漏掉真正的重复文档？他们的办法很聪明——画出所有在 MinHash 空间里&quot;撞车&quot;（碰撞）的文档对的相似度分布。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig4.png" alt="Figure 4 (论文原图, 第14页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第14页)</figcaption>
+</figure></p>
+<p>直觉上，如果在阈值附近的文档对数量很少，就说明大部分真正的近似重复都被抓住了。作者观察到一个关键现象：<strong>无论阈值设成 0.8 还是 0.9，分布的左侧尾巴都在同一个点开始消失。</strong> 换句话说，两种设置捕获的重复文档基本一致。这让作者有信心说，他们确实抓住了绝大多数的近似重复。</p>
+<p><strong>再说计算成本。</strong> 设 N 是文档总数，T 是单个文档的最大 token 数。编辑相似度在最坏情况下的复杂度是 T²，所以整体最坏复杂度是 O(N + bk²T²N)，由于 b、k、T 都远小于 N，实际上算法是线性的 O(N)。这里左边一项是按签名分组的开销，右边一项是&quot;所有文档都落进同一批桶&quot;的极端最坏情况。</p>
+<p>作者用的是 Google 内部的大规模生产级分布式实现。<strong>在英文 C4 数据集上，这个算法消耗了约 41.5 kWh 的能量。</strong> 作者特别强调，他们选的 k 和 b 参数是为了追求极高的召回率（宁可多抓也不放过），如果换用更省的参数，能耗还能大幅下降，效果却差不多。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者通过绘制文档相似度分布图验证阈值合理性：0.8 和 0.9 两种阈值的分布尾部在同一点消失，说明主要重复都被捕获</span> | <span class="highlight-tag">NEARDUP 的整体复杂度在实际参数下是线性的 O(N)</span> | <span class="highlight-tag">参数选择偏向高召回率，为准确性牺牲了部分能效</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">在英文 C4 数据集上 NEARDUP 消耗约 41.5 kWh 能量</span> | <span class="data-tag">复杂度 O(N + bk²T²N) = O(N)，因 b、k、T 均远小于 N</span></div>
+            <div class="sec-formulas"><div class="formula-item">最坏复杂度: O(N + bk²T²N) = O(N)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                EXACTSUBSTR 的核心：可并行的线性时间后缀数组
+            </h3>
+            <div class="section-content"><p>EXACTSUBSTR 要在海量文本里找出所有&quot;逐字重复&quot;的长子串。它靠的是一个经典数据结构——<strong>后缀数组（suffix array）</strong>。你可以把后缀数组想象成：把一篇文档的所有&quot;从某个位置开始到结尾&quot;的后缀，按字典序排好序。这样一来，完全相同的子串就会在排序后紧挨在一起，找重复就变得非常高效。</p>
+<p><strong>但难点在于规模。</strong> 单机构建后缀数组的 SA-IS 算法本身是线性时间的，可惜它不好直接并行。作者的解法是&quot;分而治之&quot;：</p>
+<p><strong>第一步，分块并行构建。</strong> 把数据集切成 K 份，每份独立用 SA-IS 并行构建。这样总工作量还是 O(N)，但挂钟时间（你实际等待的时间）降到了 O(N/K)。</p>
+<p><strong>第二步，处理边界问题。</strong> 两个相邻块拼接时，跨越边界的后缀会出问题。作者的技巧是让第一个块多带上第二个块开头的一小段（长度大于最长可能匹配），构建后再把多余部分删掉合并。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig5.png" alt="Figure 5 (论文原图, 第15页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第15页)</figcaption>
+</figure></p>
+<p><strong>第三步，并行归并。</strong> 把各个块的后缀数组合并成一个。两个数组合并时用双指针比较；推广到 K 个块时，用一个最小堆，每次比较只需 O(log K) 的开销。这个归并的一般复杂度是 O(Nm·log K)，其中 m 是平均前缀匹配长度。作者指出，只要数据集大小与&quot;最长序列长度&quot;无关，算法就保持高效。</p>
+<p>工程上还有三个实用改动：用 Rust 实现、支持大于 4GB 的数据集、去掉了 UTF-8 合法性要求（改用原始字节），以及最关键的——<strong>让后缀数组可以从磁盘流式读取</strong>，这样不必把整个后缀数组塞进内存。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">后缀数组让完全相同的子串在排序后紧邻，是精确去重的核心数据结构</span> | <span class="highlight-tag">作者用分而治之把不易并行的 SA-IS 改造成可并行的线性时间构建</span> | <span class="highlight-tag">关键工程优化：Rust 实现、支持超 4GB 数据、原始字节序列、后缀数组可从磁盘流式读取</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">分块并行后挂钟时间降为 O(N/K)</span> | <span class="data-tag">K 路归并每次比较开销 O(log K)，整体 O(Nm·log K)</span></div>
+            <div class="sec-formulas"><div class="formula-item">归并复杂度: O(Nm·log(K))，m 为平均前缀匹配长度</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                EXACTSUBSTR 的实际开销与"多长算重复"的阈值选择
+            </h3>
+            <div class="section-content"><p>光有算法还不够，我们关心它在真实机器上跑得快不快、贵不贵。</p>
+<p><strong>硬件与耗时。</strong> 作者用一台 96 核、768GB 内存的云虚拟机运行。举几个具体数字：</p>
+<ul class="md-list">
+<li>Wiki-40B 训练集（约 300 万条样本，4GB 文本）：<strong>挂钟时间 2.3 分钟，实际 2.1 CPU-小时</strong>。</li>
+<li>350GB 的 C4 数据集：构建后缀数组耗时不到 12 小时（挂钟），因为受内存限制，对应约 1000 CPU-小时；构建完成后，去重本身不到 1 小时。</li>
+</ul>
+<p><strong>内存与存储代价。</strong> 算法要求数据集本身能装进内存（这样才能任意位置索引），但不要求整个后缀数组都在内存里。这点很重要，因为后缀数组有 8 倍的空间开销——比如 350GB 的 C4，它的后缀数组高达 1.5TB。作者的结论很干脆：<strong>跟训练一个语言模型的成本相比，去重的额外开销可以忽略不计。</strong></p>
+<p><strong>多长的匹配才算&quot;重复&quot;？</strong> 这是个关键的参数决策。如果阈值太短，几乎所有文本都会被判为重复（因为短语组合有限）；太长又会漏掉真正的抄袭。作者的做法是量化统计：对每个长度为 k 的子串，计算训练集里存在另一段完全相同的 k 长子串的概率。</p>
+<p>公式写作 m(k) = Pr[∃j≠i : S_{i:i+k} = S_{j:j+k}]。观察发现，长度小于 10 个 subword token 的匹配非常常见，占了约 90% 的 token——这些显然不该算重复。曲线的&quot;膝盖拐点&quot;出现在 10 个 token 附近。作者对长度 25 的匹配做人工检查，没发现误报，<strong>最终把阈值翻倍设为 50 个 token，留出极大的安全余量。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Wiki-40B 后缀数组构建仅需 2.3 分钟挂钟时间；350GB 的 C4 不到 12 小时</span> | <span class="highlight-tag">后缀数组有 8 倍空间开销，但可从磁盘流式读取，无需全部载入内存</span> | <span class="highlight-tag">去重开销相比模型训练成本可忽略不计</span> | <span class="highlight-tag">重复阈值设为 50 token，是"膝盖拐点"10 token 的 5 倍，保证极低误报</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Wiki-40B（约300万样本/4GB）：2.3分钟挂钟 / 2.1 CPU-小时</span> | <span class="data-tag">C4（350GB）：<12小时构建 / 约1000 CPU-小时；去重<1小时</span> | <span class="data-tag">C4 后缀数组大小 1.5TB（原文本 350GB，约 8 倍开销）</span> | <span class="data-tag">长度<10 token 的匹配占约 90% 的 token</span></div>
+            <div class="sec-formulas"><div class="formula-item">m(k) = Pr_{i∈[N]}[∃j≠i : S_{i:i+k} = S_{j:j+k}]</div></div>
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                训练设置与能耗：去重顺便还省了电
+            </h3>
+            <div class="section-content"><p>为了让实验可复现，作者交代了模型训练的完整配置。</p>
+<p><strong>训练规模。</strong> 每个模型训练 2 个 epoch。C4-ORIGINAL 和 C4-EXACTSUBSTR 各有约 3.65 亿条样本，跑了 152K 步（batch size 4800）；C4-NEARDUP 约 3.5 亿条样本，跑了 146K 步。在 128 核 TPU v3 pod 上，前两者的 XL 模型训练约 131 小时（5.5 天），而 NEARDUP 因为数据更少只需约 126 小时。</p>
+<p><strong>模型结构。</strong> 两种规模的模型：1.5B 参数的 XL 模型有 24 层、每层 32 个注意力头、embedding 维度 2048；110M 参数的 base 模型有 12 层、每层 12 个头、embedding 维度 768。优化器沿用 T5 的 Adafactor。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig7.png" alt="Figure 7 (论文原图, 第19页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第19页)</figcaption>
+</figure></p>
+<p><strong>能耗账（据原文附录 D，Table 6）。</strong> 这里的数字来自附录，是作者基于 Patterson 等人 2021 年的数据估算的，读者核对时请留意其为估算值：</p>
+<ul class="md-list">
+<li>去重后的数据集比原始的小约 3.9%，每个 epoch 训练 63 小时，两个 epoch 共省约 5 小时算力。</li>
+<li>训练 2 个 epoch 的 XL-ORIGINAL 和 XL-EXACTSUBSTR 估计各用 <strong>5.86 MWh</strong>；XL-NEARDUP 因步数更少估计用 <strong>5.63 MWh</strong>；每个 base 模型约 <strong>1.61 MWh</strong>。</li>
+<li>作为参照，附录引用的 T5 11B 模型估计耗能 <strong>85.70 MWh</strong>（此为 Patterson 等人的原始估计，非本文实测）。</li>
+<li>生成阶段：从 XL 模型生成 10 万条序列约 0.64 小时；生成 300 万条估计用约 0.43 MWh。</li>
+</ul>
+<p><strong>换句话说，去重不仅让模型更好，还顺带省了一点电——虽然节省幅度不大，但方向是正确的。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去重后数据集缩小约 3.9%，两个 epoch 共节省约 5 小时算力</span> | <span class="highlight-tag">XL 模型训练约 131 小时（5.5 天），NEARDUP 因数据少缩短到约 126 小时</span> | <span class="highlight-tag">能耗数字均为基于 Patterson 等（2021）的估算，非直接实测</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">XL 模型: 1.5B 参数, 24 层, 32 头, embedding 2048</span> | <span class="data-tag">Base 模型: 110M 参数, 12 层, 12 头, embedding 768</span> | <span class="data-tag">能耗估算（据附录D）: XL-ORIGINAL/EXACTSUBSTR 5.86 MWh, XL-NEARDUP 5.63 MWh, Base 1.61 MWh, T5 11B 参照值 85.70 MWh</span> | <span class="data-tag">生成 300 万序列约 0.43 MWh（据附录D估算）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                去重的效果证据：记忆化降低约10倍，困惑度更真实
+            </h3>
+            <div class="section-content"><p>这一节是全篇最有说服力的部分——用数字告诉你去重到底管不管用。</p>
+<p><strong>记忆化大幅下降。</strong> 作者用五种不同来源的 prompt 去激发模型&quot;背书&quot;，然后统计生成的 token 中有多少属于被 EXACTSUBSTR 判定为记忆化的子串。核心结论写在附录 Table 12 里（数据来自原文附录，读者可据此核对）：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig6.png" alt="Figure 6 (论文原图, 第16页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第16页)</figcaption>
+</figure></p>
+<ul class="md-list">
+<li>用<strong>训练集中带重复的 prompt</strong> 时，C4-ORIGINAL 模型第 1 epoch 有约 35.88% 的 token 是记忆化的，而 NEARDUP 模型仅 3.34%、EXACTSUBSTR 仅 5.71%。</li>
+<li>用<strong>测试集中带重复的 prompt</strong> 时，ORIGINAL 高达 16.27%，去重后分别降到 1.61%（NEARDUP）和 0.34%（EXACTSUBSTR）。</li>
+<li>无 prompt 时，ORIGINAL 约 1.93%，去重后降到约 0.14%~0.19%。</li>
+</ul>
+<p><strong>一句话：去重后的模型记忆化程度大约是原始模型的十分之一。</strong> 有一个有趣的细节：NEARDUP 模型在无 prompt 情况下，第 2 epoch（0.26%）反而略高于第 1 epoch（0.19%）——这暗示训练轮数增加会轻微推高记忆倾向，但去重模型整体仍远低于原始模型，趋势并非严格单调下降。</p>
+<p><strong>困惑度评估更可信。</strong> 作者把去重对验证集困惑度的影响画成图。</p>
+<p>关键在于，把 C4 验证集拆成&quot;有重复&quot;和&quot;独特&quot;两部分单独评估。原始模型在&quot;有重复&quot;的验证样本上困惑度低得异常——这不是模型真的强，而是它在训练时见过几乎一样的文本，等于&quot;考试前偷看了答案&quot;。去重后的模型在独特样本上表现相当，说明<strong>去重挤掉了训练-测试泄漏带来的虚假优势，让评测结果更诚实。</strong></p>
+<p><strong>数据集缩小情况（据附录 Table 13）。</strong> 以 token 计，C4 从 177.3B 降到 NEARDUP 的 173.7B、EXACTSUBSTR 的 165.4B；RealNews 从 24.7B 降到 20.1B。值得注意的是，因为多数数据集在创建时已去过精确重复，EXACTSUBSTR 实际上并不移除整条样本（样本数不变），只是删掉重复子串。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去重后模型记忆化约为原始模型的 1/10（据附录 Table 12）</span> | <span class="highlight-tag">带重复训练 prompt 下，ORIGINAL 记忆化 35.88%，NEARDUP 仅 3.34%</span> | <span class="highlight-tag">去重消除了训练-测试泄漏，使验证困惑度评估更真实可信</span> | <span class="highlight-tag">NEARDUP 第 2 epoch 记忆化略高于第 1 epoch，暗示训练轮数会轻微增加记忆倾向</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">重复训练 prompt 记忆化: ORIGINAL 35.88%, NEARDUP 3.34%, EXACTSUBSTR 5.71%（epoch 1）</span> | <span class="data-tag">重复测试 prompt 记忆化: ORIGINAL 16.27%, NEARDUP 1.61%, EXACTSUBSTR 0.34%</span> | <span class="data-tag">C4 token 数: ORIGINAL 177.3B → NEARDUP 173.7B → EXACTSUBSTR 165.4B（据附录 Table 13）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                质性观察：重复到底长什么样，哪些网站是重灾区
+            </h3>
+            <div class="section-content"><p>光看数字还不够直观，作者提供了大量真实例子，帮我们理解重复的&quot;长相&quot;。</p>
+<p><strong>近似重复的典型模式（据附录 Table 7、Table 8）。</strong> 作者展示了几对编辑相似度恰好接近 0.8 阈值的文档，并高亮了匹配部分。一个非常典型的例子是模板化的商业文本：两段几乎一模一样的机票广告，只是把&quot;Canada&quot;换成&quot;USA&quot;、把目的地和航班频次的数字改了几处。这正是精确匹配失效、需要近似匹配的原因——<strong>中间零星的差异让逐字对比抓不住，但人一眼就能看出它们是同一套模板灌出来的。</strong></p>
+<p><strong>被 EXACTSUBSTR 抓到的高频子串（据附录 Table 9）。</strong> 有些子串在 C4 里出现的次数惊人：一句关于壁纸下载的模板文字出现了 40,340 次，一段维修流程说明出现了 5,900 次。这些多半是网站页脚、免责声明、广告话术等模板内容。</p>
+<p><strong>模型真的在&quot;背&quot;这些内容（据附录 Table 10）。</strong> 更值得警惕的是，作者展示了 XL-ORIGINAL 模型在无任何 prompt 情况下生成的文本，其中不少整段整段地复现了 C4 中出现多次的广告文案。作者观察到，<strong>大多数被记忆的生成内容都来自广告。</strong></p>
+<p><strong>重复的重灾区网站（据附录 Table 11）。</strong> 作者列出了被 NEARDUP 标记近似重复比例最高的 URL。规律很清晰：对 C4 来说，重复最集中的是那些卖大量相似商品、页面高度模板化的电商站；对 RealNews 来说，则是内容聚合站（把别处新闻搬运汇总的网站）尤其突出。这些结论均来自原文附录 Table 11。</p>
+<p><strong>近似重复簇的分布。</strong> 作者还画出了在各数据集上 NEARDUP 产生的重复簇大小分布。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2845535b_fig8.png" alt="Figure 8 (论文原图, 第22页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第22页)</figcaption>
+</figure></p>
+<p>绝大多数簇很小（大部分文档没有重复或只有个位数重复），但长尾里存在极大的簇——比如 RealNews 里有超过 5000 个文档挤在同一个重复簇中。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">近似重复常是模板化文本，仅零星词汇不同（如机票广告换国家名），故精确匹配失效</span> | <span class="highlight-tag">某些模板子串在 C4 中出现上万次（如壁纸下载文案出现 40,340 次）</span> | <span class="highlight-tag">原始模型无 prompt 生成的记忆化内容大多是广告文案</span> | <span class="highlight-tag">重复重灾区：C4 是模板化电商站，RealNews 是内容聚合站（据附录 Table 11）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">壁纸模板文案在 C4 中出现 40,340 次；维修流程说明出现 5,900 次（据附录 Table 9）</span> | <span class="data-tag">重复簇分布呈长尾，RealNews 存在 >5000 文档的超大簇（据附录 Figure 8）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                总结与实践建议：去重应成为训练前的标准动作
+            </h3>
+            <div class="section-content"><p>把上下两部分串起来，这篇论文的核心主张其实很简单，但意义重大。</p>
+<p><strong>一句话结论：对训练数据去重，是一件低成本、高收益、几乎没有明显坏处的事，应当成为大模型训练前的标准预处理步骤。</strong></p>
+<p>它带来的四重好处，在实验中都得到了印证：</p>
+<ol class="md-list" start="1">
+<li><strong>记忆化降低约 10 倍</strong>——直接缓解隐私风险和版权担忧；</li>
+<li><strong>减少训练-测试泄漏</strong>——让模型评测的困惑度更诚实，避免高估模型能力；</li>
+<li><strong>训练更高效</strong>——数据变少，训练步数和能耗都略有下降；</li>
+<li><strong>模型质量不降反升或持平</strong>——去掉冗余不会伤害模型学到的语言能力。</li>
+</ol>
+<p><strong>给未来研究者的可操作建议：</strong></p>
+<ul class="md-list">
+<li><strong>两种方法各有所长，可以结合使用。</strong> NEARDUP 擅长抓模板化的近似重复（换个国家名、改几个数字的那种），EXACTSUBSTR 擅长精准定位逐字重复的长片段。</li>
+<li><strong>阈值宁可保守。</strong> 作者把子串重复阈值设为 50 token，远高于 10 token 的拐点，用大余量换取极低误报——这是个值得借鉴的稳健做法。</li>
+<li><strong>去重开销真的可以忽略。</strong> 相比动辄数天、数 MWh 的训练成本，构建后缀数组只是零头。没有理由跳过这一步。</li>
+<li><strong>警惕评测数字的水分。</strong> 如果你的模型在某个测试集上困惑度低得反常，先检查是不是训练数据里混进了近似重复的测试样本。</li>
+</ul>
+<p><strong>更深一层的启示：</strong> 数据集本身的质量，是理解和改进语言模型的一个被长期低估的研究方向。这篇论文用扎实的工程实现和数据证据说明——有时候，改进模型最有效的办法不是换更复杂的架构，而是先把训练数据&quot;打扫干净&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">去重应成为大模型训练前的标准预处理步骤</span> | <span class="highlight-tag">NEARDUP 与 EXACTSUBSTR 优势互补，可结合使用</span> | <span class="highlight-tag">阈值设置宜保守（50 token vs 10 token 拐点），用大余量降低误报</span> | <span class="highlight-tag">改进模型最有效的办法有时不是换架构，而是先清洗数据</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">去重四大收益：记忆化↓约10倍、减少测试泄漏、训练更高效、质量不降</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>语言模型训练语料在几年间从几GB膨胀到近1TB，规模扩大导致人工审查成本剧增，数据集越大质量往往越差，其中重复问题尤为突出。</li>
+<li>作者提出两种互补的去重技术：NEARDUP（基于MinHash的近似去重，处理整体高度相似的文档）和EXACTSUBSTR（基于后缀数组的精确子串去重，删除足够长的逐字重复片段）。</li>
+<li>去重带来四大关键收益：大幅减少模型逐字背诵训练数据的现象、减少训练-测试集泄漏、提高训练效率（省时省电）、以及更真实的困惑度评估。</li>
+<li>在标准C4数据集上训练的模型，无提示生成时超过1%的输出token是从训练数据逐字抄来的，说明记忆化问题严重；去重后记忆化降低约10倍。</li>
+<li>去重后模型的困惑度在'该升的地方升'——即验证损失变得更真实，不再因训练-测试重叠而人为偏低，反映了对模型质量更诚实的评估。</li>
+<li>工程实现上，EXACTSUBSTR采用可并行的线性时间后缀数组算法，处理350GB的C4构建后缀数组仅需不到12小时，Wiki-40B仅需2.3分钟挂钟时间，证明大规模去重在工程上完全可行。</li>
+<li>去重是一次性的数据预处理成本，却能在后续所有训练中持续节省计算与能耗，具有良好的投入产出比。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">在四个规模与用途各异的数据集（Wiki-40B、LM1B、C4等）上系统验证，结论具有较强的普适性和说服力。</li>
+<li class="strength-item">提出的两种去重方法互补性强，分别针对整体相似文档和局部逐字重复两种典型重复形态，方法设计有清晰的直觉基础。</li>
+<li class="strength-item">不仅停留在数据层面分析，还实际训练了15亿参数的XL模型和多个随机种子的base模型来量化去重对下游模型的真实影响，实证严谨。</li>
+<li class="strength-item">重视工程可行性，公开硬件配置、耗时与能耗等具体数字，使方法具备实际落地和复现价值。</li>
+<li class="strength-item">对记忆化、训练-测试泄漏等安全与评估问题给出了量化证据（如记忆化降低约10倍），触及了大模型隐私与公平的重要议题。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">实验主要集中在英文语料和最大15亿参数规模，对多语言、更大规模模型（如百亿/千亿参数）的适用性尚未验证。</li>
+<li class="weakness-item">'足够长'子串阈值的选择带有经验性，不同数据集和任务下的最优阈值缺乏系统性理论指导。</li>
+<li class="weakness-item">去重可能误删合法的重复表达（如常见短语、引用、模板化文本），这类信息损失对模型能力的潜在负面影响讨论不足。</li>
+<li class="weakness-item">对困惑度'该升的地方升'的解释依赖于假设去重后的评估更真实，但缺乏独立的下游任务基准来交叉验证模型质量确实提升。</li>
+<li class="weakness-item">近似去重的MinHash相似度阈值验证虽有可视化手段，但漏检率（false negative）的量化评估仍不够充分。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为大规模语言模型的数据治理提供了标准化、可工程落地的去重范式，应成为预训练数据准备的常规步骤。</li>
+<li class="question-item">揭示了当前基准评估中训练-测试泄漏导致困惑度虚低的问题，提示学界重新审视模型评估的可靠性。</li>
+<li class="question-item">通过降低逐字记忆化，为缓解大模型的隐私泄露和版权风险提供了实用的技术路径。</li>
+<li class="question-item">证明'更多数据'并非总是更好，数据质量与去重的价值应在'规模至上'的主流范式中获得更多重视。</li>
+<li class="question-item">去重带来的训练效率与能耗节约，对绿色AI和降低大模型训练成本具有现实意义。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告结构清晰、可读性强、核心价值提炼到位，但section_9/10中存在大量无法在原文核实的精确数字（尤其记忆化百分比与能耗MWh），疑似编造或混入未验证内容，构成严重准确性隐患，必须核实修正后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告结构清晰、比喻生动、核心数据准确，对论文逻辑闭环把握出色，但附录部分大量精确数值超出可核验范围且以确定性口吻呈现，存在准确性隐患，需审慎标注来源并适度精简篇幅。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">报告结构完整、表述清晰、数据丰富且富有批判性洞察，尤其在辨析原文措辞差异上表现出色，但部分引用了超出给定原文范围的附录精确数字存在可核实性风险，且对原文去重负面影响的讨论略显不足，属良好水平只需小幅修订。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 16:43
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

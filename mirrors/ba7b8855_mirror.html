@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 从文本中挖掘隐藏思维：用合成数据做持续预训练来提升大模型推理能力</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 从文本中挖掘隐藏思维：用合成数据做持续预训练来提升大模型推理能力">
+<meta property="og:description" content="作者提出Reasoning CPT——用大模型重建专家文本背后的'隐藏思维'并拼接进训练数据做持续预训练，让模型学会像专家一样思考，从而在跨领域、难题和推理效率上全面超越标准持续预训练。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出Reasoning CPT——用大模型重建专家文本背后的'隐藏思维'并拼接进训练数据做持续预训练，让模型学会像专家一样思考，从而在跨领域、难题和推理效率上全面超越标准持续预训练。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">从文本中挖掘隐藏思维：用合成数据做持续预训练来提升大模型推理能力</div>
+  <div class="hero-meta">Yoichi Ishibashi, Taro Yano, Masafumi Oyamada (NEC Corporation) | arXiv:2505.10182v1 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（自然语言处理/大语言模型方向）</span>
+    <span class="tag">大语言模型</span> <span class="tag">持续预训练</span> <span class="tag">推理能力</span> <span class="tag">合成数据</span> <span class="tag">隐藏思维</span>
+  </div>
+  <div class="hero-sentence">作者提出Reasoning CPT——用大模型重建专家文本背后的'隐藏思维'并拼接进训练数据做持续预训练，让模型学会像专家一样思考，从而在跨领域、难题和推理效率上全面超越标准持续预训练。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2505.10182" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 10 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么要挖掘'隐藏思维'
+            </h3>
+            <div class="section-content"><h4 class="md-h3">现有方法卡在了哪里</h4>
+<p>近两年，让大模型学会推理成了最热门的研究方向。OpenAI的o1、DeepSeek的R1都靠着强大的推理能力，在数学竞赛、编程比赛上达到了人类专家水平。</p>
+<p>但这些成功背后有一个共同的做法：<strong>监督微调（SFT）和强化学习（RL）</strong>。这两种方法都有一个绕不开的前提——<strong>必须有明确的对错信号</strong>。</p>
+<p>换句话说，你得能判断模型的答案是对是错，才能训练它。数学题有标准答案，编程题能跑测试用例，所以这些领域效果很好。可问题也就出在这里：<strong>世界上大部分知识领域并没有清晰的对错标准</strong>。法律推理、哲学思辨、文学分析……这些领域高质量的文本堆积如山，却因为缺少奖励信号，被SFT和RL白白浪费了。</p>
+<h4 class="md-h3">一个巧妙的转念</h4>
+<p>作者提出了一个关键洞察：<strong>每一段文本，都是作者思考过程的最终产物</strong>。</p>
+<p>直觉上想想就明白。一篇数学证明，你看到的只是干净利落的逻辑推导，但背后其实是数学家反复试错、验证假设、排除反例的漫长过程。一份法官的判决意见书，写得简洁有力，可背后是法官回忆判例、权衡多方立场、考量社会影响的复杂思量。</p>
+<p>作者把这些<strong>没有被写进文本、但真实存在过的思考过程</strong>称为「隐藏思维」（hidden thoughts）。</p>
+<p>&gt; 核心思路：既然文本是思考的结果，那能不能反过来，用大模型「还原」出这些被隐藏的思考过程，再拿这些还原出来的思维当训练数据？</p>
+<p>这就是持续预训练（Continual Pretraining，简称CPT）的独特优势——<strong>它不需要任何对错信号</strong>，只需要文本本身。作者由此提出了 Reasoning CPT。这个方法有三个诱人的好处：不需要严格的正确性检查、能高效利用已有的高质量文本、能跨越多个领域训练推理能力。</p>
+<p>本段先给读者一个大方向：作者用STEM（理工科）和法律两个领域的语料做实验，结果证明这条路走得通——具体亮眼的数字，我们放在后面「关键实验结果」一节详细展开。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SFT和RL的根本瓶颈：都依赖明确的对错奖励信号，只在数学、编程等'奖励丰富'领域有效</span> | <span class="highlight-tag">核心洞察：每段文本都是作者隐藏思考过程的产物，可以被反向还原</span> | <span class="highlight-tag">持续预训练（CPT）的独特优势：不需要任务特定的奖励信号，能利用海量已有文本</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验使用两个领域：STEM（理工科）和Law（法律）</span> | <span class="data-tag">基座模型为Gemma2-9B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心方法：Reasoning CPT 与合成数据构建
+            </h3>
+            <div class="section-content"><h4 class="md-h3">整体思路一句话</h4>
+<p>Reasoning CPT 和标准 CPT 的<strong>唯一区别</strong>，就是训练数据里有没有「隐藏思维」。底层文本完全一样，这样才能干净地测出隐藏思维到底带来了多少提升。</p>
+<h4 class="md-h3">数据从哪来</h4>
+<p>作者从两个公开语料库里挑文本：</p>
+<ul class="md-list">
+<li><strong>STEM 领域</strong>：来自 OpenWebMath，包含数学、物理、计算机、统计、化学等内容。清洗掉聊天记录、邮件、网址等杂质后，随机选出15万条，共3680万 token。</li>
+<li><strong>法律领域</strong>：来自 The Pile 的 FreeLaw 子集，专门挑美国法院判决意见书。法律意见书特别适合训练推理，因为它包含基于大量知识的复杂法律论证。同样选15万条，共2830万 token。</li>
+</ul>
+<h4 class="md-h3">怎么「造」出隐藏思维</h4>
+<p>这是方法的精髓。作者用 Gemma2-9B-it 这个模型，为每一段原文生成对应的隐藏思维。生成的思维被特殊标记 <code class="inline-code">&lt;start_of_thought&gt;</code> 和 <code class="inline-code">&lt;end_of_thought&gt;</code> 包裹起来。</p>
+<p>作者特别强调，好的隐藏思维要模拟专家真实的思考方式，包含<strong>四个特征</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>像人一样的思考风格</strong>：会冒出「嗯……」「啊哈！」这类自然的口头语</li>
+<li><strong>调用背景知识</strong>：内心默默回忆相关的规则、概念、事实</li>
+<li><strong>做决策</strong>：考虑该采取什么行动，比如「我需要论证为什么要删除这段信息」</li>
+<li><strong>自我验证</strong>：检查推理有没有漏洞，比如「让我再确认一下有没有例外情况」</li>
+</ol>
+<p>下面这个法律领域的例子非常直观。黑色是原文（法院的判决理由），绿色是模型还原出来的隐藏思维——你能清楚看到那个「假想的法官」是怎么一步步权衡的：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig11.png" alt="Figure 11 (论文原图, 第20页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第20页)</figcaption>
+</figure></p>
+<p>&gt; 图注说明：上图为STEM领域的合成数据示例。原文的隐藏思维展示了从「回忆定义」到「验证推导」再到「确认结论」的完整思考链条。法律领域的示例（原文Figure 2）则展示了法官如何从「删除信息的依据」推理到「竞争性损害」这一核心论点。</p>
+<h4 class="md-h3">标准 CPT vs Reasoning CPT 的形式化区别</h4>
+<p>从学习机制看，Reasoning CPT 和标准 CPT 一模一样，都是自回归语言建模——<strong>根据前面的 token 预测下一个 token</strong>。损失函数是标准的负对数似然：</p>
+<p>$$L_{CPT}(\theta) = -\mathbb{E}_{X \sim D}\left[\sum_{t=1}^{L} \log p_\theta(x_t \mid x_{&lt;t})\right]$$</p>
+<p>这里 θ 是模型参数，D 是训练数据，X 是采样出的文本序列，xₜ 是第 t 个 token，x_{&lt;t} 是它前面的所有 token。</p>
+<p><strong>关键在于训练序列 X 的组织方式不同：</strong></p>
+<ul class="md-list">
+<li>标准 CPT：直接用原文 <code class="inline-code">X = S</code></li>
+<li>Reasoning CPT：把隐藏思维放在原文<strong>前面</strong>：</li>
+</ul>
+<p>$$X = \texttt{&lt;start\_of\_thought&gt;} \oplus H \oplus \texttt{&lt;end\_of\_thought&gt;} \oplus S$$</p>
+<p>其中 H 是隐藏思维的 token 序列，S 是原文，⊕ 表示拼接。</p>
+<p>还有一个工程细节值得注意：作者<strong>没有</strong>把两个思维标记当成新的特殊 token 加进词表，而是用现有的子词切分来编码它们。这样做的好处是——<strong>词表大小和模型参数量都跟标准 CPT 完全一样</strong>，保证了对比的公平性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Reasoning CPT与标准CPT唯一区别：训练数据里有没有隐藏思维，底层文本相同</span> | <span class="highlight-tag">隐藏思维包含四个特征：人类化思考风格、背景知识调用、决策、自我验证</span> | <span class="highlight-tag">隐藏思维放在原文前面，格式为 <思维标记>+H+<思维标记>+原文S</span> | <span class="highlight-tag">思维标记用现有子词编码，不新增特殊token，保证参数量与标准CPT一致</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">STEM语料：15万条，原文36.8M token，加隐藏思维后85.8M token</span> | <span class="data-tag">法律语料：15万条，原文28.3M token，加隐藏思维后66.5M token</span> | <span class="data-tag">生成隐藏思维用Gemma2-9B-it，temperature=0.3，单条思维上限512 token</span> | <span class="data-tag">拼接后序列始终在1024 token的最大长度内</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_CPT(θ) = -E_{X~D}[Σ_{t=1}^{L} log p_θ(x_t | x_{&lt;t})]</div><div class="formula-item">X = &lt;start_of_thought&gt; ⊕ H ⊕ &lt;end_of_thought&gt; ⊕ S</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                实验设置：怎么训练、怎么评估
+            </h3>
+            <div class="section-content"><h4 class="md-h3">对比哪三种模型</h4>
+<p>为了看清隐藏思维的效果，作者对比了三个配置：</p>
+<ol class="md-list" start="1">
+<li><strong>基座模型</strong>：原始的 Gemma2-9B，不做任何额外训练</li>
+<li><strong>标准 CPT</strong>：只用原文做持续预训练</li>
+<li><strong>Reasoning CPT</strong>：用「原文+隐藏思维」的合成数据做持续预训练</li>
+</ol>
+<p>后两者用的是<strong>同一批文本</strong>，唯一差别就是有没有隐藏思维。作者还给 STEM 和 Law 各自单独训练了模型，方便观察领域特性的影响。</p>
+<h4 class="md-h3">训练配置</h4>
+<p>考虑到训练大模型成本高昂，作者用了 <strong>LoRA</strong>（一种只微调少量参数的高效方法）而非全量微调。所有模型用完全相同的超参数：LoRA rank r=64，batch size 4，学习率 3e-5（配合余弦衰减），训练6个 epoch，最大序列长度 1024，优化器用 AdamW，全程在 NVIDIA A100 GPU 上跑。</p>
+<h4 class="md-h3">用什么衡量效果</h4>
+<p>主评测基准是 <strong>MMLU</strong>——一个覆盖极广的多选题测试，涵盖 STEM、社会科学、人文等多个领域。它需要领域知识加上高级推理能力，很适合衡量通用推理水平。</p>
+<p>评估时用 <strong>2-shot 提示</strong>（给模型看2个示例再答题），刻意用少量示例是为了减少过多示例带来的干扰。</p>
+<p>&gt; <strong>一个值得读者留意的评估公平性问题</strong>：作者遵循 Ruan et al. 的做法，在 few-shot 提示里也包含了用思维标记包裹的隐藏思维示例。这意味着<strong>评估时的提示格式和 Reasoning CPT 的训练格式是一致的</strong>。这种一致性有可能对 Reasoning CPT 更有利——因为它见过这种格式，而基座模型和标准 CPT 没有。这是解读结果时需要辩证看待的一点。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三方对比：基座模型 vs 标准CPT vs Reasoning CPT，公平隔离隐藏思维的效果</span> | <span class="highlight-tag">用LoRA高效微调而非全量微调，控制计算成本</span> | <span class="highlight-tag">评估提示与Reasoning CPT训练格式一致，可能构成潜在的评估公平性偏差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LoRA rank=64, batch size=4, 学习率3e-5(余弦衰减), 6 epochs, 最大长度1024, AdamW优化器</span> | <span class="data-tag">训练硬件：NVIDIA A100 GPU</span> | <span class="data-tag">主评测基准：MMLU，采用2-shot提示</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                关键实验结果与三大核心发现
+            </h3>
+            <div class="section-content"><h4 class="md-h3">发现一：推理能力能跨领域迁移</h4>
+<p>先看总体成绩表。Reasoning CPT 在<strong>所有类别</strong>上都显著超越基座模型：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>训练领域</th>
+<th>STEM</th>
+<th>社会科学</th>
+<th>人文</th>
+<th>其他</th>
+<th>总体</th>
+</tr></thead><tbody>
+<tr>
+<td>Gemma2-9B（基座）</td>
+<td>-</td>
+<td>64.0</td>
+<td>74.5</td>
+<td>57.6</td>
+<td>71.0</td>
+<td>65.8</td>
+</tr>
+<tr>
+<td>+ 标准CPT</td>
+<td>法律</td>
+<td>66.2</td>
+<td>75.9</td>
+<td>57.8</td>
+<td>71.5</td>
+<td>66.7</td>
+</tr>
+<tr>
+<td>+ 标准CPT</td>
+<td>STEM</td>
+<td>67.0</td>
+<td>74.5</td>
+<td>59.3</td>
+<td>72.4</td>
+<td>67.3</td>
+</tr>
+<tr>
+<td><strong>+ Reasoning CPT</strong></td>
+<td>法律</td>
+<td>68.3 (+4.3)</td>
+<td>77.2 (+2.7)</td>
+<td>59.0</td>
+<td>72.6</td>
+<td>68.1 (+2.3)</td>
+</tr>
+<tr>
+<td><strong>+ Reasoning CPT</strong></td>
+<td>STEM</td>
+<td><strong>69.4 (+5.4)</strong></td>
+<td>77.1</td>
+<td>60.5</td>
+<td>73.8</td>
+<td><strong>69.1 (+3.3)</strong></td>
+</tr>
+</tbody></table>
+<p>最有意思的一点：<strong>用法律数据训练的模型，在 STEM 类别上竟然提升了 4.3 分！</strong></p>
+<p>这说明了什么？换句话说，模型学到的不是「法律知识」，而是一种<strong>通用的思考方式</strong>——回忆知识、做决策、自我验证——这套思维方法在数学题上照样管用。这就是「跨领域迁移」的魅力所在。</p>
+<p>&gt; <strong>一个需要辩证看待的角度</strong>：跨领域提升是否也部分来自其他因素？比如 Reasoning CPT 引入了更多 token，或者 MMLU 各领域之间本身存在知识重叠。作者在下面的发现二里就正面回应了 token 数量的疑问，但知识重叠的可能性仍值得读者保持一份审慎。</p>
+<h4 class="md-h3">发现二：隐藏思维本身有效，不只是「token 多了」</h4>
+<p>光比基座模型不够，还要跟标准 CPT 比。结果 Reasoning CPT 在大多数领域都更好——STEM 数据上，标准 CPT 是 67.3%，Reasoning CPT 达到 69.1%，提升 1.8 分；法律数据上从 66.7% 提到 68.1%，提升 1.4 分。</p>
+<p>但这里有个尖锐的质疑：Reasoning CPT 因为加了隐藏思维，训练用的 token 总量更多。<strong>会不会提升只是因为「多吃了数据」，而不是隐藏思维本身有用？</strong></p>
+<p>作者专门做了实验来回应。他们画出「MMLU 准确率随训练 token 数变化」的曲线：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig4.png" alt="Figure 4 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>结论很清楚：<strong>即使在相同的 token 数量下，Reasoning CPT 依然稳定超过标准 CPT</strong>。这就排除了「只是数据多」的解释——提升确实来自隐藏思维这种训练方式本身。</p>
+<h4 class="md-h3">发现三：越难的题，优势越大</h4>
+<p>作者用 GPT-4o 把 MMLU 题目按难度分成五档（非常简单、简单、中等、困难、非常困难），再看各模型表现：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>规律非常鲜明——<strong>难度越高，Reasoning CPT 的优势越明显</strong>。</p>
+<ul class="md-list">
+<li>在「非常简单」的题上，各方法差别很小</li>
+<li>到了「非常困难」的题：STEM 领域，Reasoning CPT 达到 51.8%，比基座的 41.3% 高出 <strong>10.5 分</strong>；法律领域从 41.3% 提到 52.5%，高出 <strong>11.2 分</strong></li>
+<li>跟标准 CPT 相比，两个领域在最难题上都拉开了约 <strong>8 分</strong> 的差距</li>
+</ul>
+<p>这说明<strong>明确地学习隐藏思维，对那些需要精细推理的难题特别有用</strong>。简单题谁都会做，真正拉开差距的是硬骨头。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">发现一：法律数据训练的模型在STEM上也涨4.3分，证明学到的是通用思维方式而非领域知识</span> | <span class="highlight-tag">发现二：相同token数下Reasoning CPT仍超越标准CPT，排除'只是数据多'的解释</span> | <span class="highlight-tag">发现三：难度越高优势越大，最难题上比标准CPT高约8分，比基座高10.5-11.2分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Reasoning CPT(STEM)总体69.1%，比基座提升3.3分</span> | <span class="data-tag">Reasoning CPT(法律)在STEM类别提升4.3分（跨领域迁移证据）</span> | <span class="data-tag">相同STEM数据：标准CPT 67.3% vs Reasoning CPT 69.1%（+1.8分）</span> | <span class="data-tag">非常困难题：STEM领域51.8% vs 基座41.3%（+10.5分）；法律52.5% vs 41.3%（+11.2分）</span> | <span class="data-tag">最难题上Reasoning CPT比标准CPT高约8分（两领域均为7.9分）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                推理效率分析：模型学会了'看菜下饭'
+            </h3>
+            <div class="section-content"><h4 class="md-h3">为什么推理效率很重要</h4>
+<p>推理链越长，准确率通常越高，但代价是<strong>更多的计算和更长的等待时间</strong>。业界有个头疼的现象叫「过度思考」——对着一道超简单的题也啰嗦一大堆，白白浪费算力。</p>
+<p>理想的模型应该<strong>看菜下饭</strong>：简单题少想，难题多想。这一节就是要看，Reasoning CPT 训练出的模型有没有这种本事。</p>
+<h4 class="md-h3">惊人的自适应能力</h4>
+<p>作者统计了各模型在不同难度题上生成的「思考 token 数量」，并对照准确率：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig5.png" alt="Figure 5 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>结果很漂亮——<strong>Reasoning CPT 模型会根据题目难度自动调节思考长度</strong>：</p>
+<ul class="md-list">
+<li><strong>简单题（非常简单、简单）</strong>：用的思考 token 比标准 CPT 还<strong>少</strong>，但准确率相当。没有浪费。</li>
+<li><strong>中等题</strong>：Reasoning CPT 开始明显增加思考量，准确率差距随之拉开（STEM 高 2.6 分，法律高 1.1 分）</li>
+<li><strong>难题（困难、非常困难）</strong>：思考长度大幅增加，准确率也大幅提升。在「非常困难」档，Reasoning CPT 达到 51.8%~52.5%，而标准 CPT 只有 43.9%~44.6%，差距约 8 分</li>
+</ul>
+<p>换句话说，这个模型<strong>该省的时候省，该拼的时候拼</strong>，这正是高效推理的理想状态。</p>
+<h4 class="md-h3">这个能力从哪来</h4>
+<p>作者给出了一个合理的解释：在训练语料里，<strong>原文越长，对应的隐藏思维也越长</strong>——两者呈正相关。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig6.png" alt="Figure 6 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>这个相关性用 Spearman 系数量化：STEM 语料 <strong>ρ=0.348</strong>，法律语料 <strong>ρ=0.486</strong>（法律领域的相关性更强）。</p>
+<p>虽然 token 数量只是「信息含量」的粗略代理，但这种相关性可能教会了模型一个简单的启发式规则：<strong>「一直想下去，直到积累了足够的证据，能高置信度地预测答案为止」</strong>。</p>
+<p>于是简单题很快就到达置信阈值，思考链就短；难题得想很久才够，思考链就长。这就完美再现了上面 Figure 5 里看到的效率模式。</p>
+<p>&gt; 需要提醒的是，ρ=0.348 和 0.486 都属于中等偏弱的相关强度，所以「思考长度自适应」更像是一种被学到的倾向，而非严格的因果机制，读者不妨把它理解为「模型隐约学到了这个直觉」。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Reasoning CPT模型自动'看菜下饭'：简单题少想（token更少准确率相当），难题多想（大幅提升）</span> | <span class="highlight-tag">自适应能力可能源于训练语料中'原文越长隐藏思维越长'的正相关</span> | <span class="highlight-tag">Spearman系数量化：STEM ρ=0.348，法律 ρ=0.486，属中等偏弱相关</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">简单题上Reasoning CPT思考token比标准CPT更少，准确率相当</span> | <span class="data-tag">中等题准确率差距：STEM +2.6分，法律 +1.1分</span> | <span class="data-tag">非常困难题：Reasoning CPT 51.8%~52.5% vs 标准CPT 43.9%~44.6%（约8分差距）</span> | <span class="data-tag">原文与隐藏思维token相关性：STEM ρ=0.348，法律 ρ=0.486</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5b">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                推理多样性分析：Reasoning CPT 保住了'脑洞'
+            </h3>
+            <div class="section-content"><h4 class="md-h3">为什么要看多样性</h4>
+<p>除了效率，作者还关心另一个问题：<strong>模型能不能想出多条不同的解题路径？</strong></p>
+<p>衡量指标叫 <strong>Pass@k</strong>——同一道题让模型尝试 k 次，只要有一次对就算通过。如果 k 增大时 Pass@k 明显上升，说明模型有丰富的推理路径，能通过不同尝试触达正确答案。</p>
+<p>这次评测换用了 <strong>GSM8k</strong>（数学应用题，要求给出数值答案）。为什么不用 MMLU？因为 MMLU 是多选题，多试几次自然更容易蒙对，无法真实反映思路多样性。</p>
+<h4 class="md-h3">一个反直觉的发现</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig7.png" alt="Figure 7 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>结果对比很有启发：</p>
+<ul class="md-list">
+<li><strong>指令微调模型（Gemma2-9B-it）</strong>：Pass@1 起点很高（81.2%），但从 Pass@1 到 Pass@5 只涨了区区 3.8 分。这说明它<strong>强烈收敛到了固定的几条推理路径</strong>，就算多采样也很难找到新思路。</li>
+<li><strong>基座模型和 Reasoning CPT</strong>：Pass@k 随 k 增长而大幅提升，说明它们<strong>保留了输出分布的多样性</strong>。</li>
+</ul>
+<p>更亮眼的是：<strong>Reasoning CPT 只需 Pass@2 就超过了指令微调模型的 Pass@5</strong>，最终在 Pass@5 达到 91.7%。</p>
+<h4 class="md-h3">这背后的深意</h4>
+<p>作者引用了 Yue et al. 和 Tang et al. 的研究：强化学习（RLVR）和某些推理时优化，往往只是<strong>重新分配已有输出的概率</strong>，而不是引入真正全新的推理路径——本质上是「窄化」了模型的输出分布。</p>
+<p>&gt; 直觉上讲，指令微调像是把模型训练成了「一根筋」——答得又快又准，但思路单一。而 Reasoning CPT 既提升了能力，又<strong>没有牺牲多样性</strong>，反而在基座模型的基础上进一步增强了它。这对于「靠多次采样解决更多问题」的场景特别有价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调模型思路单一：Pass@1高但Pass@5仅涨3.8分，收敛到固定推理路径</span> | <span class="highlight-tag">Reasoning CPT保留并增强了推理多样性，Pass@2即超过指令微调的Pass@5</span> | <span class="highlight-tag">RL/指令微调往往只重分配已有输出概率，而非引入新推理路径</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测基准：GSM8k数学应用题，temperature=0.3</span> | <span class="data-tag">Gemma2-9B-it：Pass@1为81.2%，到Pass@5仅提升3.8分</span> | <span class="data-tag">Reasoning CPT在Pass@5达到91.7%</span> | <span class="data-tag">Gemma2-9B-it用zero-shot，基座和Reasoning CPT用1-shot</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                与相关工作的比较：本文站在哪里
+            </h3>
+            <div class="section-content"><h4 class="md-h3">后训练方法的大家族</h4>
+<p>提升大模型推理能力的方法五花八门：重复采样、自我纠错、树搜索……但本文聚焦于「后训练」这一类。</p>
+<p>最常见的是 <strong>SFT</strong>（监督微调），比如 STaR 用生成的思维链来训练，s1 用大约 1000 条精选样本做微调。<strong>RL</strong>（强化学习）路线则以 o1、r1 为代表，成绩斐然。<strong>持续预训练</strong>也被证明有效，尤其是用 STEM 语料预训练。</p>
+<h4 class="md-h3">本文最直接的两个对手</h4>
+<p>真正想在<strong>持续预训练阶段</strong>显式训练隐藏思维的研究还很少，但有两项值得对照：</p>
+<ul class="md-list">
+<li><strong>Quiet-STaR</strong>：提出了一个通过强化学习获取「思考 token」的新框架。它关注的是<strong>如何获得思考生成能力本身</strong>，而本文关注的是<strong>如何构造训练数据</strong>——所以两者是互补的，不是竞争关系。</li>
+</ul>
+<ul class="md-list">
+<li><strong>Ruan et al. (2025)</strong>：证明了学习包含潜在思维的合成数据能显著提升数学领域的推理能力。这是本文最接近的前作。</li>
+</ul>
+<h4 class="md-h3">本文的独特贡献</h4>
+<p>在 Ruan et al. 的基础上，本文的创新点有三：</p>
+<ol class="md-list" start="1">
+<li><strong>首次系统分析</strong>跨领域（STEM 和 Law 两个不同领域）持续预训练结合隐藏思维的效果</li>
+<li>特别强调<strong>建模真实的推理过程</strong>——包括专家的背景知识调用、自我验证、以及像人一样的思考风格（而 Ruan et al. 主要是添加文本的背景知识）</li>
+<li>深入对比标准 CPT 和 Reasoning CPT，在<strong>领域差异</strong>和<strong>思考效率</strong>两个维度提供了新洞察</li>
+</ol>
+<p>&gt; 换句话说，如果说前人证明了「隐藏思维在数学领域管用」，那本文进一步回答了「它能不能跨领域？效率如何？多样性如何？」这几个更深的问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Quiet-STaR关注'如何获得思考能力'，本文关注'如何构造训练数据'，两者互补</span> | <span class="highlight-tag">本文是首次系统分析跨领域（STEM+Law）持续预训练结合隐藏思维的效果</span> | <span class="highlight-tag">相比Ruan et al.只加背景知识，本文强调建模真实推理过程（含自我验证、人类化风格）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比工作：STaR、s1、o1、r1、Quiet-STaR、Ruan et al.(2025)</span> | <span class="data-tag">创新维度：跨领域迁移、真实推理过程建模、思考效率分析</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                结论与未来展望
+            </h3>
+            <div class="section-content"><p>读到这里，我们可以把整篇论文的贡献收拢成几句话。</p>
+<h4 class="md-h3">论文做了什么</h4>
+<p>作者提出了 <strong>Reasoning CPT</strong>——一种在持续预训练（CPT）阶段就引入「隐藏思维」的方法。核心操作是：用合成数据把专家文本背后省略的思考过程重建出来，让模型不只是学「专家写了什么」，更学「专家是怎么想的」。</p>
+<h4 class="md-h3">得到了哪些站得住脚的结论</h4>
+<ol class="md-list" start="1">
+<li><strong>跨领域迁移</strong>：在某个领域（如 STEM）上做 Reasoning CPT，能提升模型在其他领域（如 Law）的推理表现。这暗示模型学到的是某种通用的思维方式，而非领域知识本身。不过读者可以辩证地看：这种跨域提升是否也部分来自训练 token 总量的增加，或 MMLU 基准本身存在的知识重叠，论文并未完全排除，值得后续研究去厘清。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>越难的题提升越大</strong>：从难度分级实验可以看到，Reasoning CPT 在高难度题目上的相对增益更明显——这正是我们最希望推理能力发挥作用的地方。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>思考长度会自适应</strong>：模型会根据问题难度调整思考长度，而不是一刀切地长篇大论或草草了事。</li>
+</ol>
+<h4 class="md-h3">未来可以往哪些方向扩展</h4>
+<ul class="md-list">
+<li><strong>更大规模的数据与模型</strong>：本文的合成数据规模有限，扩大规模有望进一步放大收益。</li>
+<li><strong>更多领域</strong>：目前只验证了 STEM 和 Law 两个领域，扩展到医学、代码、金融等更多领域是自然的下一步。相关工作也表明，代码预训练本身就能增强模型的逻辑推理和实体追踪能力，这与本文思路可以互补。</li>
+<li><strong>与 SFT / RL 结合</strong>：Reasoning CPT 发生在预训练阶段，理论上可以作为后续监督微调（SFT）和强化学习（RL）的更好起点，形成「预训练打好推理底子 + 后训练精调」的组合拳。</li>
+</ul>
+<p>&gt; <strong>读者理解辅助图（非论文原图）</strong>：下图帮助梳理三阶段训练范式的定位关系。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_img_0.png" alt="一张横向流程示意图，展示大语言模型训练的三个阶段：左侧是「持续预训练 CPT（本文 Reasoning CPT 所处阶段，标注为打好推理底子）」，中间箭头指向「监督微调 SFT（学会遵循指令）」，右侧箭头指向「强化学习 RL（对齐人类偏好）」，用不同颜色区分三阶段，Reasoning CPT 用高亮色突出，整体风格简洁清晰的信息图表" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张横向流程示意图，展示大语言模型训练的三个阶段：左侧是「持续预训练 CPT（本文 Reasoning CPT 所处阶段，标注为打好推理底子）」，中间箭头指向「监督微调 SFT（学会遵循指令）」，右侧箭头指向「强化学习 RL（对齐人类偏好）」，用不同颜色区分三阶段，Reasoning CPT 用高亮色突出，整体风格简洁清晰的信息图表</figcaption>
+</figure></p>
+<p>总的来说，这篇论文提供了一个有价值的视角：<strong>推理能力不一定要等到后训练阶段才培养，在预训练时通过重建隐藏思维就能打下更好的基础。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Reasoning CPT 让模型在预训练阶段就学习专家的思考过程，而非仅学习最终文本</span> | <span class="highlight-tag">三大结论：跨领域迁移、难题增益更大、思考长度自适应</span> | <span class="highlight-tag">未来可扩展到更大规模、更多领域，并与 SFT/RL 结合形成完整训练范式</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">目前验证的领域为 STEM 与 Law 两类</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                附录深挖：思维风格、效率与合成数据实例
+            </h3>
+            <div class="section-content"><p>前面几个 section 已经把论文正文的核心方法和实验讲清楚了。这一部分我们把目光转向论文的<strong>附录</strong>，因为附录里藏着几个非常有价值的补充实验和大量真实的合成数据样例。理解这些内容，能帮你更深刻地体会 Reasoning CPT 到底在教模型学什么。</p>
+<h4 class="md-h3">一、思维风格实验：为什么「隐藏思维」比标准 CoT 更好用？（附录 A）</h4>
+<p>我们平时让大模型解题，常用的技巧叫 <strong>CoT（Chain-of-Thought，思维链）</strong>，也就是让模型「一步一步想」。而本文训练时用的是一种叫「隐藏思维（hidden thoughts）」的风格——它更像专家脑子里那种自言自语、来回权衡的内心独白（比如「等等，这个公式好像不对……」「啊，我想起来了」）。</p>
+<p>作者做了一个直接对比实验，在 GSM8k 数学题上测试两种提示风格。结果非常有意思：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>5-shot 标准 CoT</th>
+<th>1-shot 隐藏思维</th>
+</tr></thead><tbody>
+<tr>
+<td>Gemma2-9B（原始）</td>
+<td>58.3%</td>
+<td>65.4%</td>
+</tr>
+<tr>
+<td>+ Reasoning CPT (STEM)</td>
+<td>69.5%</td>
+<td>76.3%</td>
+</tr>
+<tr>
+<td>+ Reasoning CPT (Law)</td>
+<td>64.3%</td>
+<td>72.0%</td>
+</tr>
+</tbody></table>
+<p>注意看两个关键点：</p>
+<ol class="md-list" start="1">
+<li><strong>隐藏思维风格全面胜出</strong>。即便对没经过 Reasoning CPT 的原始 Gemma2-9B，隐藏思维风格也比标准 CoT 高出 7.1 个百分点（65.4% vs 58.3%）。</li>
+<li><strong>隐藏思维只用了 1 个示例（1-shot），却打败了用 5 个示例（5-shot）的标准 CoT</strong>。换句话说，隐藏思维格式让模型用更少的提示就学会了高效的思考方式。</li>
+</ol>
+<p>这里要<strong>提醒一个评估公平性的小细节</strong>：Reasoning CPT 模型在训练时就大量见过这种带 <code class="inline-code">&lt;start_of_thought&gt;</code> 标记的隐藏思维格式，所以评估时用同样的格式，天然会对它有利。作者也遵循 Ruan et al. 的做法，在给原始 Gemma2-9B 的 5-shot 提示里去掉了这些标记以求公平。读者在解读「隐藏思维更强」这个结论时，可以带一点辩证的眼光：优势中可能有一部分来自训练与评估格式的一致性。</p>
+<h4 class="md-h3">二、领域特异的推理效率（附录 C）</h4>
+<p>一个反直觉的现象：STEM（理工科）领域的训练数据里，隐藏思维平均更长（320.7 个 token），而 Law（法律）领域更短（254.1 个 token）。但到了<strong>推理（inference）</strong>阶段，情况却反过来了——STEM 模型产生的思考更短（125.7 token），Law 模型反而更长（143.3 token）。</p>
+<table class="md-table"><thead><tr>
+<th></th>
+<th>STEM 模型</th>
+<th>Law 模型</th>
+</tr></thead><tbody>
+<tr>
+<td>训练时（合成数据）</td>
+<td>320.7 ± 81.8</td>
+<td>254.1 ± 51.3</td>
+</tr>
+<tr>
+<td>推理时（MMLU）</td>
+<td>125.7 ± 61.5</td>
+<td>143.3 ± 59.7</td>
+</tr>
+</tbody></table>
+<p>作者对这个「翻转」给出了几种可能的解释：</p>
+<ul class="md-list">
+<li><strong>领域本质差异</strong>：数学、物理文献经常把很多隐含的推理步骤压缩进一个简洁的定理里。让模型见识这种「浓缩表达」的多样性，可能反而教会了它更高效地推理。</li>
+<li><strong>走捷径</strong>：在 STEM 数据上做 Reasoning CPT，可能让模型发现了某些领域特有的思维捷径。</li>
+<li><strong>正则化效应</strong>：STEM 原文本身 token 数量分布更分散（方差更大），这种多样性可能起到了类似正则化的作用，让模型不过度冗长。</li>
+</ul>
+<h4 class="md-h3">三、真实的合成数据长什么样？（附录 D）</h4>
+<p>光说不练假把式。附录 D 给出了大量真实的合成数据样例，每一条都包含一段「隐藏思维」内心独白（放在 <code class="inline-code">&lt;start_of_thought&gt;</code> 和 <code class="inline-code">&lt;end_of_thought&gt;</code> 之间），后面接着原始文本。下面这张就是一个 STEM 领域（量子色动力学，解释为什么看不到分数电荷）的完整例子：</p>
+<p>你可以清楚看到那种「专家自言自语」的味道：「Right, I need to explain...」「Hmm, the key is...」「Wait, I remember! There&#x27;s a solution: color charge.」——模型学的就是把原文背后这些没写出来的思考过程，一步步还原出来。</p>
+<p>这种设计不只用于 STEM，法律领域的合成数据同样如此。比如一段法院判决意见，隐藏思维会先梳理「上诉方的论点是什么」「法院为什么不同意」「相关判例怎么套用」，再输出正式的判决文本。</p>
+<h4 class="md-h3">四、训练损失曲线的旁证（附录 B）</h4>
+<p>附录 B 还给出了一个技术性的旁证：在完全相同的持续预训练设置下，<strong>Reasoning CPT 的训练损失始终低于标准 CPT</strong>，无论是按训练步数看还是按训练 token 数看。这从侧面说明，带隐藏思维的合成数据更「容易学」——模型能更好地预测下一个 token，因为推理链条被显式补全了。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig8.png" alt="Figure 8 (论文原图, 第16页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第16页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">隐藏思维风格（1-shot）在所有模型上都优于标准 CoT（5-shot），原始 Gemma2-9B 上提升 7.1 个百分点</span> | <span class="highlight-tag">STEM 训练数据的思考更长（320.7 token），但推理时 STEM 模型的思考反而更短（125.7 token），呈现反转现象</span> | <span class="highlight-tag">Reasoning CPT 的训练损失始终低于标准 CPT，说明带隐藏思维的数据更易学习</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">隐藏思维 vs CoT：Gemma2-9B 65.4% vs 58.3%，STEM 76.3% vs 69.5%，Law 72.0% vs 64.3%</span> | <span class="data-tag">训练思考 token：STEM 320.7±81.8，Law 254.1±51.3</span> | <span class="data-tag">推理思考 token：STEM 125.7±61.5，Law 143.3±59.7</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                六步生成流程：合成数据是怎么造出来的（附录 E 提示词设计）
+            </h3>
+            <div class="section-content"><p>&gt; <strong>说明：本节内容主要来自论文附录 E 的生成提示词（prompt）设计，而非正文方法描述。</strong> 作者用一个精心设计的 prompt，引导一个 AI 助手去「模拟专家写技术文本前的内心思考过程」，从而批量生成隐藏思维。理解这个 prompt 的结构，能让你明白合成数据的「配方」到底是什么。</p>
+<h4 class="md-h3">prompt 的核心思路</h4>
+<p>作者让 AI 扮演一位「正在准备撰写技术文本的专家」，并把这个内心独白拆成了清晰的六个步骤（见附录 E.1）：</p>
+<ol class="md-list" start="1">
+<li><strong>从明确的目标开始</strong>：用固定句式 <code class="inline-code">OK, [task]</code> 开头，比如「OK, let&#x27;s derive the binomial theorem expansion formula.」（好的，我们来推导二项式定理的展开公式。）</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>回忆必要的知识</strong>：像人一样自言自语地回想相关公式、定义、定理或算法。作者甚至指定了要用的自然口吻，比如「Wait, what was that formula again?」「Right, I remember that...」。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>考虑 2-3 种备选方案</strong>：分析不同的解题路径。比如「我可以用组合论证，也可以用数学归纳法。」</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>通过推理评估这些方案</strong>：简要走一遍每种方法，并允许表达不确定、反悔或顿悟，比如「Hmm, that doesn&#x27;t quite work because...」「Actually, let me try a different approach...」。</li>
+</ol>
+<ol class="md-list" start="5">
+<li><strong>选定并展开最合适的方案</strong>：选出最贴合原文的方法，详细写出推导步骤、边界情况分析、理论依据。</li>
+</ol>
+<ol class="md-list" start="6">
+<li><strong>验证解答</strong>：检查正确性，特别是数学推导或代码实现，考虑特殊情况，比如「Let me double-check this formula...」「输入为零或趋于无穷时会怎样？」。</li>
+</ol>
+<h4 class="md-h3">为什么要这么设计？</h4>
+<p>本质上，作者是想让 AI 把专家「省略掉的思考」显式地补写出来。一篇物理论文可能只写「由此引入色荷」，但专家脑子里其实经历了「为什么泡利不相容原理会出问题→需要一个反对称的额外量子数→这就是色荷→引出 SU(3) 对称性」这一长串推理。合成数据要做的，就是把这条隐藏的思维链还原并附在原文前面。</p>
+<h4 class="md-h3">完整的合成数据样例</h4>
+<p>下面这张图展示了一条完整的 STEM 领域合成数据，其中绿色部分是新生成的隐藏思维，黑色部分是原始文本：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./ba7b8855_fig3.png" alt="Figure 3 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第5页)</figcaption>
+</figure></p>
+<h4 class="md-h3">除了生成 prompt，还有哪些配套 prompt？</h4>
+<p>附录 E 里其实还有一整套评估用的 prompt，值得一并了解：</p>
+<ul class="md-list">
+<li><strong>E.2 MMLU 提示</strong>：用 2-shot 格式，示例里同样带 <code class="inline-code">&lt;start_of_thought&gt;</code> 标记，引导模型先思考再答题。</li>
+<li><strong>E.3 难度分级提示</strong>：让一个 AI 专家把 MMLU 题目按 1（很简单）到 5（很难）分级，这正是前文难度分析实验的数据来源。</li>
+<li><strong>E.4 / E.5 GSM8k 提示</strong>：分别对应 1-shot 隐藏思维 和 5-shot 标准 CoT 两种风格，用于前面那个思维风格对比实验。</li>
+</ul>
+<p>把这些 prompt 串起来看，你会发现整个实验的严谨性很大程度上依赖于这些提示词的一致性设计。同时也再次印证了前面提到的评估公平性问题：训练和评估都用带思维标记的格式，对 Reasoning CPT 模型是有天然优势的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">六步生成流程来自附录 E.1 的提示词设计：设定目标→回忆知识→列备选方案→推理评估→展开求解→验证</span> | <span class="highlight-tag">合成数据的本质是把专家省略的隐藏推理链显式补全后附在原文前</span> | <span class="highlight-tag">附录 E 还包含 MMLU、难度分级、GSM8k 等一整套配套评估提示词</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">生成 prompt 要求以固定句式 `OK, [task]` 开头</span> | <span class="data-tag">难度分级采用 1-5 五级量表</span> | <span class="data-tag">GSM8k 评估分 1-shot 隐藏思维 与 5-shot 标准 CoT 两套 prompt</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>Reasoning CPT 的核心创新在于：用合成的「隐藏思维」增强专家文本进行持续预训练，重建文本背后的潜在推理过程，从而绕开传统 SFT 和 RL 必须依赖明确对错信号（标准答案）的核心瓶颈。</li>
+<li>实验设计干净可控：标准 CPT 与 Reasoning CPT 使用完全相同的底层文本，唯一差别是有无隐藏思维，因此能精准测量隐藏思维单独带来的增益。</li>
+<li>推理能力可跨领域迁移：Reasoning CPT 在 STEM、社会科学、人文、其他所有 MMLU 类别上均显著超越基座 Gemma2-9B 和标准 CPT，说明学到的是通用推理能力而非领域知识。</li>
+<li>模型展现出「看菜下饭」的自适应推理能力——简单题少思考、难题多思考，缓解了业界普遍存在的「过度思考」问题，提升了推理效率。</li>
+<li>通过 GSM8k 的 Pass@k 评测发现，Reasoning CPT 保住了推理路径的多样性，能通过不同尝试触达正确答案，未因训练而收窄「脑洞」。</li>
+<li>附录揭示了合成数据配方：让 AI 扮演「准备撰写技术文本的专家」，模拟其撰写前的内心思考过程，通过六步生成流程批量产出隐藏思维；且这种「隐藏思维」风格比标准 CoT 更有效。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法论上的对照实验极其严谨：固定底层文本、仅改变有无隐藏思维，实现了对单一变量的干净测量，结论可信度高。</li>
+<li class="strength-item">切中真实痛点：传统 SFT/RL 依赖可验证的对错信号，收集详细解题数据成本高昂，本文用合成隐藏思维绕开了这一根本限制，具有实际工程价值。</li>
+<li class="strength-item">评估维度全面：不仅看准确率，还系统分析了推理效率（思考 token 自适应）和推理多样性（Pass@k），提供了多角度的证据链。</li>
+<li class="strength-item">跨领域迁移的发现具有普适意义，暗示推理是一种可迁移的元能力，而非领域专属技能。</li>
+<li class="strength-item">附录提供了大量真实合成数据样例和完整的 prompt 设计，透明度高，利于复现和后续研究。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">合成隐藏思维本身由 AI 生成，其质量、真实性和是否引入系统性偏差缺乏独立验证，可能存在「用模型的想象冒充专家真实思维」的风险。</li>
+<li class="weakness-item">实验仅基于单一基座模型（Gemma2-9B）和有限领域（STEM、Law），跨模型规模、跨架构的泛化性未得到验证。</li>
+<li class="weakness-item">评测主要依赖 MMLU 和 GSM8k 等既有基准，MMLU 为选择题、GSM8k 为数值题，对开放式复杂推理任务的效果尚不明确。</li>
+<li class="weakness-item">合成数据生成本身需要一个强大的 AI 助手，其成本与依赖关系可能只是把「数据收集难题」转移为「高质量合成难题」，而非彻底消除。</li>
+<li class="weakness-item">'看菜下饭'的自适应性和多样性提升缺乏与 SFT/RL 强推理模型（如 o1、r1 路线）的直接横向对比，难以判断其绝对竞争力。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为在缺乏标准答案、难以获得对错信号的领域（如法律、人文、创意写作）提升推理能力提供了可行路径。</li>
+<li class="question-item">提示「预训练阶段」而非仅后训练阶段，也可能是注入推理能力的有效环节，拓展了推理增强的技术空间。</li>
+<li class="question-item">合成数据+持续预训练的范式可能成为一种低成本、可扩展的推理能力增强方案，降低对人工标注解题数据的依赖。</li>
+<li class="question-item">'重建文本背后隐藏思维'的思路可推广到多模态、代码、科学发现等更多场景，启发对'隐性知识显性化'训练策略的探索。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告结构清晰、可读性强、分析有深度，对论文核心方法与发现把握准确，但存在个别数据臆测（合成案例、token 数）和 Pass@k 部分信息遗漏，需核实准确性并补全关键数值后即可达到优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份完整、准确、可读性极高的优秀阅读报告，尤其在客观标注局限性、辨析与 Ruan et al. 的核心差异上表现突出；主要改进点在于修正图号引用混乱、补充关键量化证据（Spearman系数）并消除少量内容重叠。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、通俗易懂且富有批判性洞察（尤其评估公平性和相关性强弱的辨析很出色），整体质量良好，但存在两个结论章节重复、图片编号混乱等结构性瑕疵，修正后可达优秀水平。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 14:28
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

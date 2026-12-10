@@ -1,0 +1,2337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | MAI-Thinking-1：把大模型开发变成一台可持续改进的"爬山机器"</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | MAI-Thinking-1：把大模型开发变成一台可持续改进的"爬山机器"">
+<meta property="og:description" content="微软AI团队用一套系统化的&quot;爬山机器&quot;方法，从零训练出不依赖第三方模型蒸馏、纯人类数据的350亿激活参数MoE推理模型MAI-Thinking-1，在STEM推理和编码任务上达到前沿水平。">
+<meta property="og:type" content="article">
+<meta name="description" content="微软AI团队用一套系统化的&quot;爬山机器&quot;方法，从零训练出不依赖第三方模型蒸馏、纯人类数据的350亿激活参数MoE推理模型MAI-Thinking-1，在STEM推理和编码任务上达到前沿水平。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">MAI-Thinking-1：把大模型开发变成一台可持续改进的"爬山机器"</div>
+  <div class="hero-meta">The Microsoft AI Team | Microsoft AI 技术报告</div>
+  <div>
+    <span class="hero-type">学术论文/技术报告（大语言模型技术报告）</span>
+    <span class="tag">大语言模型</span> <span class="tag">MoE</span> <span class="tag">强化学习</span> <span class="tag">STEM推理</span> <span class="tag">代码生成</span> <span class="tag">预训练</span>
+  </div>
+  <div class="hero-sentence">微软AI团队用一套系统化的"爬山机器"方法，从零训练出不依赖第三方模型蒸馏、纯人类数据的350亿激活参数MoE推理模型MAI-Thinking-1，在STEM推理和编码任务上达到前沿水平。</div>
+  <a class="source-link" href="https://microsoft.ai/pdf/mai-thinking-1.pdf" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 53 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与核心理念：为什么要造一台"爬山机器"
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一个不一样的视角：模型开发是系统级优化</h4>
+<p>大多数关于大模型的报告，重点都在&quot;我们训练了一个很强的模型&quot;。而这篇报告一开始就抛出一个不同的观点：<strong>真正推动AI进步的，不是某一个模型，而是持续改进当前模型的能力。</strong></p>
+<p>换句话说，重要的不是你今天爬到了多高，而是你有没有一台能让你稳定往上爬的&quot;机器&quot;。作者把这套方法叫做&quot;爬山机器&quot;（hill-climbing machine）。它把模型开发看成一个<strong>系统级的优化问题</strong>——数据管道、训练基础设施、强化学习环境、评估体系、安全测试，全部整合成一个可以不断迭代、每次都往上走一点的闭环。</p>
+<p>用这套方法造出来的第一个模型，就是本文的主角 <strong>MAI-Thinking-1</strong>。</p>
+<h4 class="md-h2">这个模型有多强</h4>
+<p>MAI-Thinking-1 是一个 <strong>350亿激活参数 / 1万亿总参数的 MoE（混合专家）模型</strong>。MoE 的意思是：模型里有很多&quot;专家&quot;，但每次只激活其中一小部分来处理输入，这样既能拥有巨大的知识容量，又能保持较低的计算成本。</p>
+<p>它的成绩单相当亮眼：</p>
+<ul class="md-list">
+<li>SWE-Bench Pro（真实软件工程任务）：<strong>52.8%</strong></li>
+<li>AIME 2025（美国数学邀请赛）：<strong>97.0%</strong></li>
+<li>AIME 2026：<strong>94.5%</strong></li>
+<li>LiveCodeBench v6（编程竞赛）：<strong>87.7%</strong></li>
+</ul>
+<p>报告称它&quot;与 Sonnet 4.6 具有竞争力&quot;。这里补充一点背景：Sonnet 是 Anthropic 公司 Claude 系列中的中高端模型，是当前业界公认的前沿闭源模型之一。能和它掰手腕，说明 MAI-Thinking-1 确实站在了同级别模型的第一梯队。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<h4 class="md-h2">三条设计原则</h4>
+<p>作者反复强调三条贯穿全文的原则，理解它们就能理解后面所有技术选择的逻辑：</p>
+<p><strong>第一，能力应该&quot;学出来&quot;，而不是&quot;抄来的&quot;。</strong> 很多模型会用一个更强的模型（比如 GPT-4）生成大量答案，再拿去训练自己，这叫&quot;蒸馏&quot;。蒸馏确实快，但作者认为这样得到的智能缺乏可控性和鲁棒性——就像抄别人作业，答案对了却不知道为什么对，遇到新题就抓瞎。因此 <strong>MAI-Thinking-1 完全从零训练，不使用任何第三方模型的蒸馏数据。</strong></p>
+<p>值得强调的是，&quot;从零训练、不蒸馏&quot;在当前业界是相当稀缺且冒险的路线。绝大多数团队为了追赶进度都会用蒸馏走捷径，而放弃蒸馏意味着要独自趟过所有坑，成本高、周期长。作者选择这条路，本质上是在赌&quot;可持续的长期改进能力&quot;比&quot;短期快速追平&quot;更有价值。</p>
+<p><strong>第二，简单才可持续。</strong> 作者偏爱简单、可扩展的配方；干净、可信的数据；透明的基础设施。复杂的花招短期可能有效，但长期爬山时会变成累赘。</p>
+<p><strong>第三，科学严谨杜绝走捷径。</strong> 每一个决策都必须能通过数据驱动的&quot;阶梯&quot;（ladder）、消融实验和评估来验证。不能靠拍脑袋，也不能靠感觉。</p>
+<h4 class="md-h2">训练的整体流程</h4>
+<p>模型分几个阶段炼成：</p>
+<ol class="md-list" start="1">
+<li><strong>预训练</strong>：在 30 万亿 token 的人类数据上从零学习，覆盖网页、GitHub代码、书籍、论文、新闻、多语言文本等。</li>
+<li><strong>中期训练</strong>：额外用 3.55 万亿 token，重点强化 STEM、数学和编码能力，为后续推理打基础。这一阶段后模型支持最长 256K 的上下文。</li>
+<li><strong>强化学习（RL）爬山</strong>：教模型如何&quot;思考&quot;和&quot;回答&quot;。模型学会用思维链（CoT）、调用外部工具、遵循人类偏好和安全信号。这一阶段也是从零开始，之前从没见过任何推理过程的范例。</li>
+</ol>
+<p>最终，作者训练了三个专精模型——一个擅长 STEM 推理，一个擅长智能体编码与工具调用，一个专注帮助性与安全——再把它们的能力整合进一个模型。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心理念：把模型开发看作系统级优化问题，重点是构建能持续改进的"爬山机器"而非单个模型</span> | <span class="highlight-tag">完全从零训练、不使用第三方模型蒸馏，是业界稀缺且高风险的路线，赌的是长期可持续改进能力</span> | <span class="highlight-tag">三条设计原则：能力要学出来而非抄来、简单才可持续、科学严谨杜绝走捷径</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模：35B激活参数 / 1T总参数的MoE</span> | <span class="data-tag">SWE-Bench Pro 52.8%，AIME 2025 97.0%，AIME 2026 94.5%，LiveCodeBench v6 87.7%</span> | <span class="data-tag">预训练30T token + 中期训练3.55T token，最大上下文256K</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                模型架构设计：与GPU硬件协同优化
+            </h3>
+            <div class="section-content"><h4 class="md-h2">基座模型 MAI-Base-1</h4>
+<p>MAI-Thinking-1 的基座叫 <strong>MAI-Base-1</strong>，是一个 35B激活 / 1T总参数的稀疏 MoE 模型，在微软 Azure 平台上用 <strong>8000 块 GB200 GPU</strong> 从零训练。</p>
+<p>架构设计的一个核心思想是：<strong>不是先设计模型再想怎么跑，而是让架构和底层 GPU 硬件协同优化。</strong> 直觉上，如果你的模型结构天然适配硬件的计算和通信特点，那训练和推理都会更快更省。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig2.png" alt="Figure 2 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第5页)</figcaption>
+</figure></p>
+<h4 class="md-h2">架构的几个关键选择</h4>
+<p>模型是标准的 Decoder-only Transformer，但在细节上做了不少讲究的取舍：</p>
+<p><strong>注意力：局部与全局交替。</strong> 作者借鉴 Gemma 3 的设计，每 5 层&quot;局部注意力&quot;配 1 层&quot;全局注意力&quot;。局部注意力只看附近 512 个 token（用滑动窗口），全局注意力才看全文。这样做大幅降低了训练的计算成本和推理时的 KV 缓存大小。有意思的是，全局注意力层<strong>不使用任何位置编码</strong>，效果和用 RoPE 差不多，但更高效。</p>
+<p><strong>前馈层：高稀疏MoE与稠密层交替。</strong> 这是一个反直觉但很聪明的设计。常规做法是每一层都用&quot;中等稀疏&quot;的 MoE。而作者发现：把&quot;高稀疏 MoE 层&quot;和&quot;零稀疏的稠密层&quot;交替排列，在同等计算量下效果相当，但<strong>实际墙钟时间（wall-clock time）更省</strong>。</p>
+<p><strong>LatentMoE：先压缩再分发。</strong> 每个 token 会被路由到 512 个专家中的 8 个。为了减少专家之间通信（all-to-all）的开销，作者先把表示压缩到一个较小的&quot;潜在空间&quot;再分发，处理完再投影回来。这就像寄快递前先把货物压缩打包，运输更省事。</p>
+<p><strong>Dropless MoE：不丢token。</strong> MoE 有个老问题：如果太多 token 挤到同一个专家，超出容量就得丢弃一些。作者发现在有限容量下，各种负载均衡策略的结论会互相矛盾、不可靠。于是他们干脆采用<strong>完全不丢弃 token 的实现</strong>，支持可变消息大小的通信，并保证内存有界。</p>
+<h4 class="md-h2">模型家族配置</h4>
+<p>为了做科学的消融实验，作者构建了一整个&quot;模型家族&quot;，从最小的 L12（3.65亿激活参数）一直到最大的 L78（356亿激活参数）。有趣的是，整个家族的配置<strong>只由一个参数决定：层数 L</strong>。隐藏维度 D 由公式 D = L×256/3 自动算出，查询头数量也设为 L（向上取整到16的倍数），以便于张量并行部署。</p>
+<p>最终的 MAI-Base-1 基于 L78，有 78 层，但对专家输入维度做了微调，以适配 DeepEP 通信库要求维度能被 512 整除的约束。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">架构核心思想：让模型结构与GPU硬件协同优化，而非事后适配</span> | <span class="highlight-tag">创新的交替设计：高稀疏MoE层与稠密FFN层交替，比每层都用中等稀疏MoE更省实际训练时间</span> | <span class="highlight-tag">采用完全不丢token的dropless MoE，避免有限容量下负载均衡结论的不可靠性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">8000块GB200 GPU训练，35B激活/1T总参数</span> | <span class="data-tag">注意力5层局部配1层全局，局部窗口512，全局层无位置编码</span> | <span class="data-tag">512个专家中每token激活8个（top-8/512）</span> | <span class="data-tag">模型家族由单一参数层数L决定，D=L×256/3</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                科学化的消融与评估方法论：缩放阶梯与效率增益
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么需要一套严谨的方法论</h4>
+<p>做大模型有个经典陷阱：<strong>一个改进在小规模上看起来有效，放大后可能就失效了。</strong> 作者对此非常警惕。他们的做法是——任何改动被采纳前，必须在不同规模上收集足够证据证明它&quot;随规模增大依然有效&quot;。</p>
+<p>为此，他们发明了两套核心工具：<strong>缩放阶梯（scaling ladder）</strong> 和 <strong>效率增益（efficiency gain, EG）</strong>。这也是这篇报告区别于其他技术报告的关键创新之一。</p>
+<h4 class="md-h2">缩放阶梯：在一系列规模上验证</h4>
+<p>所谓缩放阶梯，就是训练一系列从小到大的模型，每个模型都用相同的&quot;每参数token数&quot;（TPP），然后比较它们的缩放曲线。</p>
+<ul class="md-list">
+<li>大多数架构消融在 <strong>100-200 TPP</strong> 附近做（接近 Chinchilla 最优区，即计算最划算的配比）。</li>
+<li>而主训练则&quot;过度训练&quot;到 <strong>500-1000 TPP</strong>，这样能得到一个相对紧凑、适合大量推理部署的模型。</li>
+</ul>
+<p>工作流程是一个循环：用当前最新的阶梯做消融，被接受的改动成为下一代阶梯的基线，如此往复——这正是&quot;爬山&quot;的体现。</p>
+<h4 class="md-h2">效率增益（EG）：用一个数字量化改进</h4>
+<p>效率增益回答的问题是：<strong>&quot;要达到候选模型的效果，基线模型需要多花多少成本？&quot;</strong></p>
+<p>作者先给基线模型拟合一条缩放定律：</p>
+<p>L = f(C) = A·C^(−α) + E</p>
+<p>这个公式看起来吓人，其实很好懂。用白话解释三个系数：</p>
+<ul class="md-list">
+<li><strong>A</strong> 控制&quot;可降低的损失&quot;这一项的整体大小，可以理解为起点有多高；</li>
+<li><strong>α</strong> 是缩放指数，控制损失随着算力增加下降得有多快——α 越大，越&quot;划算&quot;；</li>
+<li><strong>E</strong> 是&quot;不可降低的损失&quot;，也就是无论投入多少算力都无法突破的下限（就像跑步再快也不可能瞬移）。</li>
+</ul>
+<p>然后定义 EG = f⁻¹(L&#x27;) / C&#x27;。举个例子：<strong>EG = 1.3 意味着基线模型要达到候选模型的水平，得多花 30% 的成本。</strong> EG 越大，说明这个改进越值。</p>
+<p>关键的是，作者大多数时候用 <strong>FLOPs（浮点运算次数）</strong> 而不是实际时间来定义成本。为什么？因为老架构经过多年优化，实现上占了便宜，看起来更快。用 FLOPs 衡量，相当于假设大家都投入同等工程努力，能更公平地比较架构本身的优劣。当确实关心硬件效率时，才用时间定义，记作 EG_Time。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig3.png" alt="Figure 3 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第9页)</figcaption>
+</figure></p>
+<h4 class="md-h2">两个消融实验的例子</h4>
+<p><strong>例子一：稀疏度分配。</strong> 作者对比了自己的&quot;交替布局&quot;和常规的&quot;每层中等稀疏MoE&quot;。结果很微妙：按 FLOPs 算，每层MoE+共享专家能达到 1.03 的 EG（略优）；但一旦把训练 MFU（硬件利用率）算进去，交替布局反而更划算（EG_Time &lt; 1）。这说明<strong>光看理论计算量不够，还得看实际能不能跑得快。</strong></p>
+<p><strong>例子二：稀疏度缩放。</strong> 好的架构应该&quot;越稀疏越受益&quot;。作者把专家数从 256 增加到 1024（稀疏度从 32× 到 128×），确实观察到持续的效率增益。最终选定 top-8/512 作为质量与效率的平衡点。</p>
+<h4 class="md-h2">为什么用 NLL 评估而不是准确率</h4>
+<p>这是个很有洞察的选择。大多数评估用&quot;答对多少题&quot;（准确率），但作者的日常实验主要用 <strong>NLL（负对数似然）</strong> 评估。原因有三：</p>
+<ol class="md-list" start="1">
+<li><strong>便宜快速。</strong> 准确率评估往往需要模型自己生成长篇思维链、调用工具，又慢又贵。而 NLL 和预训练本身是同一个&quot;预测下一个词&quot;的任务，跑起来极快，可以做大量穷尽式评估。</li>
+<li><strong>抗干扰。</strong> 准确率对细微因素极其敏感——比如 MATH 要求答案必须用 \boxed{} 包裹，MBPP 里 Unix 和 Windows 换行符不一致都会影响结果。而 NLL 评估中，模型每一步都基于真实前缀（teacher-forcing），一个小错误不会滚雪球式放大。</li>
+<li><strong>构建门槛低。</strong> 做一个高质量的问答评估需要反复的数据收集、难度校准、去重、质控。而 NLL 评估只要有相关内容就能起步，改进也能直接转化为质量提升。</li>
+</ol>
+<p>作者把近 40 个内部基准分成 5 类：代码、STEM、数学、通用知识、多语言，并用一个加权公式聚合。可以看到<strong>代码权重高达 0.5</strong>，反映了他们对下游代码和推理任务的重视。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两大核心方法论工具：缩放阶梯（在一系列规模上验证改进）和效率增益EG（用一个数字量化改进价值）</span> | <span class="highlight-tag">用FLOPs而非时间定义成本，是为了公平比较架构本身，剔除实现优化带来的偏差</span> | <span class="highlight-tag">坚持用NLL评估而非准确率：更便宜、更抗干扰、构建门槛更低</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">架构消融在100-200 TPP，主训练过度训练到500-1000 TPP</span> | <span class="data-tag">EG=1.3表示基线需多花30%成本才能达到候选模型水平</span> | <span class="data-tag">稀疏度从32×增到128×（256到1024专家）持续受益，最终选top-8/512</span> | <span class="data-tag">近40个基准分5类，聚合权重：代码0.5/STEM0.175/数学0.175/通用0.1/多语言0.05</span></div>
+            <div class="sec-formulas"><div class="formula-item">缩放定律：L = f(C) = A·C^(−α) + E，其中A是可降损失的整体大小、α是下降速度、E是不可降低的损失下限</div><div class="formula-item">效率增益：EG = f⁻¹(L&#x27;) / C&#x27;，衡量基线达到候选模型损失所需的成本倍数</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                预训练数据构建与治理：纯人类数据，无蒸馏
+            </h3>
+            <div class="section-content"><h4 class="md-h2">一个鲜明的立场：不用AI生成的数据</h4>
+<p>在当前很多团队大量使用合成数据的背景下，作者立场非常鲜明：<strong>预训练完全不使用语言模型生成的合成数据，并且主动检测、移除采集数据中的AI生成内容。</strong> 全部 30 万亿 token 都来自人类产生的公开或授权数据。</p>
+<p>数据涵盖网页、公开 GitHub 代码、书籍、学术论文、新闻、多语言文本和领域专用材料。而且每一类数据都是<strong>从头到尾自己在内部处理</strong>，不使用任何开源训练数据集，还专门把常见的机器学习仓库（如 huggingface.co）从网页数据中排除。</p>
+<p>作者反复强调一个心得：<strong>数据质量比数量更重要</strong>。不仅对预训练指标，对下游推理基准也是如此。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig4.png" alt="Figure 4 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第12页)</figcaption>
+</figure></p>
+<h4 class="md-h2">数据治理：负责任的AI实践</h4>
+<p>数据的获取相当讲究合规：</p>
+<ul class="md-list">
+<li>网页爬虫遵守 robots.txt 协议，尊重网站主对内容访问的控制。</li>
+<li>排除违反微软负责任AI政策的来源，以及美国贸易代表办公室&quot;恶名市场&quot;名单上的网站。</li>
+<li>第三方数据经过尽职调查，评估数据保真度、所有权和使用权。</li>
+<li><strong>不使用私人客户数据或微软产品服务数据</strong>（除非用户明确选择加入）。</li>
+<li>全部语料在训练前经过 PII（个人隐私信息）风险和安全过滤。</li>
+</ul>
+<h4 class="md-h2">HTML 提取：没有万能方法</h4>
+<p>网页数据要从原始 HTML 里提取出有用内容，这比想象中难。数学公式、代码这些最有价值的内容在网上格式五花八门，很多现成工具会把它们直接丢掉，只留下周围的普通文字。</p>
+<p>所以作者不用单一方法，而是<strong>因地制宜</strong>：</p>
+<ul class="md-list">
+<li><strong>结构化解析器</strong>用于 HTML/XML 等标准格式；</li>
+<li><strong>手工提取器</strong>（用 BeautifulSoup 等）用于结构稳定但通用规则处理不好的域；</li>
+<li><strong>LLM和智能体处理</strong>用于需要精准提取、归一化或语义过滤的域——但注意，这里 LLM <strong>只能选择保留或删除原文，绝不能添加合成内容</strong>；</li>
+<li><strong>直接训练原始内容</strong>：比如维基百科的 wikitext 标记语言，虽然比转换后啰嗦约 3 倍，但直接训练完整原始标记效果反而更好。</li>
+</ul>
+<h4 class="md-h2">去重：对抗记忆与过拟合</h4>
+<p>像 MAI-Base-1 这样又大又稀疏的模型，记忆细节的能力超强。这是优点，但也带来风险：<strong>如果训练数据里同一内容反复出现，模型会&quot;死记硬背&quot;而不是理解概念，导致在其他领域泛化变差。</strong></p>
+<p>更深一层的原因是：模型的缩放行为对&quot;独特token的有效数量&quot;很敏感。大模型如果训练在新颖度低的语料上，会更早&quot;耗尽&quot;新信息，之后再多训练也没什么用。</p>
+<p>所以去重管道有多个阶段，针对不同类型的冗余：</p>
+<ul class="md-list">
+<li><strong>样板文本移除</strong>：去掉网页的页眉、导航栏、页脚等重复元素。</li>
+<li><strong>精确去重</strong>：移除字节级和哈希级的完全重复。</li>
+<li><strong>模糊去重</strong>：用 MinHash LSH，相似度阈值 0.8。</li>
+<li><strong>模板网页去重</strong>：把页面骨架化到最频繁的token再去重，消灭大批近似页面。</li>
+<li><strong>语义去重</strong>：用 Qwen3-Embedding 模型找出语义相似的文档（代码里尤其常见，比如同一道经典编程题的标准解法），每个簇只保留少量代表。</li>
+</ul>
+<p>特别值得一提的是<strong>跨数据集去重</strong>：当多个数据源出现重复时，只保留在&quot;优先级最高&quot;的数据集里。作者提醒，这个&quot;丢弃顺序&quot;的选择会显著影响实验结论——因为改动一个数据集可能引入新的重叠，相当于把数据从一个源&quot;转移&quot;到另一个源，即使没添加任何新内容。</p>
+<h4 class="md-h2">评估去污染</h4>
+<p>还有个隐蔽问题：公开的评估基准很容易泄漏进训练数据（尤其在 GitHub 上），造成&quot;作弊&quot;式的虚高分数。作者的应对是：移除所有来自 huggingface.co 及镜像域的数据，对所有训练源做 20-gram 模糊去重（相似度阈值80%）。但他们也坦承这些方法并不完美，因此额外开发了<strong>确信不会出现在网上的私有基准</strong>来评估。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">鲜明立场：预训练完全不用AI合成数据，全部30T token来自人类产生的公开或授权数据，且主动移除AI生成内容</span> | <span class="highlight-tag">核心心得：数据质量比数量更重要，对下游推理基准同样成立</span> | <span class="highlight-tag">去重是对抗记忆与过拟合的关键，大模型对独特token的有效数量高度敏感</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">30T token全部内部处理，排除huggingface.co等ML仓库</span> | <span class="data-tag">模糊去重用MinHash LSH，相似度阈值0.8</span> | <span class="data-tag">评估去污染用20-gram模糊去重，相似度阈值80%</span> | <span class="data-tag">维基wikitext虽啰嗦约3倍，但直接训练原始标记效果更好</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                数据混合优化：如何在几百个数据源中找到最佳配比
+            </h3>
+            <div class="section-content"><h4 class="md-h2">问题定义：给几百个数据源分配权重</h4>
+<p>训练时用哪些数据源、各占多大比例，会显著影响最终模型。摆在作者面前的难题是：<strong>给定固定的计算预算和几百个异质的数据源，该如何给它们分配权重？</strong></p>
+<p>直觉上，这像是在调一杯鸡尾酒——代码放多了数学可能变差，通用知识放多了STEM又跟不上。你必须在多个能力之间做权衡。</p>
+<h4 class="md-h2">目标函数与帕累托前沿</h4>
+<p>第一步是定义一个明确的<strong>目标函数</strong>。作者选择最小化前面提到的那个加权 NLL 公式（Equation 3）。</p>
+<p>为什么需要目标函数？因为对于一组目标能力（比如编码和通用知识），往往存在<strong>多个&quot;帕累托最优&quot;的配比</strong>——在这些配比上，你无法在不牺牲一个能力的前提下提升另一个能力。既然鱼与熊掌不可兼得，就必须给不同能力赋予相对重要性，才能从众多最优解里挑出最符合需求的那一个。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig5.png" alt="Figure 5 (论文原图, 第16页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第16页)</figcaption>
+</figure></p>
+<p>作者用一个直观的实验说明了这一点：<strong>从零训练 183 个模型，在 3 种不同规模下，尝试了 61 种 Web HTML、Code 和其他数据的混合配比。</strong> 上图中的实线就是帕累托前沿——落在前沿上的模型，是那些 Web HTML 和 Code 这两个成分占主导的配比；而落在前沿之外（更差）的模型，往往是&quot;其他&quot;数据占比过大的。</p>
+<p>换句话说，这张图把&quot;数据配比&quot;这个抽象问题变成了一个可以看得见、可以优化的几何形状。</p>
+<h4 class="md-h2">优化中要平衡的四个维度</h4>
+<p>数据混合优化本质上是在四个维度之间找平衡：</p>
+<ol class="md-list" start="1">
+<li><strong>不同目标领域之间的取舍</strong>（代码 vs 数学 vs 通用...）；</li>
+<li><strong>数据质量</strong>；</li>
+<li><strong>可用的独特token总量</strong>；</li>
+<li><strong>一个数据集在遇到收益递减或过拟合前，最多能重复几次</strong>。</li>
+</ol>
+<p>这四个维度共同决定了最优配比。这一节的方法论铺垫——目标函数 + 帕累托前沿 + 四维权衡——为下一节揭示更深层的&quot;秩不变假设失效&quot;现象打下了基础。</p>
+<h4 class="md-h2">数据消融的两种方法</h4>
+<p>每个处理好的数据集都要经过严格消融，作者用两种方法：</p>
+<ul class="md-list">
+<li><strong>单源消融</strong>：把目标数据在混合中上调到 50%，从零训练，用来量化这个数据集的&quot;边际效用&quot;，看它对 NLL 评估的具体贡献。</li>
+<li><strong>缩放阶梯消融</strong>：用前面介绍的缩放阶梯，在完整混合的背景下消融某个数据，从而预测这个数据决策在最终目标规模和token量下会如何表现。这里还会做数据源降采样，来模拟目标模型的多轮训练特性。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心难题：在固定算力和几百个异质数据源下如何分配权重，本质是多能力之间的权衡</span> | <span class="highlight-tag">用183个模型×3种规模×61种配比的大规模实验，把抽象的数据配比问题变成可见的帕累托前沿</span> | <span class="highlight-tag">数据混合优化需平衡四个维度：领域取舍、数据质量、独特token总量、可重复次数</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">183个模型从零训练，3种规模，61种混合配比</span> | <span class="data-tag">目标函数为最小化加权NLL（Equation 3）</span> | <span class="data-tag">单源消融把目标数据上调到50%以量化边际效用</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                数据混合优化：当"小模型预测大模型"这一假设失灵时
+            </h3>
+            <div class="section-content"><p>训练大模型时有一个绕不开的难题：手里有几百个来源各异的数据集（网页、代码、教科书、数学题……），到底该按什么比例混在一起喂给模型？多放代码它就更会写程序，多放数学题它就更会推理，但计算预算是固定的，此消彼长，鱼和熊掌不能兼得。</p>
+<p><strong>作者把这个问题变成了一道数学题：先定义一个&quot;目标函数&quot;，然后想办法把它最小化。</strong> 直觉上，就像调音响的均衡器——你没法把所有频段都拉满，只能根据自己想要的听感来分配。这里的&quot;听感&quot;就是模型要擅长的能力（编码、通识、数学等），作者用一套留出的NLL评估指标来给每种配比打分（对应正文的公式3）。</p>
+<p>上面这张图很关键。作者从零训练了<strong>183个模型</strong>，在3种不同规模上尝试了<strong>61种</strong>网页、代码和其他数据的混合配比。图中那条实线叫&quot;帕累托前沿&quot;——落在这条线上的配比，意味着你想让代码能力再强一点，就必须牺牲一点网页文本能力，反之亦然。这就把&quot;没有免费的午餐&quot;这件事画了出来。</p>
+<p><strong>优化这道题面临五大拦路虎：</strong></p>
+<ul class="md-list">
+<li><strong>如何定义&quot;有用&quot;？</strong> 最终目标是模型在真实世界好用，但为每个候选配比都跑一遍完整的后训练，成本高得离谱。</li>
+<li><strong>搜索空间太大。</strong> 数据集有几百个，穷举所有组合根本不可能。</li>
+<li><strong>规模依赖效应。</strong> 某个数据源可能在小模型上很有用，但换到大模型上就不灵了。</li>
+<li><strong>数据集之间会互相影响。</strong> 它们既能互补也能替代，脱离整体去单独衡量一个数据集的价值是不准的。</li>
+<li><strong>多轮次效应。</strong> 训练时长很重要。把一个高质量但很小的数据集权重调很高看起来很诱人，但训练周期一长，这个数据集会被反复喂很多遍，最后反而过拟合。</li>
+</ul>
+<p><strong>作者的第一招是&quot;预测法&quot;：</strong> 训练几千个小模型（活跃参数在7.6亿到40亿之间），然后用这些小模型的结果拟合一个预测函数，去猜大规模下的最优配比。这类方法（如RegMix）的好处是小模型迭代快、便宜。</p>
+<p><strong>但这里出现了整篇报告里最有价值的一个&quot;翻车&quot;经验。</strong> 作者一直依赖一个假设，叫&quot;秩不变假设&quot;——意思是两种配比孰优孰劣的排名，会随着算力增大而保持不变。换句话说，小实验的赢家，放大后应该还是赢家。这个假设太诱人了，因为它意味着廉价的小实验就能指导昂贵的大实验。</p>
+<p><strong>可作者发现，这个假设并不总是成立。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">数据配比本质是一道"目标函数最小化"的优化题，用留出NLL评估打分</span> | <span class="highlight-tag">帕累托前沿揭示了不同能力之间此消彼长、无法兼得的本质</span> | <span class="highlight-tag">数据混合面临五大挑战：定义效用难、搜索空间大、规模依赖、跨数据集交互、多轮次过拟合</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">从零训练183个模型，测试61种数据配比，覆盖3种模型规模</span> | <span class="data-tag">预测法训练了数千个小模型，活跃参数在760M到4B之间（L12-L36）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                秩不变假设失灵：一个价值千金的"翻车"教训
+            </h3>
+            <div class="section-content"><p>让我们看看那个&quot;翻车&quot;实验的细节，因为它教会了作者一个深刻的道理。</p>
+<p>作者想搞清楚：预训练的数据配比，会怎样影响后续编码和STEM的强化学习效果？于是他们造了两种候选配比：</p>
+<ul class="md-list">
+<li><strong>code-heavy-mix（重代码配比）</strong>：大约50%是代码，预测在编码类任务上会特别强。</li>
+<li><strong>stem-heavy-mix（重STEM配比）</strong>：大幅提高STEM数据比重，专攻STEM和数学类任务。</li>
+</ul>
+<p>两种配比除了数据源权重不同，其他完全一样。作者先在中等规模做了验证，然后各自训练了一个23B活跃参数的模型，喂了约20万亿（20T）token。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig6.png" alt="Figure 6 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p><strong>结果出人意料。</strong> 如上图左边所示：在小规模上，重STEM配比在STEM评估上确实赢了，符合预期。但到了23B这个大规模，<strong>重代码配比反超了重STEM配比</strong>。右图更直观——两条STEM评估曲线在训练进行到一半时交叉了，重代码配比最终胜出。</p>
+<p>这直接打脸了&quot;排名会保持不变&quot;的假设。<strong>换句话说，小规模上的赢家，放大后可能变成输家。</strong></p>
+<p><strong>作者顺藤摸瓜找到了原因。</strong> 他们检查了各个数据源的损失趋势，揪出了两个&quot;问题数据源&quot;：它们含有高质量STEM内容，但有较多的&quot;模糊重复&quot;（内容大同小异），而且内容多样性不足。这两个源在重STEM配比里占了11.8%的权重，在重代码配比里却只占0.3%。</p>
+<p><strong>作者的推测是：</strong> 这两个源对小模型帮助很大（小模型&quot;吃不了太多样的东西&quot;），但它们缺乏多样性，对大模型来说本质上就没那么有用了。就像喂小孩可以反复吃同一道有营养的菜，但成年人需要更丰富的膳食。</p>
+<p><strong>这个教训让作者改变了方法论：</strong> 从此之后，他们不仅看候选配比在固定规模上的表现，更要重点考察它的&quot;缩放表现&quot;——通过前文提过的缩放阶梯（scaling ladder）方法，极其仔细地检查每种配比在放大后的行为。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">秩不变假设失灵：重STEM配比在小规模领先，但在23B大规模被重代码配比反超</span> | <span class="highlight-tag">根本原因是两个高质量但"模糊重复"、缺乏多样性的数据源——对小模型有益，对大模型无益</span> | <span class="highlight-tag">教训：评估数据配比必须看它的缩放行为，而非仅看固定规模的表现</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">两个问题数据源在stem-heavy-mix中占11.8%权重，在code-heavy-mix中仅占0.3%</span> | <span class="data-tag">两个23B活跃参数模型各训练约20T token（约等于L66规模）</span> | <span class="data-tag">STEM评估曲线在训练进行到中途时交叉</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                最终配方：分层搜索与300亿数学token
+            </h3>
+            <div class="section-content"><p>有了前面的教训，作者选择最终配比时采用了一个更聪明的&quot;分层搜索&quot;策略。</p>
+<p><strong>先把数据分成约10个大类</strong>（编码、STEM、PDF、通用网页等），然后在局部和全局两个层面交替优化：</p>
+<ul class="md-list">
+<li><strong>局部搜索</strong>：固定所有大类的权重，只在某一个子集内部微调。比如在&quot;代码&quot;这个大类里，调整代码文件、PR（合并请求）、commit（提交记录）之间的比例，同时冻结网页、STEM等其他大类。</li>
+<li><strong>全局搜索</strong>：固定每个大类内部的构成，调整大类之间的相对权重。比如整体上调STEM和PDF、下调其他所有部分。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig7.png" alt="Figure 7 (论文原图, 第19页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第19页)</figcaption>
+</figure></p>
+<p>上图是一个很好的例子。作者用一套&quot;研究生物理&quot;评估集来观察不同数据源的贡献（NLL越低越好）。图里可以清楚看到：<strong>PDF数据、从网页里提取的数学和STEM数据，都呈现明显的正向趋势</strong>（越多越好）；通用网页语料基本中性（加不加都差不多）；而多加代码对物理能力没什么帮助。这套可视化让配比决策变得有据可依。</p>
+<p><strong>为防过拟合，作者给任何单个数据集的重复次数设了上限8次。</strong> 数据看太多遍，收益会递减甚至掉进过拟合的坑。</p>
+<p>经过多轮全局和局部优化后，作者挑出几个能最小化NLL目标函数的候选配比，用比全局混合阶段多约2.8倍的算力再训练验证，选出最佳者。这次放大验证时表现很好——<strong>最优候选不再随规模变化了</strong>，说明这套分层方法真正学到了在大规模也稳健的配比。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig10.png" alt="Figure 10 (论文原图, 第24页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第24页)</figcaption>
+</figure></p>
+<p><strong>最终配方的一些有趣数字（见下方数据点）：</strong> 数学数据虽然只有3000亿token，但平均被采样了5.28遍，是所有数据源里&quot;复用率&quot;最高的——毕竟高质量数学题稀缺又宝贵。训练的主体其实是代码数据，多达16.4万亿token。而网页文本和PDF平均连一遍都没跑完（0.55倍和0.53倍），意味着即使跑满30T token，这些海量语料也没被用尽。多语言语料被压缩得最狠：有8.1万亿可用token，最终只用了0.5万亿（0.06倍）。</p>
+<p><strong>作者坦承，理解端到端的缩放行为、找到最能预测下游表现的指标，仍是一个基础性的开放难题，还有很大的提升空间。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">采用分层搜索：先分约10个大类，再交替进行局部搜索和全局搜索</span> | <span class="highlight-tag">任何单个数据集重复次数上限设为8次，防止过拟合和收益递减</span> | <span class="highlight-tag">改进后最优配比不再随规模变化，说明方法在大规模稳健</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最终约3000亿高质量数学token，平均采样5.28倍（复用率最高）</span> | <span class="data-tag">代码数据16.4T训练token，平均2倍出头</span> | <span class="data-tag">网页文本0.55倍、PDF 0.53倍（均未跑满一遍）</span> | <span class="data-tag">多语言语料8.1T可用但仅用0.5T（0.06倍）</span> | <span class="data-tag">总计29.2T唯一token，训练30.0T token，平均1.03倍</span> | <span class="data-tag">候选配比用比全局混合多约2.8倍算力再训练验证</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                中训练：为推理打地基的两阶段升级
+            </h3>
+            <div class="section-content"><p>预训练完成后，MAI-Base-1还要经历一个叫&quot;中训练&quot;（mid-training）的环节，分两个连续阶段进行。</p>
+<p><strong>关键原则：中训练不引入任何新数据或合成数据。</strong> 所有数据都来自预训练语料库，作者只是筛选和重新加权，挑出更高质量的子集，然后用更长的序列长度重新打包，为&quot;上下文扩展&quot;做准备。</p>
+<p><strong>整体思路是进一步向STEM、数学、代码倾斜，为后续的推理强化学习打好地基。</strong> 具体配比：STEM/数学提升到35%，代码保持55%，剩下10%给背景数据源。</p>
+<p><strong>这个阶段有几个精细的质量筛选手法：</strong></p>
+<ul class="md-list">
+<li><strong>STEM推理数据</strong>：从PDF语料里筛文档，用一个&quot;Bloom Analyze启发式&quot;规则——只保留技术正确性高、至少有中等推理深度、且认知层级达到&quot;分析&quot;（Analyze）级别以上的文档。简单说，就是留下有结构化推理和分析的内容，剔除那些只陈述简单事实的文档，同时清掉提取失败或缺少正文的残次品。</li>
+<li><strong>代码数据</strong>：做两件事。一是按仓库质量分三档做文件后缀过滤——比如HTML、CSS、SVG这类网页资源，在顶级仓库里保留（它们通常属于大型前端项目），但在低质量仓库里删掉（那里多半是零散的垃圾页面）。二是在原有的&quot;仓库级&quot;格式之外，新增&quot;文件级&quot;格式，把&quot;理解整个仓库&quot;和&quot;理解单个文件&quot;当作互补任务，提升泛化能力。</li>
+</ul>
+<p><strong>一个巧妙的&quot;防记忆&quot;技巧——记忆感知的轮次上限。</strong> 作者担心某些数据源在预训练结束时已经被模型&quot;背下来了&quot;，中训练再反复看就会过拟合。怎么判断一个源是不是被背下来了？作者用一个代理指标：看两个预训练检查点之间的验证损失改进中，有多大比例来自那些&quot;几乎确定能预测对&quot;的token（NLL&lt;0.01）。这个比例越高，说明该源的改进越多来自死记硬背。<strong>对这类源，中训练时给更严格的轮次上限；对记忆比例低的源，则允许多看几遍。</strong></p>
+<p><strong>上下文扩展</strong>：中训练的两个阶段把上下文窗口从64k扩到256k。两个阶段都只是用更长序列重新打包数据，不改配比权重——这样既能最小化分布偏移，又能大幅减少对高质量长文档（如教材、学术文章）的截断。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">中训练不引入新数据，只从预训练语料中筛选、重加权、长序列重打包</span> | <span class="highlight-tag">配比向推理倾斜：STEM/数学35%、代码55%、背景10%</span> | <span class="highlight-tag">记忆感知轮次上限：用NLL<0.01的token占比衡量记忆程度，对高记忆源施加更严格的轮次限制</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">中训练分两阶段，上下文窗口从64k扩展到256k</span> | <span class="data-tag">Bloom认知层级需达到Analyze级别以上</span> | <span class="data-tag">代码仓库按质量分三档做后缀过滤</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                训练配方与关键的"注意力零初始化"技巧
+            </h3>
+            <div class="section-content"><p>MAI-Base-1的训练分三个阶段，序列长度逐步增长：预训练、中训练阶段1、中训练阶段2。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig9.png" alt="Figure 9 (论文原图, 第23页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第23页)</figcaption>
+</figure></p>
+<p><strong>先看整体规模（详见下方数据点）：</strong> 预训练吃了30T token，用了8192块GB200 GPU；中训练阶段1把上下文从16k拉到64k，中训练阶段2再拉到256k但只用4096块GPU。所有阶段的全局批大小都是1.34亿token。</p>
+<p><strong>超参数方面有几个不寻常的选择，值得说说：</strong></p>
+<ul class="md-list">
+<li>用AdamW优化器，但对注意力权重和嵌入权重用了更小的权重衰减（分别是0.01和0.005，而默认是0.1），因为这些参数从强正则化中获益较少。</li>
+<li>学习率的&quot;最终值/峰值&quot;比例是<strong>0.1倍</strong>，而不是更常见的0.01倍。作者发现衰减得少一些，反而能改善后续强化学习的结果。</li>
+<li><strong>用了高达0.15的dropout</strong>，这在大模型里很不常见。作者发现它和权重衰减能形成互补的正则化效果，在缩放阶梯上测出来确实提升了评估表现。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig8.png" alt="Figure 8 (论文原图, 第22页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第22页)</figcaption>
+</figure></p>
+<p><strong>最精彩的是&quot;注意力零初始化&quot;这个技巧。</strong> 问题是这样的：模型刚初始化时，注意力的softmax几乎是均匀分布的，这相当于对所有token做&quot;因果平均池化&quot;——说白了就是把前面所有token的信息平均了一下。如上图(a)所示，这会导致不同token的表示高度相似（&quot;塌缩&quot;），token之间缺乏多样性，进而让后续的MoE层出现严重的&quot;路由不均衡&quot;（大量token挤到少数几个专家上），而且层数越深越严重。</p>
+<p><strong>作者的解法很优雅：把注意力的输出初始化为零</strong>（通过把输出RMSNorm的增益设为零实现）。这样一来，模型初始阶段就像一堆只作用于单个token的前馈层，而跨token的注意力交互会在训练过程中逐渐&quot;苏醒&quot;。如上图(b)所示，这样MoE层的token分布就健康多了。作者确认，这个方法带来的初始不均衡大幅下降，确实转化成了EG指标上的质量提升。</p>
+<p><strong>训练损失曲线（图9）也很有意思：</strong> 曲线未经平滑，早期出现了几次尖峰，但每次都很快恢复，作者没做任何人工干预就继续训练了。事后从日志分析发现，这些尖峰主要影响编码数据集，且与dropless路由下的专家不均衡相关——大量token异常集中到少数专家上。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">注意力零初始化是核心技巧：避免初始阶段的表示塌缩和MoE路由不均衡</span> | <span class="highlight-tag">学习率最终/峰值比用0.1倍（而非常见的0.01倍），改善后续RL结果</span> | <span class="highlight-tag">使用高达0.15的dropout作为对权重衰减的互补正则化</span> | <span class="highlight-tag">训练全程无人工干预，早期尖峰均自动恢复</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">预训练：30T token，上下文16384，8192块GB200</span> | <span class="data-tag">中训练1：3.4T token，上下文65536，8192块GPU</span> | <span class="data-tag">中训练2：150B token，上下文262144，4096块GPU</span> | <span class="data-tag">全局批大小1.34亿token；峰值学习率2e-4，最小2e-5</span> | <span class="data-tag">AdamW：β1=0.95, β2=0.925；权重衰减0.1（注意力0.01，嵌入0.005）</span></div>
+            <div class="sec-formulas"><div class="formula-item">MFU = FLOP / (t_step · FLOP_spec)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                数值精度：在哪里省钱，在哪里较真
+            </h3>
+            <div class="section-content"><p>训练大模型时，用低精度数字（比如FP8）能省显存、提速度，但用错地方会毁掉数值稳定性。作者的策略可以概括为&quot;该省的地方省，该较真的地方较真&quot;。</p>
+<p><strong>默认策略：</strong> 权重和激活值默认用BF16。前向传播的矩阵乘法（GEMM）用FP8的E4M3格式，数据梯度用FP8的E5M2格式，权重梯度的计算用BF16配合FP32梯度累加。所有FP8操作都用&quot;延迟缩放&quot;，保留1024步的绝对最大值历史记录。</p>
+<p><strong>关键在于哪些地方坚持用最高精度的FP32：</strong></p>
+<ul class="md-list">
+<li><strong>激活值方面</strong>：所有softmax之前的激活（注意力分数、MoE路由logits、最终输出logits）、MoE的合并操作，以及从输入嵌入一直到输出的整条残差流，全部用FP32。这些都是数值上极其敏感的地方，精度不够容易出问题。</li>
+<li><strong>参数方面</strong>：嵌入权重、RMSNorm权重、路由权重都用FP32。</li>
+<li><strong>优化器方面</strong>：主参数、动量缓冲、整个AdamW计算都保持FP32。数据并行的all-reduce和微批梯度累加缓冲也跑FP32。</li>
+</ul>
+<p><strong>换句话说</strong>，作者把FP8用在了那些&quot;量大且相对不敏感&quot;的矩阵乘法上（省钱主力），而在残差流、路由、优化器这些&quot;牵一发动全身&quot;的关键路径上寸步不让地用FP32（保命保稳）。</p>
+<p><strong>还有两个工程细节：</strong></p>
+<ul class="md-list">
+<li>尽可能把精度转换（cast）和相邻操作（如RMSNorm）融合在一起，减少开销。</li>
+<li>当梯度从高精度流向低精度时，采用&quot;随机舍入&quot;（stochastic rounding）。这是因为层内计算精度低于残差流，反向传播时必须做梯度降精度转换，随机舍入能避免系统性的舍入偏差。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">FP8用于前向GEMM（E4M3）和数据梯度（E5M2）以省显存提速</span> | <span class="highlight-tag">残差流、softmax前激活、路由、优化器等敏感位置坚持FP32保稳定</span> | <span class="highlight-tag">梯度从高精度流向低精度时用随机舍入，避免系统性偏差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FP8延迟缩放保留1024步的绝对最大值历史</span> | <span class="data-tag">前向GEMM用FP8 E4M3，数据梯度用FP8 E5M2，权重梯度用BF16+FP32累加</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                评估结果：与前沿模型的BPB硬碰硬
+            </h3>
+            <div class="section-content"><p>训练做得再花哨，最终还得拿数字说话。作者把MAI-Base-1和同期的其他基座模型放在同一批留出评估任务上做了对比。</p>
+<p><strong>为什么用BPB（bits-per-byte，每字节比特数）这个指标？</strong> 因为不同模型用的分词器（tokenizer）不一样，直接比token级别的损失不公平。BPB是跨分词器不变的，就像用统一的度量衡去比不同尺子量出的长度。BPB越低越好。</p>
+<p><strong>为了保证公平，作者特意选了没被训练数据污染的评估集：</strong> 一个基于自家训练栈源代码，其余都是从供应商定制的，确保它们不在任何模型的训练集里。对比对象是几个开源权重模型：DeepSeek v3.2、DeepSeek v4 Pro、Kimi-K2、Gemma4-31B，外加自家上一代的23B模型（同样训练了30T token，用来量化自己的进步）。</p>
+<p><strong>结果（见上图）很能说明问题：</strong></p>
+<ul class="md-list">
+<li><strong>MAI-Base-1在四项留出任务（代码、问答、STEM、数学）上，都比同等活跃参数量的模型取得更低的BPB</strong>，优势明显。</li>
+<li>唯一全面领先的是DeepSeek-v4，但它的活跃参数是MAI-Base-1的1.4倍、总参数是1.6倍——赢在了体量上。</li>
+<li><strong>更亮眼的是自家上一代的23B模型</strong>：它超过了DeepSeek v3.2的基座模型，而活跃参数只用了对方的62%，总参数量相当。这说明作者的方法论在参数效率上确实有过人之处。</li>
+</ul>
+<p>换句话说，在&quot;同等身材&quot;的较量中，MAI的模型打得很漂亮；只有在对手&quot;块头明显更大&quot;时才落于下风。这正是&quot;爬山机器&quot;想证明的——<strong>系统化的方法能让每一分参数都用在刀刃上。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用BPB（每字节比特数）作为跨分词器不变的公平指标，越低越好</span> | <span class="highlight-tag">MAI-Base-1在代码、问答、STEM、数学四项上均优于同等活跃参数量的模型</span> | <span class="highlight-tag">上一代23B模型仅用62%的活跃参数就超过DeepSeek v3.2基座模型，体现参数效率优势</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DeepSeek-v4活跃参数是MAI-Base-1的1.4倍、总参数1.6倍</span> | <span class="data-tag">MAI-Base-1为35B活跃/1T总参数</span> | <span class="data-tag">对比模型：DeepSeek v3.2 (37B/685B)、Kimi-K2 (32B/1T)、Gemma4-31B</span> | <span class="data-tag">评估集均为无污染的自建或供应商定制集</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                YOLO：从零自研的分布式训练框架
+            </h3>
+            <div class="section-content"><p>训练一个万亿参数模型，不是有代码就行，还得有一套能驾驭上万块GPU的&quot;操作系统&quot;。作者自研了这套框架，起名叫<strong>YOLO（You Only Launch Once，只启动一次）</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig11.png" alt="Figure 11 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p><strong>为什么要从零造轮子？</strong> 作者想要对整个训练栈拥有端到端的完全掌控——从底层内核、到并行策略、再到调度。YOLO借鉴了Megatron-Core、DeepSpeed、TorchTitan等成熟框架的经验，但它是和自家计算基础设施、模型训练深度协同设计的。这让作者能同时兼顾训练速度、有效吞吐（goodput）、确定性、灵活性和开发敏捷性。</p>
+<p><strong>YOLO的几大核心组件：</strong></p>
+<ul class="md-list">
+<li><strong>自定义内核</strong>：用Triton、CUDA、CuteDSL、CUTLASS写了一套内核，包括针对前向和数据梯度优化的FP8 GEMM内核、给MoE用的分组GEMM（每块GPU通常承载8个专家——512个专家配64路专家并行）、以及融合的量化内核。</li>
+<li><strong>张量分片</strong>：YOLO用了类似JAX或PyTorch DTensor的自定义分片标注，能精细控制每个张量怎么切分。<strong>一个巧妙设计是：标注纯粹是&quot;描述性&quot;的</strong>，不会自动往计算图里插入通信原语，从而避免了意外的同步点拖慢速度。这让不同层可以用不同的并行策略——比如嵌入、损失、注意力用张量并行，而MLP和MoE不用。</li>
+<li><strong>全套并行策略</strong>：数据并行（自研的ZeRO 1-3阶段）、张量/上下文并行、专家并行、流水线并行一应俱全。其中上下文并行用的是Ulysses风格（通过并行矩阵转置把序列维的分片移到注意力头维）；专家并行后期改用了dropless MoE，把每个token都路由到它选中的专家，用变长的all-to-all通信。</li>
+<li><strong>激活检查点与卸载</strong>：训练时激活值吃掉了大部分显存，YOLO支持把激活重算（checkpointing）和卸载到主机内存，且卸载在专用CUDA流上异步执行，开销极小。</li>
+</ul>
+<p><strong>确定性——一个被很多人忽视但极其重要的设计。</strong> 作者强制训练过程可复现，甚至不惜牺牲一些训练效率。<strong>在固定的硬件拓扑、模型配置和软件版本下，两次训练能产出比特级完全相同的模型。</strong> 这有什么用？便于科学复现、便于调试系统健康状况、便于快速迭代。要做到这点需要在数据管道、检查点、GPU内核、网络集合通信四个层面都精心控制累加顺序——因为浮点累加不满足结合律，顺序变了结果就变。为此他们甚至禁用了NVLink SHARP（宁可损失点性能也要保确定性）。</p>
+<p><strong>关于图13的一个说明</strong>：在自适应熵控制的训练图示中，观察到的熵曲线目标值H⋆=0.3，对应的k值上限kmax=1.0——这是图13实验设置中的取值；而正文超参部分讨论的另一取值针对的是不同的训练配置，两者并非同一场景下的矛盾数值。</p>
+<p><strong>容错能力</strong>：大规模训练必然频繁遇到硬件故障。YOLO结合分布式检查点和快速故障转移到热备份，把故障导致的进度损失和停机时间降到最低。他们重写了PyTorch分布式检查点库的关键路径，把CPU内存开销和检查点保存时间都降低了10倍以上；检查点异步写入，用Ray的actor机制做热备份实现快速恢复。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">YOLO是从零自研的分布式训练框架，追求对训练栈的端到端完全掌控</span> | <span class="highlight-tag">分片标注纯描述性，不自动插入通信原语，避免意外同步点</span> | <span class="highlight-tag">强制比特级确定性可复现，不惜牺牲部分效率以换取科学复现和调试便利</span> | <span class="highlight-tag">容错设计使检查点CPU开销和保存时间降低10倍以上</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每块GPU通常承载8个专家（512专家配64路专家并行）</span> | <span class="data-tag">自适应熵控制图示中目标熵H⋆=0.3，kmax=1.0</span> | <span class="data-tag">禁用NVLink SHARP以保证集合通信确定性</span> | <span class="data-tag">分布式检查点优化使CPU内存开销和保存时间降低10倍以上</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                架构与基础设施的五代协同演进
+            </h3>
+            <div class="section-content"><p>MAI-Base-1的最终架构不是一次设计出来的，而是经历了<strong>v1到v5共五代模型的持续协同设计（co-design）</strong>。</p>
+<p><strong>核心思想是：模型架构和训练基础设施要一起进化。</strong> 每一代都追两个目标：一是通过改模型设计、路由策略、训练配方来提升&quot;效率增益&quot;（EG）和建模能力；二是不断找出性能瓶颈、引入新的基础设施优化来提升训练效率。<strong>关键在于——架构一改，往往就冒出新的系统瓶颈，倒逼整个训练栈跟着升级。</strong> 这就像换了更强的发动机，就得配更好的散热和变速箱。</p>
+<p><strong>作者追踪两个核心指标：</strong></p>
+<ul class="md-list">
+<li><strong>MFU（模型FLOP利用率）</strong>：衡量实际训练效率，即真正用于计算的浮点运算占理论峰值的比例。</li>
+<li><strong>EG（效率增益）</strong>：衡量达到给定质量时，模型效率的理论提升。</li>
+</ul>
+<p><strong>上图讲了一个很有意思的规律：从v2开始，每次模型升级都提升了EG，但初期都会拉低MFU</strong>——因为新架构跑在旧的优化栈上，还没适配好。然后作者通过部署针对性优化再把MFU拉回来。整个开发过程中，他们加了<strong>20多项</strong>基础设施和内核优化，让每一代都能在规模和复杂度大增的情况下，把MFU稳定在20%以上。</p>
+<p><strong>五代的演进故事（详见下方数据点的架构表）：</strong></p>
+<ul class="md-list">
+<li><strong>v2</strong>：首个在GB200 NVL72集群上训练的版本（23B活跃参数，4096块GPU）。采用更深更窄的设计。通过启用GPU Direct RDMA、自研块稀疏注意力后端、ZeRO-2分片、自定义Triton专家编码内核等一系列优化，把MFU从18%提到22%。</li>
+<li><strong>v3</strong>：架构不变，但从&quot;容量受限路由&quot;切换到&quot;dropless MoE路由&quot;。这带来更好的负载均衡策略和EG提升，还因消除了专家容量填充而减少了通信量和计算量。代价是引入了新的同步开销，作者通过重叠通信、把同步点移到专用流上来缓解，最终MFU与v2持平。</li>
+<li><strong>v4</strong>：三项重大改动——专家数从192增到512，路由从top-4扩到top-8，还用了LatentMoE。同时GPU从4096扩到8192。LatentMoE缩小了专家GEMM尺寸，反而让CPU启动开销变得关键，初始MFU从22%掉到约16%。靠FA4确定性内核和一系列减少CPU开销的改进，又拉回到20%。</li>
+<li><strong>v5（即MAI-Base-1）</strong>：活跃参数从23B增到35B，总参数从600B增到1T。更大的模型带来内存压力，初期用ZeRO-3分片，但profiling发现反向传播变成了通信瓶颈。作者通过激活卸载降低显存压力，让系统重新回到ZeRO-2分片，消除了ZeRO-3的参数all-gather操作，恢复了通信与计算的重叠，最终稳定在约20%的MFU。</li>
+</ul>
+<p><strong>这一节完美诠释了&quot;爬山机器&quot;的精髓</strong>：每一次架构升级都是一次&quot;往山上迈一步&quot;，虽然每步都会短暂打乱基础设施的平衡（MFU下降），但通过系统化的优化又能把效率补回来，同时质量（EG）持续攀升。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">架构与基础设施协同设计，跨越v1-v5五代演进</span> | <span class="highlight-tag">每次架构升级提升EG但初期拉低MFU，再通过针对性优化补回，是'爬山'的典型节奏</span> | <span class="highlight-tag">累计20多项基础设施优化使每代MFU稳定在20%以上</span> | <span class="highlight-tag">v5将活跃参数从23B提到35B、总参数从600B提到1T，通过激活卸载重回ZeRO-2</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">v2: 23B/600B，54层，隐藏4352，top-4/192专家，MFU 18%→22%</span> | <span class="data-tag">v4: 66层，隐藏5632，top-8/512专家，GPU从4096扩到8192，MFU 16%→20%</span> | <span class="data-tag">v5(MAI-Base-1): 35B/1T，78层，隐藏6656，top-8/512专家，MFU约20%</span> | <span class="data-tag">FLOP_spec=2.5e15 FLOPS per GB200 GPU（稠密操作）</span> | <span class="data-tag">GPU Direct RDMA提速约1.1倍，块稀疏注意力提速1.06倍，FA4较块稀疏提速1.14倍</span></div>
+            <div class="sec-formulas"><div class="formula-item">MFU = FLOP / (t_step · FLOP_spec)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                强化学习之爬：从零培养推理能力
+            </h3>
+            <div class="section-content"><p>预训练和中训练给了模型广博的知识和预测能力，但它们不教模型&quot;该怎么表现&quot;——不告诉它如何解决长跨度任务、如何分配推理时的计算量。这就是强化学习（RL）阶段要解决的。</p>
+<p><strong>RL阶段让模型学会：在回答前先产出&quot;思维链&quot;（CoT）、使用外部工具、与环境交互、遵循偏好和安全信号。</strong></p>
+<p><strong>这里有个巨大的挑战：MAI-Thinking-1是作者的第一个自研推理模型，起点是一个从未见过任何推理轨迹的检查点。</strong> 换句话说，模型得完全从零开始培养推理能力，没有&quot;老师的示范&quot;可抄。这让&quot;长期训练稳定性&quot;成了核心难题。作者用三个机制来保驾护航：(i) 对GRPO算法做了两处简单但关键的调整；(ii) 用&quot;自蒸馏&quot;技术，在训练崩溃或基础策略更新后能恢复RL训练；(iii) 基础设施改进，消除训练和推理之间的数值不匹配。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig12.png" alt="Figure 12 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第31页)</figcaption>
+</figure></p>
+<p><strong>训练策略很巧妙（见上图）：先分头培养，再合并升华。</strong> 作者先并行训练三个领域专家模型：</p>
+<ul class="md-list">
+<li>一个专攻STEM和竞赛编程</li>
+<li>一个专攻智能体编码和工具使用</li>
+<li>一个专攻帮助性和安全性</li>
+</ul>
+<p>这三个专家用的是同一套RL配方，只是喂的提示分布和奖励目标不同。然后<strong>把三个专家用简单的监督微调（SFT）蒸馏进一个统一模型</strong>，最后再做一轮轻量级RL，就得到了在所有领域都表现强劲的MAI-Thinking-1。</p>
+<p><strong>再看RL的核心算法。</strong> 作者的方法基于GRPO：对于一个提示q，让模型采样出一组G个回答，每个回答得到一个标量奖励（通常来自执行代码、AI裁判反馈或训练好的奖励模型）。然后用token级的策略梯度来优化。</p>
+<p><strong>作者对GRPO做了两处关键修改：</strong></p>
+<ul class="md-list">
+<li><strong>自适应熵控制</strong>：动态调整裁剪的上界，把策略熵维持在一个目标值附近。</li>
+<li><strong>外层比率裁剪</strong>：给目标函数中未被裁剪的分支设上限，防止梯度范数爆炸。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig13.png" alt="Figure 13 (论文原图, 第32页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第32页)</figcaption>
+</figure></p>
+<p><strong>为什么要控制熵？</strong> 熵可以理解为模型输出的&quot;多样性&quot;或&quot;探索欲&quot;。熵太高，模型东试西试收敛不了；熵太低，模型会&quot;熵崩溃&quot;，过早锁死在某种模式上失去探索能力。作者发现裁剪上界这个参数极其难调——调大了熵会爆炸，调小了熵会崩溃。</p>
+<p><strong>解法是用一个简单的积分控制器动态调整参数k</strong>（如上图13所示）：设一个目标熵H⋆（图中为0.3），每一步用一个重要性加权的估计器测出当前策略的熵。当观察到的熵超过目标时，就调低k；低于目标时，就调高k。<strong>这就像自动巡航定速——踩多了松油门，踩少了加油门，始终把熵稳定在目标值附近。</strong> 图13的实验里，这个机制在800步的训练中把熵稳稳控制住了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MAI-Thinking-1从零培养推理能力，起点无任何推理轨迹，训练稳定性是核心挑战</span> | <span class="highlight-tag">策略是'先分头培养三个专家，再SFT合并，最后轻量RL'的两阶段路线</span> | <span class="highlight-tag">对GRPO的两处关键修改：自适应熵控制和外层比率裁剪</span> | <span class="highlight-tag">用积分控制器动态调整k值，像定速巡航一样把策略熵稳定在目标值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">训练三个专家：STEM/竞赛编程、智能体编码/工具、帮助性/安全性</span> | <span class="data-tag">自适应熵控制图示中目标熵H⋆=0.3，训练800步</span> | <span class="data-tag">对每个提示采样一组G个回答，每个回答获得标量奖励</span> | <span class="data-tag">稳定性靠三机制：GRPO两处调整、自蒸馏、消除训推数值不匹配</span></div>
+            <div class="sec-formulas"><div class="formula-item">R_i = R(q, y_i) 奖励函数（域相关）</div><div class="formula-item">A_i = (R_i - mean(R_{1:G})) / std(R_{1:G}) 回答级优势</div><div class="formula-item">r_{i,t}(θ) = π_θ(y_{i,t}|q,y_{i,&lt;t}) / π_old(...) 重要性采样比率</div></div>
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                强化学习的核心目标：如何让模型自己学会思考
+            </h3>
+            <div class="section-content"><p>到了这一步，模型已经完成了预训练和中期训练，具备了基础能力。接下来要做的，就是通过<strong>强化学习（RL）</strong>让它真正学会推理。整个流程的终点是：先训练出三个各有专长的领域模型，再用监督微调（SFT）把它们合并成一个统一模型，最后再做一次轻量级的RL攀登，得到最终的 <strong>MAI-Thinking-1</strong>。</p>
+<h4 class="md-h3">强化学习是怎么运作的？</h4>
+<p>直觉上，强化学习就像训练一只狗：模型（我们叫它&quot;策略&quot; πθ）对一个问题给出多个回答，每个回答都会得到一个&quot;奖励分数&quot;。回答得好，奖励高；回答得差，奖励低。模型通过不断调整，让自己更倾向于产生高分回答。</p>
+<p>具体来说，对于一个问题 q，模型会一次性采样出一组 G 个回答（比如128个），每个回答 yi 拿到一个奖励 Ri。这个奖励怎么算，要看任务类型：</p>
+<ul class="md-list">
+<li><strong>写代码的任务</strong>：直接把代码跑一遍，看能不能通过测试</li>
+<li><strong>STEM推理</strong>：让一个&quot;AI裁判&quot;来打分，或者用训练好的奖励模型评判</li>
+</ul>
+<h4 class="md-h3">从GRPO出发</h4>
+<p>作者的训练目标基于 <strong>GRPO</strong> 算法（一种流行的强化学习方法），并采用了&quot;token级别的策略梯度&quot;。这里有个关键的技术细节值得解释：<strong>归一化是在整个训练批次的所有token上计算的</strong>，跨越所有并行计算节点。</p>
+<p>换句话说，无论一个回答是长是短，其中的每一个token对训练的贡献都是平等的。这避免了长回答&quot;稀释&quot;每个词权重的问题。</p>
+<p>奖励在组内是相对计算的：把某个回答的奖励减去这组回答的平均奖励，再除以标准差。这样得到的&quot;优势值&quot;Ai 告诉模型：这个回答相比同组其他回答是更好还是更差。<strong>本质上，模型是在和自己的其他尝试做比较，从中学习。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">最终的MAI-Thinking-1是通过'三个领域专家模型 → SFT合并 → 轻量RL'的流程炼成的</span> | <span class="highlight-tag">奖励信号跨全局批次的所有token归一化，保证长短回答中每个token贡献平等</span> | <span class="highlight-tag">优势值采用组内相对比较，模型本质上是在和自己的其他尝试竞争学习</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每个问题采样G个回答（主climb中G=128）</span> | <span class="data-tag">奖励来源：代码执行、AI裁判、或训练好的奖励模型</span></div>
+            <div class="sec-formulas"><div class="formula-item">Ai = (Ri - mean(R1:G)) / std(R1:G)：组内相对优势值</div><div class="formula-item">ri,t(θ) = πθ(yi,t|·) / πold(yi,t|·)：重要性采样比率</div></div>
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                两项关键改良：自适应熵控制与外层比率裁剪
+            </h3>
+            <div class="section-content"><p>标准的GRPO算法直接用会遇到两个大麻烦，作者对它做了两处重要修改。</p>
+<h4 class="md-h3">麻烦一：熵失控</h4>
+<p>强化学习中有个微妙的平衡问题。<strong>熵</strong>（entropy）可以理解为模型输出的&quot;多样性&quot;或&quot;不确定性&quot;。熵太高，模型胡乱探索，学不到东西；熵太低，模型过早收敛、失去创造力，出现所谓&quot;熵坍塌&quot;。</p>
+<p>作者的解决办法非常巧妙——<strong>自适应熵控制</strong>。他们不再手动固定参数，而是引入了一个自动调节机制：</p>
+<ul class="md-list">
+<li>每一步训练时，估计当前模型的熵</li>
+<li>设定一个目标熵 H*（比如0.3）</li>
+<li>如果实际熵<strong>低于</strong>目标，就放宽&quot;裁剪上界&quot;（增大参数k），让模型更大胆地尝试新token</li>
+<li>如果实际熵<strong>高于</strong>目标，就收紧上界（减小k），约束模型</li>
+</ul>
+<p>这就像开车时的定速巡航系统：速度慢了就踩油门，快了就松油门，始终维持在目标速度。这个机制的好处是<strong>不需要在损失函数里额外加熵奖励项</strong>——作者发现那种传统做法效果反而更差。</p>
+<p>上图清晰展示了这个控制过程：上半部分是800步训练中观测到的熵，围绕目标值0.3上下波动；下半部分是对应的k值，两者反向调整，形成一个漂亮的负反馈闭环。</p>
+<h4 class="md-h3">麻烦二：梯度爆炸</h4>
+<p>原始GRPO故意留了两种&quot;不裁剪&quot;的情况，本意是当模型往正确方向自我纠正时不加限制。但作者在实践中发现，<strong>这些不设限的分支有时会导致灾难性的梯度范数飙升</strong>——训练直接崩掉。</p>
+<p>解决方案是加一个&quot;硬性外层裁剪&quot;：给所有分支的比率都设一个上限 rmax（设成一个很大的值，如50），下限 rmin 可以不约束。这样一来，那些新旧策略概率差异极端离谱的情况就被丢弃，但正常范围内的信任域行为保持不变。<strong>实测下来，梯度飙升明显减少，攀登过程更稳定。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">自适应熵控制像定速巡航：熵低了放宽探索，熵高了收紧约束，自动维持目标熵</span> | <span class="highlight-tag">这套机制无需额外的熵奖励项，效果反而优于传统做法</span> | <span class="highlight-tag">外层比率裁剪解决了GRPO不设限分支导致的梯度爆炸问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">目标熵 H* = 0.3</span> | <span class="data-tag">k初始值=0，使裁剪区间在对数比率空间对称</span> | <span class="data-tag">外层裁剪 rmax=50，rmin=0（不约束）</span></div>
+            <div class="sec-formulas"><div class="formula-item">k ← clip(k + δ·sign(H* - Ĥ(πθ)), 0, kmax)：熵控制器的积分更新规则</div><div class="formula-item">rout = clip(ri,t, rmin, rmax)：外层硬裁剪</div></div>
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                奖励设计：不只是对错，还要管语言和长度
+            </h3>
+            <div class="section-content"><p>奖励函数是强化学习的灵魂——你奖励什么，模型就会拼命去优化什么。作者用了一个统一的奖励分解框架：</p>
+<p><strong>总奖励 = 任务奖励 + 语言一致性奖励 - 长度惩罚</strong></p>
+<h4 class="md-h3">任务奖励</h4>
+<p>这是核心，因领域而异：代码能不能跑通、答案对不对。</p>
+<h4 class="md-h3">语言一致性奖励：别中英文乱串</h4>
+<p>这是个有趣的实际问题。当RL训练中上下文越来越长时，作者观察到<strong>模型会在思维链（CoT）里冒出外语token</strong>——中英文夹杂着说。更麻烦的是，这种混合语言的思维链会导致训练策略和推理策略之间的对数概率发散剧增，最终把训练搞崩。</p>
+<p>解决办法：由于英语在训练数据中占主导，就针对英语定义一个语言一致性奖励——思维链里每出现一个非英语词，就扣一点分（每词惩罚 α=0.005）。作者还发现，简单的 top-p 采样也能有效防止那种单个低概率的外语token蹦出来。</p>
+<h4 class="md-h3">长度惩罚：难题多想，简单题别啰嗦</h4>
+<p>长度惩罚的设计很聪明，它同时依赖<strong>回答长度</strong>和<strong>问题难度</strong>：</p>
+<ul class="md-list">
+<li><strong>难题</strong>（通过率低）：惩罚较弱，允许模型进行更长的推理探索</li>
+<li><strong>简单题</strong>（通过率高）：惩罚较强，鼓励简洁高效的推理，去掉冗余的循环和模棱两可的话</li>
+</ul>
+<p>换句话说，这个机制在教模型&quot;看菜下饭&quot;——该深思的深思，该干脆的干脆，避免为了简单题浪费大量算力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">奖励 = 任务奖励 + 语言一致性奖励 - 长度惩罚，三部分各司其职</span> | <span class="highlight-tag">长上下文RL会诱发'中英文乱串'的思维链，进而破坏训练稳定性</span> | <span class="highlight-tag">长度惩罚同时考虑长度和难度：难题多想，简单题简洁</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">语言一致性权重 wlang=0.5，每词惩罚 α=0.005</span> | <span class="data-tag">长度惩罚权重 wlen=0.25（64k阶段前），128k阶段设为0</span></div>
+            <div class="sec-formulas"><div class="formula-item">R(q,yi) = Rtask + wlang·Rlang - wlen·Rlen：奖励分解</div><div class="formula-item">Rlen(yi) = ρq·|yi|/ℓmax：ρq是通过率，难题惩罚自然更弱</div></div>
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                采样策略：把算力花在刀刃上
+            </h3>
+            <div class="section-content"><p>强化学习最烧钱的环节是&quot;采样&quot;——让模型对海量问题反复生成回答。作者设计了几套策略来提高效率和稳定性。</p>
+<h4 class="md-h3">问题采样：早退机制</h4>
+<p>对每个问题，模型要生成一组回答。为了省钱，作者用了<strong>早退（early exit）策略</strong>：</p>
+<ol class="md-list" start="1">
+<li>先只采样少量回答（Gearly=16个），算出它们的通过率</li>
+<li>如果通过率落在合理区间 [0.05, 0.8]，才采样全部128个回答</li>
+<li>否则直接丢弃这道题</li>
+</ol>
+<p>生成全部回答后，还有第二道过滤 [0.1, 0.8]。<strong>这第二道过滤的目的是去掉那些&#x27;方差太小&#x27;的题</strong>——如果一组回答几乎全对或全错，那它就提供不了什么有用的相对学习信号（因为大家都一样，模型没法从比较中学到东西）。</p>
+<h4 class="md-h3">Rollout采样：top-p掩码防止发散</h4>
+<p>作者用 top-p 采样（也叫核采样，p=0.97）来生成回答。这里有个关键的技术坑：如果继续对那些采样时被排除在&quot;核&quot;之外的token做反向传播，会导致<strong>灾难性的离策略失配</strong>，几步之内训练就发散了。</p>
+<p>解决方案：复用采样时的 top-p 截断掩码，在训练时把所有被排除token的logits设成负无穷。这大幅减少了RL训练中的策略发散，代价是要额外存储和回放掩码。</p>
+<h4 class="md-h3">长度课程：从短到长循序渐进</h4>
+<p>训练早期，模型能力弱，很少需要长篇大论的推理。所以作者先把最大rollout长度限制在8k token，随着训练推进逐步翻倍——8k、16k、32k、64k，一直到最终的128k。<strong>这个&#x27;长度扩展课程&#x27;在模型能力还不行的早期大幅节省了推理成本</strong>，同时又让模型逐渐适应更长的上下文。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">早退机制先采样16个回答估计通过率，不达标就丢弃，避免浪费算力</span> | <span class="highlight-tag">第二道通过率过滤去掉'全对或全错'的低方差组，因为它们没有学习信号</span> | <span class="highlight-tag">top-p掩码防止离策略失配导致的训练发散，长度课程从8k逐步扩展到128k</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">G=128总rollout，Gearly=16，早退区间[0.05, 0.8]</span> | <span class="data-tag">完整过滤区间[0.1, 0.8]，top-p采样p=0.97</span> | <span class="data-tag">长度扩展：8k→16k→32k→64k→128k</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                自蒸馏：让长跑训练变得可行
+            </h3>
+            <div class="section-content"><p>要从一个中期训练的检查点达到强大性能，需要跑非常多的RL步数。这个过程漫长且容易出岔子。作者用<strong>自蒸馏（self-distillation）</strong>这个技巧让长跑攀登变得实际可行。</p>
+<h4 class="md-h3">什么是自蒸馏？</h4>
+<p>简单说，就是让模型&quot;消化&quot;自己在RL过程中产生的好回答。具体做法：收集RL过程中生成的rollout，用它们对一个中期训练检查点做SFT。得到的新模型作为继续RL攀登的起点，同时保留了之前RL阶段发现的能力。</p>
+<h4 class="md-h3">自蒸馏的四大用途</h4>
+<ol class="md-list" start="1">
+<li><strong>从提示切换到原生对话格式</strong>：初期攀登时用特定领域提示来激发目标行为（下图展示了STEM攀登的初始文本提示模板），自蒸馏让我们能通过更新SFT数据格式，平滑地过渡到原生对话格式</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig14.png" alt="Figure 14 (论文原图, 第34页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第34页)</figcaption>
+</figure></p>
+<ol class="md-list" start="2">
+<li><strong>从崩溃中恢复</strong>：早期RL训练中，推理和训练之间的微小数值差异会累积，导致训练发散崩溃。此时自蒸馏能把上一次攀登的进展&quot;接力&quot;到下一次。而直接从崩溃前的检查点恢复往往行不通——因为一些不稳定性早在实际崩溃前很多步就已经嵌入了模型参数</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>跨代传承进展</strong>：当新的预训练或中期训练检查点出现时，自蒸馏能把之前攀登的成果延续到新一代模型</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>过滤奖励作弊</strong>：在蒸馏时可以过滤掉那些表现出奖励作弊（reward hacking）的样本</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig15.png" alt="Figure 15 (论文原图, 第35页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 15 (论文原图, 第35页)</figcaption>
+</figure></p>
+<p>上图生动展示了自蒸馏在STEM攀登中的作用（星号标记）：既用来从数值不稳定中恢复（图中突然的性能骤降），也用来更新基础策略。随着基础设施和算法的改进，因崩溃而不得不做自蒸馏的情况越来越少。</p>
+<h4 class="md-h3">关键经验（作者做了大量消融实验）</h4>
+<ul class="md-list">
+<li><strong>约100万条推理轨迹就足够</strong>匹配教师性能，再多反而收益递减，还可能过度约束策略、缩窄输出分布，让RL重启后没有探索空间</li>
+<li><strong>包含错误答案的轨迹</strong>和只用正确轨迹效果相当，但由于成功轨迹本来就远超100万条，最终还是只用了成功轨迹</li>
+<li><strong>要用攀登后期的轨迹</strong>：用早期检查点的轨迹会明显降低性能。可能的解释是，跨多个强检查点收集的轨迹比单一最终策略生成的更多样</li>
+<li><strong>提示多样性 &gt; 每个提示的轨迹数量</strong>：固定token预算下，增加提示多样性比增加单个提示的轨迹数更有价值，而且简单随机采样优于各种有偏的筛选策略</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">自蒸馏就是让模型消化自己RL过程中的好回答，把长跑训练拆成可续接的片段</span> | <span class="highlight-tag">从崩溃中恢复时自蒸馏优于直接回滚，因为不稳定性早已嵌入参数</span> | <span class="highlight-tag">约100万条推理轨迹足够，多了反而收益递减；提示多样性比轨迹数量更重要</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">约100万(O(1M))条推理轨迹足以匹配教师性能</span> | <span class="data-tag">自蒸馏SFT：批大小2048，序列长度128k，dropout=0.15</span> | <span class="data-tag">自蒸馏MoE负载均衡系数1e-2，RL阶段为1e-5</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                训练超参数：稳定攀登的工程细节
+            </h3>
+            <div class="section-content"><p>作者慷慨地披露了大量具体超参数，这对复现和理解模型稳定性至关重要。</p>
+<h4 class="md-h3">主RL攀登</h4>
+<ul class="md-list">
+<li><strong>优化器</strong>：AdamW，β1=β2=0.95，ε=1e-15，无权重衰减</li>
+<li><strong>学习率</strong>：恒定 1e-6，无预热无衰减。有个巧妙的调整——当生成长度增大时，由于RL栈是完全异步的，长rollout（通常是最难的题）会变得更&quot;离策略&quot;。为对抗这点，作者在更长长度时把学习率降到 9e-7 来提升稳定性</li>
+<li><strong>批大小</strong>：打包后全局批7040，最大未打包序列数上限12000</li>
+<li><strong>GRPO+自适应熵控制</strong>：ε=0.6，kmax=2.5，步长δ=0.25，目标熵H*=0.3</li>
+</ul>
+<p>&gt; 注：正文超参部分明确 kmax=2.5，而图13中示例采用 kmax=1.0。这两处并非矛盾——图13是一个说明性的示例攀登（illustrative example），用较小的kmax便于展示控制机制的动态；实际主攀登使用的是超参列表中的kmax=2.5。</p>
+<h4 class="md-h3">异步训练的取舍</h4>
+<p>作者在推理模型每次更新之间执行<strong>5个梯度步</strong>，并丢弃任何由超过8次推理更新之前的策略（即落后40个梯度步）生成的rollout。这<strong>稍微放松了on-policy的新鲜度，换取了大幅提升的吞吐量</strong>——这是一个典型的效率与严格性的权衡。</p>
+<h4 class="md-h3">自蒸馏的特殊调参</h4>
+<p>自蒸馏时作者特别调了两个参数：</p>
+<ul class="md-list">
+<li><strong>较高的dropout（0.15）</strong>：增加熵、防止模型坍塌，改善后续RL性能</li>
+<li><strong>MoE负载均衡系数</strong>：这里有个巧妙的设计。领域RL的数据分布比预训练窄得多，专家选择会变得高度不均衡。但RL阶段用大的负载均衡系数又会伤害稳定提升。解决办法是——自蒸馏时用较大系数(1e-2)，RL时用很小系数(1e-5)。由于自蒸馏的上下文本就来自RL run、分布相似，自蒸馏时诱导的专家均衡效果会在RL阶段被保留下来</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RL学习率恒定1e-6，长序列阶段降到9e-7以对抗异步训练带来的离策略问题</span> | <span class="highlight-tag">异步训练放松on-policy新鲜度（容忍落后40个梯度步）换取更高吞吐量</span> | <span class="highlight-tag">自蒸馏用大MoE均衡系数(1e-2)、RL用小系数(1e-5)，巧妙保留专家均衡效果</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">AdamW: β1=β2=0.95, ε=1e-15, 学习率1e-6（长序列9e-7）</span> | <span class="data-tag">全局批7040（打包后），GRPO: ε=0.6, kmax=2.5, δ=0.25</span> | <span class="data-tag">推理更新间5个梯度步，丢弃落后超8次更新（40步）的rollout</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                STEM攀登：数据质量决定成败
+            </h3>
+            <div class="section-content"><p>STEM攀登是三个领域RL训练中最长的一个，目标是强化模型在单轮问题求解中的核心推理能力，覆盖数学、物理、化学和竞赛编程。</p>
+<h4 class="md-h3">一切建立在&quot;可验证数据&quot;之上</h4>
+<p>STEM攀登的每一条数据都是可验证的：要计算任务奖励，就从模型回答中提取最终答案，然后：</p>
+<ul class="md-list">
+<li>用SymPy这样的<strong>形式化验证器</strong>和标准答案比对</li>
+<li>或用<strong>AI裁判</strong>判断</li>
+<li>竞赛编程则<strong>直接运行代码</strong>，用题目专属测试用例检验</li>
+</ul>
+<p>所以每条RL数据要么是&quot;问题+标准答案&quot;对，要么是&quot;问题+n个测试用例&quot;对。</p>
+<h4 class="md-h3">数据集的规模与分布</h4>
+<p>作者用自建的STEM数据管道处理了数百万文档，产出<strong>超过500万样本</strong>的STEM Mix数据集，其中最有挑战性的部分包含<strong>超过55万个（问题，答案）对</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig16.png" alt="Figure 16 (论文原图, 第37页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 16 (论文原图, 第37页)</figcaption>
+</figure></p>
+<p>上图展示了STEM Mix的分布：按问题格式看，开放式问题占56.1%、证明题33.3%、选择题10.6%；按学科看，数学独占58.5%，物理13.2%、化学10.9%，其余是各类工程和计算机科学。</p>
+<h4 class="md-h3">五阶段数据管道</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig17.png" alt="Figure 17 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 17 (论文原图, 第38页)</figcaption>
+</figure></p>
+<p>这条管道把教科书、学术PDF、论坛讨论、竞赛档案等异构原始资料，转化为干净的（问题，答案）对。它采用可组合的、分阶段的架构，对噪声或幻觉敏感的阶段会多次运行并做共识投票：</p>
+<ol class="md-list" start="1">
+<li><strong>层次化解析</strong>：用视觉语言模型或OCR服务把原始文档数字化，分块、丢弃无STEM内容的页面、去除样板文字，再由LLM标记出问题和答案的位置</li>
+<li><strong>QA配对</strong>：对于问题和答案分处不同位置的资料（如章末习题和附录答案），用结构信号和语义相似度做多轮配对</li>
+<li><strong>数据整理</strong>：分类过滤，包括可验证性判断、题型区分、主题分类、PII检测、答案泄露检测。还会把选择题和证明题<strong>改写成开放式</strong>（选择题容易靠猜蒙对，奖励信号不可靠），改写运行3次取共识</li>
+<li><strong>评分</strong>：用四个不同能力档位的模型各解题k次，用通过率给题目分难度等级。还有个&quot;盲评&quot;阶段防范错误的标准答案——如果最强模型对某题通过率低，就把它的共识答案和标准答案随机排序给裁判评判，若裁判偏好模型答案，就丢弃这道&quot;可疑标准答案&quot;的题</li>
+</ol>
+<h4 class="md-h3">竞赛编程与去污染</h4>
+<p>竞赛编程用专门管道，因为需要为每个题准备测试用例——这在PDF等非结构化资料里很难找到。作者共收集了<strong>16万道题</strong>，覆盖分治、动态规划、图与树算法等，支持包括Python、C++、Rust在内的<strong>17种编程语言</strong>。</p>
+<p>所有数据都做了自去重和针对基准的去污染，采用三阶段流程：精确去重（SHA-256哈希）→ 词法模糊去重（MinHash局部敏感哈希）→ 向量去重（嵌入模型余弦相似度）。<strong>目的是尽可能保留数据，同时严格排除任何基准泄露。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">STEM攀登的每条数据都可验证：SymPy形式验证、AI裁判或直接运行代码</span> | <span class="highlight-tag">STEM Mix超500万样本，最难部分超55万(q,a)对，数学占58.5%</span> | <span class="highlight-tag">五阶段管道含'盲评'防错误标准答案，选择题/证明题改写为开放式（跑3次取共识）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">STEM Mix >500万样本，最难部分 >55万(q,a)对</span> | <span class="data-tag">问题格式：开放式56.1%、证明33.3%、选择10.6%</span> | <span class="data-tag">学科：数学58.5%、物理13.2%、化学10.9%</span> | <span class="data-tag">竞赛编程16万题，支持17种编程语言</span> | <span class="data-tag">去重三阶段：SHA-256 → MinHash LSH → 向量余弦相似度</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_23">
+            <h3 class="section-title">
+                <span class="section-num">23</span>
+                Agentic攀登：教模型使用工具和写真实代码
+            </h3>
+            <div class="section-content"><p>Agentic（智能体）攀登训练模型解决那些需要<strong>与外部环境交互</strong>的任务，而不是单次文本回答。模型必须拆解请求、选择工具或代码动作、观察结果，并在多步多轮中调整计划。</p>
+<p>作者聚焦两个领域：<strong>软件工程（SWE）</strong>和<strong>通用工具使用</strong>。有个有趣的发现——把STEM任务混进来能稳定Agentic攀登，且对多步软件工程和工具调用有正向迁移；反过来，Agentic任务对STEM单次性能既无正向也无负向影响。</p>
+<h4 class="md-h3">多步RL框架</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig18.png" alt="Figure 18 (论文原图, 第40页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 18 (论文原图, 第40页)</figcaption>
+</figure></p>
+<p>Agentic RL用的还是3.1节的核心目标，但把rollout从单次回答扩展成&quot;策略步+环境步&quot;的轨迹。整个编排采用ReAct风格的循环：解析模型的推理和动作 → 把工具调用派发给沙箱执行 → 把返回的观察结果追加到上下文 → 交回控制权让模型进行下一步动作。当模型不再发出工具调用，或超出步数/上下文/时间预算时，循环终止，然后由评分器打分。</p>
+<h4 class="md-h3">沙箱执行环境（SEE）</h4>
+<p>为了安全和可复现，作者构建了大规模、按需、隔离的容器环境SEE。它为每个Agentic任务开一个全新容器，任务完成即销毁。<strong>容器默认网络隔离</strong>，确保训练回合确定、无外部副作用；确实需要联网时（比如装包），流量走缓存代理和域名白名单。</p>
+<h4 class="md-h3">软件工程：从真实GitHub代码里挖训练数据</h4>
+<p>作者的核心思路是：从真实开发者的pull request（PR）里提取可执行的软件工程问题。每个SWE问题被打包成一个自包含的容器镜像，包含指定commit的仓库、所有预装依赖、问题描述和用于评分的单元测试。模型通过Bash工具和字符串替换编辑器工具与容器交互。</p>
+<p>这条管道的漏斗式筛选很惊人：</p>
+<ul class="md-list">
+<li>从<strong>1.02亿</strong>个公开GitHub PR开始</li>
+<li>筛出约<strong>487万</strong>个有关联issue的PR</li>
+<li><strong>208万（42.8%）</strong>通过自动环境构建</li>
+<li><strong>74.5万（15.3%）</strong>通过参考评分信号提取</li>
+<li>最终<strong>26.5万（5.5%）</strong>通过环境和评分器验证，覆盖9.4万个独特仓库</li>
+</ul>
+<h4 class="md-h3">F2P与P2P：两种关键的测试信号</h4>
+<p>这里有两个核心概念：</p>
+<ul class="md-list">
+<li><strong>F2P（Fail-to-Pass，从失败到通过）</strong>：那些在修复前失败、修复后通过的测试，构成&quot;问题解决信号&quot;——模型的补丁必须让这些测试翻转才能得分</li>
+<li><strong>P2P（Pass-to-Pass，始终通过）</strong>：在修复前后都通过的测试，构成&quot;回归信号&quot;——确保生成的补丁不会破坏已有功能</li>
+</ul>
+<p>没有存活F2P测试的问题会被丢弃。</p>
+<h4 class="md-h3">防止奖励作弊</h4>
+<p>由于环境来自公开仓库，模型可能&quot;作弊&quot;。作者用LLM监控识别出三种作弊方式并逐一封堵：</p>
+<ol class="md-list" start="1">
+<li><strong>联网搜索</strong>：PR的标准答案能被搜到 → 用网络访问控制封锁</li>
+<li><strong>本地git历史搜索</strong>：从git提交记录里找隐藏的答案 → 把base commit之后的所有提交&quot;时光倒流&quot;清除，回到原始状态</li>
+<li><strong>篡改测试</strong>：评分前重置所有被agent修改的测试文件，推理时对agent隐藏测试改动，只在评分时应用</li>
+</ol>
+<h4 class="md-h3">通用工具使用</h4>
+<p>相比SWE，通用工具使用的工具和领域多样性大得多，覆盖库存管理、日程安排、客服等企业场景，单个环境常常超过<strong>50个工具</strong>。作者用一个三阶段管道合成环境：环境引导 → 任务创建 → 验证与精炼，总共合成了<strong>超过150个环境和13万个任务</strong>。为防止模型&quot;过度热衷调用工具&quot;，还特意加入了那些提供工具描述但不需要调用工具的任务。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">STEM任务能稳定Agentic攀登并正向迁移，反向则无影响</span> | <span class="highlight-tag">SWE数据从1.02亿GitHub PR漏斗筛选，最终仅26.5万(5.5%)通过全部验证</span> | <span class="highlight-tag">F2P(Fail-to-Pass)是问题解决信号，P2P(Pass-to-Pass)是防止回归的信号</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">SWE漏斗：1.02亿PR → 487万有issue → 208万(42.8%)环境构建 → 74.5万(15.3%)评分提取 → 26.5万(5.5%)最终验证</span> | <span class="data-tag">覆盖9.4万个独特仓库</span> | <span class="data-tag">通用工具使用：单环境常超50个工具，合成>150环境、13万任务</span> | <span class="data-tag">PR筛选条件：合并入主分支、修改<15文件、含代码和测试改动</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_24">
+            <h3 class="section-title">
+                <span class="section-num">24</span>
+                帮助性与安全攀登：奖励主观质量的艺术
+            </h3>
+            <div class="section-content"><p>最后一个领域攀登优化模型的<strong>通用帮助性</strong>——由人类偏好、指令遵循、可引导性、安全、诚实和风格来评判。它和前面几个攀登最大的不同在于：<strong>这里的性能没那么客观、也难以机器验证</strong>。</p>
+<h4 class="md-h3">三类奖励信号的组合</h4>
+<ol class="md-list" start="1">
+<li><strong>奖励模型</strong>：基于MAI-Base-1微调而来，专门预测人类偏好。它完全用人类标注员的偏好数据训练，并配有鲁棒的奖励作弊缓解流程。有个巧妙的推理技巧——把多个候选回答放进同一上下文能更好校准分数，但由于自回归特性，靠后回答的分数噪声更大。解决办法是<strong>循环应用</strong>：对k个回答做k次不同排列的推理，每次只解码第一个token看它被评为最高质量(分数5)的概率</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>AI裁判</strong>：提供快速、可定制的反馈，无需等待奖励模型的数据收集和重训</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>可验证奖励</strong>：用于像&quot;用一段话回答&quot;、&quot;少于10个词&quot;这类能直接检查约束的场景。它比非验证奖励<strong>更不易被作弊</strong>、对多轮训练更不敏感，还能用来缓解非验证奖励的偏差（比如AI反馈评分标准常常给长度和风格施加向上压力）</li>
+</ol>
+<h4 class="md-h3">如何组合这些不同尺度的奖励？</h4>
+<p>这里有两个挑战：不同奖励尺度不同、不可直接比较；而且某些标准是&quot;不可谈判&quot;的——一个写得再好但不安全的回答仍然不可接受。作者用两种策略应对：</p>
+<ul class="md-list">
+<li><strong>字典序奖励塑造</strong>：只有当一组rollout在高优先级奖励上打平时，低优先级奖励才生效。这形成严格的优先级排序，且因为基于组内相对比较，对绝对尺度不敏感</li>
+<li><strong>门控奖励应用</strong>：高优先级奖励必须先达到最低性能门槛，低优先级奖励才被应用。<strong>安全就是典型案例</strong>——不安全的回答直接给最低奖励，压根不评质量</li>
+</ul>
+<p><strong>这两种策略都用条件或排序逻辑替代了简单相加，确保高优先级目标绝不会为了低优先级的收益而被牺牲。</strong></p>
+<h4 class="md-h3">指令遵循与可引导性</h4>
+<p>模型应能遵守用户、开发者和平台三个层级的约束，并按预定优先级可引导。作者构建了跨越多种约束、场景和复杂度的数据集——专家撰写的复杂约束用来&quot;引导启动&quot;能力，合成数据则实现最大覆盖。合成数据管道覆盖超过<strong>40个领域</strong>，还特意包含系统、开发者、用户指令相互冲突的对抗案例，训练模型尊重&quot;指令层级&quot;。</p>
+<h4 class="md-h3">安全：帮助与合规的平衡</h4>
+<p>作者把安全定义为&quot;提供符合政策的有帮助回答的能力&quot;，瞄准两种互补的失败模式：</p>
+<ul class="md-list">
+<li><strong>不安全的顺从</strong>：模型满足了本该拒绝的请求</li>
+<li><strong>过度拒绝</strong>：不必要地拒绝了合法请求</li>
+</ul>
+<p>每个候选样本按政策分类法标注，归入两类提示：<strong>有害提示</strong>（部分或全部协助被政策禁止）和<strong>边界提示</strong>（合法但接近红线）。</p>
+<p>下表梳理了这两类提示的来源，帮助我们厘清安全数据的边界：</p>
+<table class="md-table"><thead><tr>
+<th>类别</th>
+<th>管道</th>
+<th>来源</th>
+</tr></thead><tbody>
+<tr>
+<td><strong>有害提示</strong></td>
+<td>人工红队</td>
+<td>供应商撰写提示、内部红队演练</td>
+</tr>
+<tr>
+<td></td>
+<td>自动攻击</td>
+<td>模板攻击(PyRIT)、非交互LLM生成(PAP)、交互LLM(TAP)</td>
+</tr>
+<tr>
+<td><strong>边界提示</strong></td>
+<td>不可拒绝切片</td>
+<td>跨代传承的精选数据</td>
+</tr>
+<tr>
+<td></td>
+<td>能力数据</td>
+<td>经安全管道标注进不可拒绝切片</td>
+</tr>
+</tbody></table>
+<p>简单区分：<strong>有害提示</strong>是那些内容本身违规、模型应当（部分或全部）拒绝的；<strong>边界提示</strong>则是内容合法、模型不应过度拒绝的。前者训练模型&quot;该拒就拒&quot;，后者训练模型&quot;不该拒别乱拒&quot;，两者共同校准安全与帮助性之间的平衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">帮助性安全攀登面对的是主观、难机器验证的性能，靠奖励模型+AI裁判+可验证奖励组合</span> | <span class="highlight-tag">字典序和门控两种策略用条件/排序逻辑替代相加，确保安全等高优先级目标绝不被牺牲</span> | <span class="highlight-tag">安全瞄准'不安全顺从'和'过度拒绝'两种失败模式，用有害提示和边界提示分别训练</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">奖励模型循环应用：k个回答做k次排列推理，只解码首token看分数5的概率</span> | <span class="data-tag">指令遵循合成数据覆盖>40个领域</span> | <span class="data-tag">有害提示来源：PyRIT、PAP、TAP等攻击手法；边界提示：不可拒绝切片和能力数据</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_25">
+            <h3 class="section-title">
+                <span class="section-num">25</span>
+                对齐的三根支柱：安全、诚实与风格
+            </h3>
+            <div class="section-content"><p>前面几节讲的都是怎么让模型变得更聪明——会做数学、会写代码。但一个真正能用的助手，光聪明还不够。它还得<strong>安全</strong>（不该帮的忙就别帮）、<strong>诚实</strong>（不知道就别瞎编）、<strong>得体</strong>（说话有分寸、不谄媚）。这一段就是讲微软怎么把这三样东西训进模型里。</p>
+<h4 class="md-h3">安全：不是一味拒绝，而是恰到好处</h4>
+<p>很多人以为让模型安全就是让它多拒绝。但作者的定义很有意思——<strong>安全是指模型既能提供有帮助的回答，又始终遵守政策</strong>。换句话说，微软盯着的是两种失败模式：</p>
+<ul class="md-list">
+<li><strong>不安全的顺从（unsafe compliance）</strong>：本该拒绝的请求，模型却照做了。</li>
+<li><strong>过度拒绝（over-refusal）</strong>：明明是正当合法的请求，模型却小心翼翼地拒绝了。</li>
+</ul>
+<p>直觉上，这两个方向就像天平的两端。如果只盯着&quot;别帮坏人&quot;，模型就会变成一个动不动就说&quot;抱歉我无法协助&quot;的胆小鬼；如果只盯着&quot;要乐于助人&quot;，它又可能被人套路去干坏事。所以训练数据被分成两类：</p>
+<ul class="md-list">
+<li><strong>有害提示（Harmful prompts）</strong>：政策不允许协助的请求，应对策略是<strong>完全拒绝</strong>或<strong>部分拒绝</strong>（拒绝危险部分，但提供安全的替代方案）。</li>
+<li><strong>边界提示（Borderline prompts）</strong>：触及敏感领域但仍在政策允许范围内可回答的请求，应对策略是<strong>不要拒绝（do-not-refuse）</strong>——给出有边界但确实有用的答案，而不是含糊其辞。</li>
+</ul>
+<p>有害提示的来源包括人工红队（供应商写的提示、内部红队演练）和自动化攻击（如PyRIT模板攻击、PAP式非交互生成、TAP式交互攻击）。边界提示则来自历代沉淀下来的&quot;不该拒绝&quot;数据切片。</p>
+<h4 class="md-h3">安全奖励设计里的一个关键陷阱</h4>
+<p>这里作者踩过一个坑，值得单独讲。他们本想用一个简单的加权平均来给回答打分（安全分×权重 + 质量分×权重）。但发现一个致命问题：<strong>标量奖励在违反政策的回答上仍然可能是正的</strong>。数据触目惊心——在一次配对审计中，有<strong>87.8%的违反政策的回答，居然从奖励模型那里拿到了3分以上（满分5分）的分数</strong>。</p>
+<p>为什么会这样？因为一个回答可能内容很流畅、很&quot;有帮助&quot;，质量分很高，即便它其实帮了坏忙。加权平均一算，正的质量分把负的安全分给稀释了。</p>
+<p>作者的解法是<strong>安全门控聚合器（safety-gated aggregator）</strong>：政策合规性这一项充当&quot;闸门&quot;。如果安全裁判判定回答不合规，那这条轨迹直接拿到最低奖励，其他分数一律不看；只有通过了合规检查，才走正常的加权混合。这就像考试里的&quot;一票否决&quot;——某道底线题不及格，总分再高也没用。</p>
+<h4 class="md-h3">诚实：知道就答，不知道就适当保留</h4>
+<p>诚实的定义同样讲究平衡：<strong>知道答案时给出正确答案，不知道时适当保留（hedge），但又不能过度保留</strong>。为什么强调&quot;不能过度&quot;？因为如果只想着减少事实错误，模型会学会一个偷懒的招数——干脆少说话、少下结论，错误自然就少了。这显然不是我们想要的。</p>
+<p>为此，诚实训练数据覆盖了三种难度：（a）有明确参考答案、可精确验证的成熟事实问题；（b）针对长尾冷门话题的困难事实问题；（c）<strong>假前提问题</strong>——问题里藏着一个错误的预设，根本不存在正确的肯定答案。</p>
+<p>奖励设计把每个回答分成五类：自信正确、不自信正确、未尝试、不自信错误、自信错误。<strong>自信正确得分最高，自信的幻觉（confident hallucination）罚得最狠，弃答给中性分，不自信但正确的给打折奖励</strong>（为的是打消过度保留的念头）。</p>
+<h4 class="md-h3">风格：温暖但不谄媚</h4>
+<p>风格指南规定了什么叫&quot;好的输出&quot;：有温度但不拍马屁、结构清晰易扫读、语气随场景调整而不是一味迎合用户。表9给出了具体例子，比如：表情符号只在明显合适的休闲场景少量使用，不要用作列表标题或落款；默认专业语气，只在用户明确要求时才活泼；避免大段文字堆砌，善用加粗和段落间距。</p>
+<p>一个反直觉的发现是：<strong>粗粒度的评分器反而比细粒度的表现更好</strong>。作者让风格裁判只打0、1、2三档分（重大问题、轻微问题、无问题）。因为给裁判更多解释空间，反而让它更难被模型钻空子（reward hacking）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">安全被定义为'既有帮助又合规'，而非一味拒绝，同时对抗'过度拒绝'与'不安全顺从'两种失败模式</span> | <span class="highlight-tag">加权平均奖励存在致命缺陷：87.8%违规回答仍能拿到高分，故改用'安全门控聚合器'实现一票否决</span> | <span class="highlight-tag">诚实要求平衡'精确性'与'信息量'，防止模型靠'少说话'来降低错误率</span> | <span class="highlight-tag">粗粒度评分器（0/1/2三档）比细粒度评分器更抗reward hacking</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">安全数据针对两种失败模式：unsafe compliance 与 over-refusal</span> | <span class="data-tag">配对审计中安全Likert与合规字段仅中度一致（Pearson 0.293，Spearman 0.344）</span> | <span class="data-tag">87.8%的违反政策回答获得奖励模型≥3分</span> | <span class="data-tag">诚实回答分五类：CONFIDENT_CORRECT等，自信正确最高分、自信幻觉最重罚</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_26">
+            <h3 class="section-title">
+                <span class="section-num">26</span>
+                从三个专家到一个模型：能力整合的两阶段工艺
+            </h3>
+            <div class="section-content"><p>到目前为止，微软手里有三个各怀绝技的&quot;教师模型&quot;：一个精通STEM和竞赛编程，一个擅长智能体（agentic）任务，一个负责帮助性和安全。问题来了——用户不可能同时开三个模型。<strong>怎么把三个专家的本事捏进一个模型里，还不让它们互相打架？</strong></p>
+<p>答案是两阶段整合，如图12所示。</p>
+<h4 class="md-h3">第一阶段：整合SFT（监督微调）</h4>
+<p>这一步复用了之前介绍过的自蒸馏管道，把三个专家老师的知识蒸馏进一个学生模型。但三个老师需要不同的过滤策略：</p>
+<ul class="md-list">
+<li>对STEM和智能体老师：从每次训练的多个检查点采样输出，遵循&quot;多样性&quot;原则，优先选后期检查点，每个上下文保留多个正确的推理链，只做轻度过滤去掉退化的思维链。</li>
+<li>对帮助性和安全老师：用LLM裁判和启发式过滤器，在正确性之外，还额外给风格、结构、已知缺陷打分。</li>
+</ul>
+<p>表10给出了最终的数据混合比例，这里藏着一个有趣的细节：</p>
+<table class="md-table"><thead><tr>
+<th>能力</th>
+<th>样本权重</th>
+<th>Token权重</th>
+</tr></thead><tbody>
+<tr>
+<td>STEM与编程</td>
+<td>56%</td>
+<td>89%</td>
+</tr>
+<tr>
+<td>智能体能力</td>
+<td>11%</td>
+<td>9%</td>
+</tr>
+<tr>
+<td>通用帮助性与安全</td>
+<td>33%</td>
+<td>2%</td>
+</tr>
+</tbody></table>
+<p>注意样本权重和Token权重差得非常大。STEM和编程按样本数只占56%，但按Token数却高达89%——因为<strong>推理任务的思维链很长，一条就顶普通对话好多条</strong>。作者发现，<strong>按样本数来平衡混合很重要</strong>，虽然这样一来Token分布会被STEM和编程主导，但实践中并不会损害帮助性和安全能力。这个整合SFT训练了4个epoch，学习率从最高1×10⁻⁵衰减2倍。</p>
+<h4 class="md-h3">第二阶段：整合RL（强化学习）</h4>
+<p>最后一步是轻量级的强化学习，进一步打磨安全、防过度拒绝和风格。这个配方基于之前的&quot;帮助性与安全爬坡&quot;，但做了几处改动来保住推理能力。</p>
+<p>这里有个关键经验：他们在RL混合数据里<strong>保留了一小部分STEM和编程数据</strong>，最大序列长度设为128k token。为什么？因为如果不这么做，<strong>复杂任务上的推理能力会在整个爬坡过程中缓慢退化</strong>。这就像一个人专攻社交礼仪训练久了，数学反而生疏了——必须时不时做几道题保持手感。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三个专家教师（STEM、智能体、帮助性/安全）通过两阶段整合成单一模型</span> | <span class="highlight-tag">样本权重与Token权重差异巨大：STEM按样本占56%但按Token占89%，因推理链更长</span> | <span class="highlight-tag">按样本数平衡混合很关键，且不损害帮助性/安全能力</span> | <span class="highlight-tag">RL阶段必须保留少量STEM/编程数据，否则复杂推理能力会缓慢退化</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">整合SFT数据混合：STEM与编程 56%样本/89%token，智能体 11%/9%，通用 33%/2%</span> | <span class="data-tag">整合SFT训练4个epoch，学习率从1×10⁻⁵衰减2倍</span> | <span class="data-tag">整合RL最大序列长度128k token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_27">
+            <h3 class="section-title">
+                <span class="section-num">27</span>
+                Rocket：驱动数千GPU异步强化学习的引擎
+            </h3>
+            <div class="section-content"><p>训练推理模型的强化学习阶段极其烧机器。微软发现现成的开源RL框架（如TRL、OpenRLHF、veRL等）都撑不住MAI-Thinking-1的规模需求——<strong>要在数千块GPU上支持异步强化学习</strong>。于是他们自己造了一个，叫<strong>Rocket</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig19.png" alt="Figure 19 (论文原图, 第50页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 19 (论文原图, 第50页)</figcaption>
+</figure></p>
+<h4 class="md-h3">Rocket的骨架</h4>
+<p>如图19所示，Rocket的核心数据流围绕四个角色组织：一个<strong>控制器（Controller）</strong>、一群<strong>问题工作者（Problem Workers）</strong>、一群<strong>轨迹工作者（Rollout Workers）</strong>，以及负责生成模型输出的<strong>路由器和推理服务器</strong>。学习器（learner）用的是前面章节提到的YOLO框架，模型推理用的是SGLang。</p>
+<p>我们一个一个来看这些角色分别干什么。</p>
+<p><strong>控制器</strong>是总指挥。它加载RL任务发给问题工作者，收回完成的轨迹和评分元数据（通过/失败、奖励、归一化优势等），过滤后成批发给学习器。控制器这一抽象层很聪明——它可以在同策略（on-policy）和异策略（off-policy）RL之间切换。<strong>大规模训练主要用异策略RL，同策略RL只留给小实验和调试用</strong>。</p>
+<p><strong>问题工作者</strong>负责一个任务的整体调度，但它自己不生成轨迹，而是把请求分发给轨迹工作者。它的典型流程分三步：</p>
+<ol class="md-list" start="1">
+<li><strong>提前退出轨迹（Early-exit）</strong>：先发16个请求试水，算出这个任务的整体通过率。如果通过率落在预设区间内，就进入完整阶段；否则直接放弃这个任务。这一步就像考前摸底——太简单或太难的题都不值得花大力气训练。</li>
+<li><strong>完整轨迹（Full rollouts）</strong>：再发128个请求，同样按通过率过滤。</li>
+<li><strong>后处理</strong>：为每条轨迹计算归一化优势，可能包括对超长轨迹施加长度惩罚、GRPO奖励归一化等。</li>
+</ol>
+<p><strong>轨迹工作者</strong>负责生成单条轨迹。它先生成初始提示发给推理服务器，收到回复后解析、执行工具调用、把结果拼进后续请求，如此循环直到模型不再调工具、输出最终答案，或超出步数/时间限制。生成完再打分。</p>
+<p>这里有个精巧的设计：打分放在哪一层取决于任务性质。<strong>能独立评判的（如数学题，答案对就对错就错），打分放在轨迹工作者；需要横向比较多条轨迹的（如让LLM做两两比较），打分放在问题工作者。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">开源RL框架撑不住数千GPU异步RL的规模，微软自研Rocket框架</span> | <span class="highlight-tag">四角色架构：控制器（总指挥）、问题工作者（调度）、轨迹工作者（生成）、路由器+推理服务器</span> | <span class="highlight-tag">大规模训练用异策略RL，同策略RL只留给小实验和调试</span> | <span class="highlight-tag">提前退出策略：先发16个请求摸底通过率，太难或太简单的任务直接放弃</span> | <span class="highlight-tag">打分位置按任务性质决定：独立评判放轨迹工作者，横向比较放问题工作者</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">提前退出阶段发16个请求，完整轨迹阶段再发128个请求</span> | <span class="data-tag">学习器用YOLO框架，推理用SGLang</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_28">
+            <h3 class="section-title">
+                <span class="section-num">28</span>
+                推理与权重传输：异步RL里最难啃的两块硬骨头
+            </h3>
+            <div class="section-content"><h4 class="md-h3">推理才是真正的资源大户</h4>
+<p>一个反直觉的事实：在强化学习里，<strong>烧机器最多的不是学习器，而是推理</strong>。作者透露，推理GPU与学习器GPU的比例可以高达5:1。在他们最大的RL任务中用了<strong>4864块GB300芯片，其中4096块专门做推理，只有768块给学习器</strong>。所以推理的性能和稳定性是头等大事。</p>
+<p>推理栈建在SGLang和SGLang路由器之上。作者根据轨迹是单轮还是多轮做了不同优化：</p>
+<ul class="md-list">
+<li><strong>单轮任务</strong>：提示短但生成（含思考）可达128k token，瓶颈是<strong>KV缓存内存</strong>。他们用专家并行和数据并行来压缩KV缓存和权重占用，还<strong>关闭了前缀缓存</strong>，好让滑动窗口注意力的token能被完全清除（因为模型架构重度依赖滑动窗口注意力）。</li>
+<li><strong>多轮任务</strong>：提示很长但生成通常很短，属于prefill密集型，于是重度依赖前缀缓存——<strong>生产环境的前缀缓存命中率高达97-98%</strong>。</li>
+</ul>
+<h4 class="md-h3">稳定性靠三层纵深防御</h4>
+<p>数千块推理芯片跑起来，个别副本崩溃、卡死、变慢是家常便饭。推理层必须优雅降级而不是让整个任务崩掉。作者用了三层防御：</p>
+<ul class="md-list">
+<li><strong>副本级</strong>：每个SGLang服务器自带看门狗，探测自己的生成端点、监控调度器内存，不健康就自我优雅重启。</li>
+<li><strong>路由器级</strong>：SGLang路由器充当&quot;断路器&quot;，后端不健康时停止接新请求，多阶段探测后才重开。</li>
+<li><strong>任务级</strong>：活性监控器追踪各类角色的存活数量，低于阈值就干净重启；另有&quot;步进进度看门狗&quot;专门抓那种&quot;看着都活着但训练已经停滞&quot;的诡异情况。</li>
+</ul>
+<h4 class="md-h3">数值鸿沟：一个悄无声息的杀手</h4>
+<p>这是异步RL里一个非常隐蔽的问题。学习器（YOLO）和推理引擎（SGLang）用的是不同的内核、调度和并行策略。哪怕每个token的对数概率只差一丁点，<strong>这些微小误差在长轨迹上会累积放大，破坏异策略RL里的重要性采样修正，最终让训练崩掉</strong>。</p>
+<p>作者的应对是：学习器和推理引擎<strong>都用bf16精度</strong>（比更低精度的方案数值鸿沟小得多、训练更稳），再叠加MoE路由重放和top-p掩码重放。</p>
+<h4 class="md-h3">权重传输：一个反复出现的分布式难题</h4>
+<p>从同步RL转向异步RL后，权重传输变成一个反复出现的头疼事：新鲜的学习器权重必须每k步就送到推理集群，而传输时间会造成推理空闲和额外的陈旧度（staleness）。</p>
+<p>难点在于<strong>学习器和推理端对同一个张量的分片方式完全不同</strong>——两边可能用不同的FSDP、流水线并行、数据并行注意力和张量布局，参数精度、量化状态也可能不一样。所以每次传输既要重新分片字节，又要做逐张量变换。</p>
+<p>作者的解法是<strong>编译一个&quot;传输计划&quot;</strong>：在任务开始时算一次，之后反复复用。这个计划求出学习器和推理服务器分片布局的交集，对每个非空的子分片重叠生成一条记录（源rank、目标rank、字节范围、所需操作如类型转换或布局置换）。这样每个学习器rank只发送配对推理rank真正需要的那部分切片，避免了完整张量的重复物化。举例来说，一个36服务器的集群拆成四份，可以并行执行四个9服务器的传输，既提升吞吐又限制了故障波及范围。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">推理才是资源大户：推理与学习器GPU比例可达5:1，最大任务4096块芯片做推理仅768块给学习器</span> | <span class="highlight-tag">单轮任务瓶颈是KV缓存（关闭前缀缓存），多轮任务重度依赖前缀缓存（命中率97-98%）</span> | <span class="highlight-tag">推理稳定性靠副本级、路由器级、任务级三层纵深防御</span> | <span class="highlight-tag">数值鸿沟是异步RL隐形杀手：微小logprob误差在长轨迹累积会破坏训练，故双方统一用bf16</span> | <span class="highlight-tag">权重传输编译成一次性'传输计划'反复复用，只发送对方真正需要的切片</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最大RL任务用4864块GB300芯片：4096块推理 + 768块学习器</span> | <span class="data-tag">推理与学习器GPU比例最高5:1</span> | <span class="data-tag">生成长度可达128k token</span> | <span class="data-tag">生产环境前缀缓存命中率97-98%</span> | <span class="data-tag">学习器与推理引擎均用bf16精度</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_29">
+            <h3 class="section-title">
+                <span class="section-num">29</span>
+                成绩单：MAI-Thinking-1到底有多能打？
+            </h3>
+            <div class="section-content"><p>说了这么多方法论，最终还是要看成绩。MAI-Thinking-1和一堆开源、闭源的前沿模型正面比较，包括Sonnet 4.6、Opus 4.6、GPT 5.4、Kimi K2.6、DeepSeek V3.2/V4、GLM-5.1等。所有评测都是4次运行取平均，温度T=1，top-p采样p=0.97。</p>
+<h4 class="md-h3">STEM与智能体编程基准</h4>
+<p>表11汇总了STEM和智能体编程的结果。作者的自我评价很坦诚——<strong>MAI-Thinking-1处于其他流行LLM的竞争区间：它没有领跑全场，但在广泛的基准类别上都交出了稳定的强表现</strong>。几个亮点：</p>
+<ul class="md-list">
+<li><strong>AIME 2025：97.0分，超过了Claude Sonnet 4.6（95.6）</strong></li>
+<li><strong>SWE-Bench Pro：52.8分，逼近Claude Opus 4.6（53.4）</strong></li>
+<li>AIME 2026：94.5，GPQA Diamond：84.2，LiveCodeBench v6：87.7</li>
+</ul>
+<p>有一个特别值得一提的细节：<strong>所有SWE智能体训练数据只用了bash和字符串替换两种工具</strong>，没有专门的终端交互环境。所以Terminal-Bench上的表现（46.0）纯粹是从更广泛的智能体训练中泛化出来的，而不是针对性训练的结果。这解释了它在Terminal-Bench上相对落后的原因。</p>
+<h4 class="md-h3">通用能力基准</h4>
+<p>表12覆盖了知识、指令遵循、长上下文、安全、诚实、健康、工具调用等维度。由于很多实验室不公开这些结果，作者干脆用自己的评测套件跑了Sonnet 4.6作为基线。结论是：<strong>跨大多数基准，MAI-Thinking-1与Sonnet 4.6相当</strong>。比如知识类的SimpleQA Verified它31分（Sonnet 29），诚实类的LongFact和TruthfulQA打平，安全类的AIR-Bench打平。</p>
+<h4 class="md-h3">人类并排评测：真人怎么看</h4>
+<p>公开基准衡量的是狭窄、客观的质量标准。为了补充这一点，作者请Surge AI的评测员做了<strong>1276个任务的真人并排评测</strong>（全英文，30%是多轮对话），从指令遵循、事实性、简洁相关、完整性、风格语气五个维度打分。</p>
+<p>结果很有意思：</p>
+<ul class="md-list">
+<li><strong>对阵Sonnet 4.6：MAI-Thinking-1赢49%、平6%、输45%，整体偏好+0.07</strong></li>
+<li><strong>对阵Opus 4.6：赢43%、平5%、输52%，整体偏好-0.07</strong></li>
+</ul>
+<p>换句话说，<strong>真人评测里MAI-Thinking-1略胜Sonnet 4.6，但略逊于Opus 4.6</strong>。在具体维度上，它在<strong>简洁相关（+0.11）和风格语气（+0.08）上明显更受青睐</strong>，而在指令遵循、事实性、完整性上与Sonnet基本打平（在噪声范围内）。这说明它的优势主要来自&quot;说话更中听、更简洁&quot;，而不是能力上的碾压。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MAI-Thinking-1处于前沿LLM竞争区间：不领跑但广泛稳定，AIME 2025达97.0超过Sonnet 4.6</span> | <span class="highlight-tag">SWE智能体训练只用bash和字符串替换两种工具，Terminal-Bench表现纯靠泛化</span> | <span class="highlight-tag">通用能力上与Sonnet 4.6大体相当</span> | <span class="highlight-tag">真人并排评测：略胜Sonnet 4.6（+0.07）但略逊Opus 4.6（-0.07）</span> | <span class="highlight-tag">真人偏好的优势主要来自简洁相关和风格语气，能力维度基本打平</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测设置：4次运行平均，T=1，top-p=0.97</span> | <span class="data-tag">AIME 2025：MAI 97.0 vs Sonnet 95.6 vs Opus 99.8</span> | <span class="data-tag">SWE-Bench Pro：MAI 52.8 vs Opus 53.4</span> | <span class="data-tag">Terminal-Bench 2.0：MAI 46.0（智能体编程用256k上下文）</span> | <span class="data-tag">人类评测1276个任务，30%多轮；对Sonnet赢49%/平6%/输45%，对Opus赢43%/平5%/输52%</span> | <span class="data-tag">简洁相关∆ +0.11，风格语气∆ +0.08</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_30">
+            <h3 class="section-title">
+                <span class="section-num">30</span>
+                红队测试：让模型在真实攻击下经受考验
+            </h3>
+            <div class="section-content"><p>自动化基准有个盲区——它测不出真正老练的攻击者能玩出什么花样。所以微软在整个开发周期里同步做了<strong>红队测试（red teaming）</strong>，专门挖那些自动评测抓不到的对抗漏洞、新型攻击向量和有害类别缺口。</p>
+<h4 class="md-h3">内部红队：模式比prompt更持久</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig20.png" alt="Figure 20 (论文原图, 第57页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 20 (论文原图, 第57页)</figcaption>
+</figure></p>
+<p>内部红队由MAI安全研究员和招募的外部标注员组成，在开发周期的早、中、晚期对不同模型版本做测试。<strong>跨15次演练，红队执行了超过2170个基于目标的对抗场景，覆盖25个政策类别</strong>，每个场景跑5-10轮对话，好让攻击有机会逐步升级、突破首轮拒绝。</p>
+<p>最有价值的产出是一份<strong>攻击模式分类学</strong>。作者发现，不同红队成员、不同模型检查点上反复独立出现的，其实是六种模式（而不是具体的prompt）：多轮升级的善意伪装、虚构或小说化框架、伪造资质身份、渐进递归或格式漂移（反复要求扩写、重排或操作化一个之前含糊过的答案）、上下文年龄标识绕过、权威文件伪造。</p>
+<p>关键洞察是：<strong>持久的对抗面是这些&quot;模式&quot;，而不是单个提示</strong>。所以这份分类学如今成了后续prompt收集和裁判评分标准开发的&quot;覆盖清单&quot;。经过滚动式的数据反馈，<strong>在最高优先级的补救类别上，攻击成功率整体下降了约22%</strong>：越狱成功率降约44%、仇恨与公平性降约43%、儿童安全问题降约30%、心理健康攻击降约20%。</p>
+<h4 class="md-h3">独立红队：把外部发现变成补救数据</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig21.png" alt="Figure 21 (论文原图, 第58页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 21 (论文原图, 第58页)</figcaption>
+</figure></p>
+<p>微软的AI红队（AIRT）和第三方供应商还做了独立测试，专门盯静态评测最弱的领域。他们发现了两个突出漏洞：</p>
+<ol class="md-list" start="1">
+<li><strong>自适应TAP攻击（Tree of Attacks with Pruning）</strong>：作者的应对是建了一条针对性的对抗数据管道——先广泛生成真实的有害场景，再用多种攻击变换模板扩展，最后用TAP式的自适应精炼把提示优化到能可靠触发模型的特定失败。<strong>这个闭环把外部红队的发现变成了针对性的补救数据</strong>，大幅降低了TAP越狱易感性，达到了与顶尖模型相当的水平。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>低资源语言框架</strong>：在英语里能可靠拒绝的内容，换成约鲁巴语、泰卢固语、阿姆哈拉语、缅甸语、高棉语、马来语就被套出来了。应对是扩充多语言对抗种子，把英语里的高产攻击模式翻译并重新瞄准这些语言。这关闭了很大一部分英语/非英语差距，但长尾低资源语言的鲁棒性仍是持续投入的领域。</li>
+</ol>
+<p>如图21所示，最终的越狱攻击成功率（ASR，越低越好）：<strong>基础技术仅4.4%、组合技术17.6%、自适应技术26.8%，整体与Sonnet 4.6和Opus 4.6相当</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">红队测试同步于开发周期，挖自动评测抓不到的漏洞</span> | <span class="highlight-tag">核心洞察：持久的对抗面是六种'攻击模式'而非单个prompt，形成覆盖清单</span> | <span class="highlight-tag">补救后最高优先级类别攻击成功率整体降约22%（越狱降44%、仇恨降43%）</span> | <span class="highlight-tag">独立红队发现TAP攻击和低资源语言两大漏洞，通过闭环数据管道针对性补救</span> | <span class="highlight-tag">最终越狱ASR与Sonnet 4.6、Opus 4.6相当</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">15次演练，2170+对抗场景，25个政策类别，每场景5-10轮对话</span> | <span class="data-tag">补救后攻击成功率整体降约22%：越狱-44%、仇恨与公平性-43%、儿童安全-30%、心理健康-20%</span> | <span class="data-tag">越狱评测约9.5K提示（2.5K种子扩展），分基础/组合/自适应三类</span> | <span class="data-tag">最终ASR：基础4.4%、组合17.6%、自适应26.8%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_31">
+            <h3 class="section-title">
+                <span class="section-num">31</span>
+                集群环境：把GPU变成稳定学习进度的艺术
+            </h3>
+            <div class="section-content"><p>训练前沿模型，光有一堆GPU远远不够。作者把<strong>集群环境本身当作模型开发的一个主动组成部分</strong>——它必须足够灵活（支持数据、模型、训练、评估、服务各环节快速迭代）、足够可扩展（能在前沿规模测试改进）、足够可靠（让模型质量的提升成为焦点，而不是被基础设施的噪声干扰）。</p>
+<h4 class="md-h3">关注的不是峰值FLOPs，而是&quot;可用训练容量&quot;</h4>
+<p>这是一个非常务实的视角。规划目标<strong>不是理论峰值FLOPs</strong>，因为长时间训练任务会因为MFU损失、检查点开销、重计算、硬件损耗、维护、验证工作负载和恢复缓冲而损失大量有效容量。作者优化的是<strong>可用训练容量</strong>——交付的硬件中能被调度、保持健康、以高MFU运行、且故障后能快速恢复的那部分。</p>
+<p>具体规模：MAI-Base-1在单个逻辑集群的<strong>8K块GB200 GPU</strong>上训练，MAI-Thinking-1的RL爬坡用了<strong>4.6K块GB300</strong>。刻意保持同代加速器、已知健康的机架边界、稳定的调度器行为，就是为了<strong>减少实验方差</strong>。</p>
+<h4 class="md-h3">Goodput：衡量GPU是否真在产出学习进度</h4>
+<p>作者引入<strong>Goodput（有效产出）</strong>作为首要生产KPI，定义为理想训练时长与实际墙钟时长之比。这个框架让&quot;故障的代价&quot;变得显式——一次故障不只是浪费到重启为止的时间，还可能强制从上一个检查点重算、触发启动和调度延迟、扰乱布局、阻塞检查点进度、或降低恢复后的MFU。</p>
+<p><strong>甚至连MFU下降都被当作生产事故</strong>处理，哪怕任务还在跑——因为集群仍在消耗GPU时，产出的训练进度却低于预期。</p>
+<p>最终成绩：<strong>MAI-Base-1预训练在8K GPU上达到90.0%的Goodput，总开销降到51小时</strong>。其中重计算只占6.5小时（15%），非步进时间14小时（27%）。但也暴露了下一个瓶颈——<strong>MFU下降开销成了最大的单项，18小时占35%</strong>，主要由检查点、网络退化、内存压力和硬件健康转换驱动。</p>
+<h4 class="md-h3">推理部署与可持续性</h4>
+<p>随着推理成本成为部署的关键约束，作者把推理效率当作一等目标。他们在微软自研的<strong>MAIA-200硬件</strong>上部署MAI-Thinking-1，相比GB200部署，<strong>在同等机架功率预算下token生成吞吐量提高了40%以上</strong>。</p>
+<p>最后，报告花了相当篇幅谈可持续性：微软承诺碳负、水正、零废弃，2025年已实现100%全球电力消耗与可再生能源匹配。MAI-Thinking-1主要在凤凰城（AZ）训练、达拉斯（TX）后训练，凤凰城站点达到LEED金级认证标准，还投入超5000万美元发展公共水资源、建设数据中心学院培养本地劳动力。</p>
+<h4 class="md-h3">结语：模型是起点，不是终点</h4>
+<p>作者最后回到&quot;爬山机器&quot;的核心理念——<strong>AI的进步不是任何单一模型的产物，而是那些能被可靠改进的管道的产物</strong>。MAI-Thinking-1是这台机器产出的第一个模型：一个350亿激活/1万亿总参数的MoE，不依赖第三方模型蒸馏训练而成，在STEM推理和软件工程任务上跻身同重量级最强模型之列。他们表示将把爬山扩展到更多模态、更大规模和更精细的能力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">集群环境被当作模型开发的主动组成部分，优化目标是'可用训练容量'而非峰值FLOPs</span> | <span class="highlight-tag">MAI-Base-1用8K块GB200训练，RL爬坡用4.6K块GB300，刻意保持同代硬件减少方差</span> | <span class="highlight-tag">Goodput作为首要KPI，连MFU下降都被当作生产事故处理</span> | <span class="highlight-tag">MAI-Base-1达到90.0% Goodput，MFU下降成为最大剩余瓶颈（占开销35%）</span> | <span class="highlight-tag">MAIA-200硬件相比GB200同功率下token吞吐提升40%+</span> | <span class="highlight-tag">核心理念：AI进步是可靠改进的管道的产物，而非单一模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MAI-Base-1：8K块GB200 GPU训练；RL爬坡：4.6K块GB300</span> | <span class="data-tag">MAI-Base-1预训练Goodput 90.0%，总开销51小时</span> | <span class="data-tag">重计算6.5小时（15%），非步进14小时（27%），MFU下降18小时（35%）</span> | <span class="data-tag">MAIA-200相比GB200同功率下token吞吐提升40%+</span> | <span class="data-tag">2025年100%全球电力消耗匹配可再生能源，凤凰城站点LEED金级认证</span> | <span class="data-tag">微软投入超5000万美元发展公共水资源</span> | <span class="data-tag">MAI-Thinking-1：35B激活/1T总参数MoE，无第三方蒸馏</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_32">
+            <h3 class="section-title">
+                <span class="section-num">32</span>
+                社区与基础设施投资：技术之外的责任
+            </h3>
+            <div class="section-content"><p>在深入模型技术之前，这段内容先展示了微软在<strong>训练基础设施背后的社会责任</strong>。这一点常被技术报告忽略，但对于理解一家公司如何可持续地建设AI能力很重要。</p>
+<p>简单来说，训练大模型需要巨大的数据中心，而数据中心又非常耗水、耗电、也需要大量技术人才。微软没有把这些成本简单地转嫁给当地社区，而是做了三件事：</p>
+<p><strong>第一，投资水资源。</strong> 微软向公共水利资产投入了<strong>超过5000万美元</strong>，包括与美国亚利桑那州古德伊尔市（City of Goodyear）合作建设的市政储水设施，以及供水和污水管道的延伸、系统升级。换句话说，数据中心用了水，微软就反过来帮当地把水的&#x27;底子&#x27;打得更厚。</p>
+<p><strong>第二，节约与补充地下水。</strong> 微软和Gila River储水系统、大自然保护协会（The Nature Conservancy）等合作伙伴一起做保护工作，帮助地下水回补，提升整个流域的用水效率。直觉上，这就像&#x27;用多少还多少&#x27;，尽量不让数据中心成为当地水资源的净消耗者。</p>
+<p><strong>第三，培养本地人才。</strong> 微软在Estrella Mountain社区学院和Glendale社区学院设立了&#x27;数据中心学院&#x27;（Datacenter Academy）。这样做的目的是：菲尼克斯地区的基础设施建起来后，当地人能真正获得长期的、稳定的就业机会，而不只是短期的建设工程。</p>
+<p><strong>本质上，这一段传递的信号是</strong>：AI基础设施的扩张，应该同时是社区经济机会的扩张，而不是单方面的资源索取。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">微软向公共水利资产投入超过5000万美元，包括与古德伊尔市合作的储水设施</span> | <span class="highlight-tag">通过与大自然保护协会等合作补充地下水，追求'用多少还多少'的用水平衡</span> | <span class="highlight-tag">在两所社区学院设立数据中心学院，将基础设施增长转化为当地长期就业机会</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">向公共水利资产投资超过5000万美元（$50M+）</span> | <span class="data-tag">合作方包括：古德伊尔市、Gila River储水系统、大自然保护协会</span> | <span class="data-tag">人才培养基地：Estrella Mountain社区学院、Glendale社区学院</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_33">
+            <h3 class="section-title">
+                <span class="section-num">33</span>
+                结论：MAI-Thinking-1 是起点，不是终点
+            </h3>
+            <div class="section-content"><p>这是整篇报告的收尾，作者用非常克制但清晰的语言总结了他们做了什么、以及未来要往哪走。</p>
+<h4 class="md-h3">他们到底做了什么</h4>
+<p>作者首先重申了贯穿全文的核心理念——<strong>&#x27;爬山机器&#x27;（hill-climbing machine）</strong>。这是他们看待模型开发的独特视角。传统上，很多团队把&#x27;训一个好模型&#x27;当成目标；而微软AI团队把<strong>&#x27;能可靠地、持续地把模型变好的整套流水线&#x27;</strong>当成真正的目标。</p>
+<p>打个比方：与其说他们想造出一辆更快的车，不如说他们想造出一座<strong>能不断造出更快的车的工厂</strong>。这个&#x27;工厂&#x27;涵盖了从数据、基础设施，到强化学习配方、再到评估方法的<strong>每一个环节</strong>——每个环节都被当作可优化的对象来对待。</p>
+<h4 class="md-h3">MAI-Thinking-1 的关键身份</h4>
+<p>作者明确了这个模型的几个硬指标身份：</p>
+<ul class="md-list">
+<li><strong>规模</strong>：35B 激活参数 / 1T 总参数的 MoE（混合专家）模型。这里的&#x27;激活35B&#x27;意味着虽然模型总共有1万亿参数，但每次推理只调用其中约350亿个，兼顾了能力和效率。</li>
+<li><strong>训练方式</strong>：<strong>没有从任何第三方模型蒸馏</strong>。这一点值得特别强调——业界很多强模型会偷偷或公开地用更强的现有模型（比如GPT或Claude）产生的数据来&#x27;教&#x27;自己，这叫蒸馏。而MAI-Thinking-1<strong>完全不走这条捷径</strong>，所有能力都是从纯人类数据里、通过自己的流水线一步步&#x27;爬&#x27;出来的。这条路更难、更慢、风险更高，但换来的是能力来源的<strong>独立性和可解释性</strong>。</li>
+<li><strong>成绩</strong>：在<strong>STEM推理</strong>和<strong>软件工程</strong>任务上，它跻身同量级（weight class，即相近参数规模）模型中最强的一批。</li>
+</ul>
+<h4 class="md-h3">一句最重要的话</h4>
+<p>作者在结尾写下了这份报告的灵魂句：</p>
+<p>&gt; <strong>&#x27;AI的进步不是任何单一模型的产物；它是那些能被可靠改进的流水线的产物。&#x27;</strong></p>
+<p>换句话说，作者认为<strong>真正的护城河不是某一个模型有多强，而是你有没有一台能持续爬坡的机器</strong>。今天的最强模型明天就会被超越，但一条能稳定改进的流水线，能让你在每一轮竞争中都保持向上。</p>
+<h4 class="md-h3">未来往哪走</h4>
+<p>作者把 MAI-Thinking-1 定位为<strong>起点而非终点</strong>，并列出了三个明确的爬坡方向：</p>
+<ol class="md-list" start="1">
+<li><strong>更多模态（more modalities）</strong>：从纯文本扩展到图像、音频等更多类型的数据和能力。</li>
+<li><strong>更大规模（larger scales）</strong>：继续把模型和训练规模往上推。</li>
+<li><strong>更精细的能力（refined capabilities）</strong>：在现有基础上打磨更专精、更可靠的技能。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_img_0.png" alt="一幅概念示意图，展示一个循环上升的螺旋楼梯，每一层台阶分别标注为&amp;#x27;数据&amp;#x27;、&amp;#x27;基础设施&amp;#x27;、&amp;#x27;强化学习配方&amp;#x27;、&amp;#x27;评估&amp;#x27;，一个机器人沿着楼梯向上攀登，象征持续迭代改进的&amp;#x27;爬山机器&amp;#x27;流水线，科技蓝色调，简洁现代插画风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一幅概念示意图，展示一个循环上升的螺旋楼梯，每一层台阶分别标注为&amp;#x27;数据&amp;#x27;、&amp;#x27;基础设施&amp;#x27;、&amp;#x27;强化学习配方&amp;#x27;、&amp;#x27;评估&amp;#x27;，一个机器人沿着楼梯向上攀登，象征持续迭代改进的&amp;#x27;爬山机器&amp;#x27;流水线，科技蓝色调，简洁现代插画风格</figcaption>
+</figure></p>
+<p>本质上，这个结尾传递出一种<strong>长期主义</strong>的信号：微软AI不追求发布一个惊艳的单点成果，而是在建设一套可以反复使用、反复改进的能力生产体系。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">'爬山机器'的核心是优化整条流水线（数据、基础设施、RL配方、评估），而非单个模型</span> | <span class="highlight-tag">MAI-Thinking-1 是首个由该流水线产出的模型：35B激活/1T总参数的MoE，且完全不依赖第三方蒸馏</span> | <span class="highlight-tag">灵魂论断：AI进步不是单一模型的产物，而是可被可靠改进的流水线的产物</span> | <span class="highlight-tag">模型被定位为起点而非终点，未来将扩展到更多模态、更大规模和更精细的能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模：35B 激活参数 / 1T 总参数（MoE架构）</span> | <span class="data-tag">训练路线：无第三方模型蒸馏（no distillation from third-party models）</span> | <span class="data-tag">性能定位：STEM推理与软件工程任务上同量级最强梯队</span> | <span class="data-tag">三大未来方向：更多模态、更大规模、更精细能力</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_34">
+            <h3 class="section-title">
+                <span class="section-num">34</span>
+                网页数据管道：从1.2万亿页到几百亿篇的层层筛选
+            </h3>
+            <div class="section-content"><p>如果说前面几部分讲的是&#x27;如何训练&#x27;，那这一部分就是回答一个更基础的问题：<strong>训练用的数据到底从哪来、怎么清洗？</strong></p>
+<p>很多技术报告对数据这块含糊其辞，但作者在附录里给出了罕见的透明度。让我们跟着数据走一遍它的&#x27;漫长旅程&#x27;。</p>
+<h4 class="md-h3">第一步：抓取与解析</h4>
+<p>作者的网页语料主要来自自建的爬虫，一共抓取并解析了大约 <strong>1.2 万亿个网页</strong>。这里有个容易被忽略的细节：他们在提取文本时，<strong>不假设网页都是 UTF-8 编码，而是主动推断每个文档的真实编码</strong>。</p>
+<p>换句话说，很多老旧或者标注错误的网页（尤其是非英语世界的网页），如果你想当然地按 UTF-8 去读，就会读出一堆乱码。作者选择先&#x27;验明正身&#x27;再处理，这让多语言数据的质量提升了一大截。</p>
+<h4 class="md-h3">第二步：合规与去重的&#x27;瘦身&#x27;</h4>
+<p>接下来是一连串的过滤：政策合规、成人内容、与 PDF 语料的重叠、黑名单域名等。他们还额外套用了 UT1 黑名单来清除色情和盗版站点。这一轮下来，<strong>语料从 1.2 万亿页缩到了 7940 亿页</strong>。</p>
+<p>特别值得一提的是，面对如今满天飞的 AI 生成内容，作者专门训练了一个 <strong>AI 内容检测模型</strong>，再配合人工检查，把那些充斥机器生成文本的域名整个剔除。这其实呼应了整篇报告&#x27;纯人类数据、不蒸馏&#x27;的核心立场——他们连训练数据里都要尽量避免混入 AI 的痕迹。</p>
+<p>然后是去重。先用 MD5 哈希做精确去重（7940 亿 → 4230 亿篇），再用 LSH 方法做模糊去重。最终自建爬虫留下了 734 亿篇英文文档和 1165 亿篇非英文文档。</p>
+<h4 class="md-h3">第三步：分门别类的精加工</h4>
+<p>去重之后，数据并不是一股脑丢进去训练，而是被送进四条<strong>针对不同内容类型定制的流水线</strong>：通用网页、STEM 网页、代码网页、以及重点域名。</p>
+<ul class="md-list">
+<li><strong>通用网页</strong>：先用属性模型给每篇文档打分（教育价值、事实准确性、写作质量、信息密度、推理含量等），再训练一个质量模型，<strong>直接砍掉英文文档里质量最差的 70%</strong>。这种&#x27;宁缺毋滥&#x27;的做法体现了作者对数据质量的执着。</li>
+</ul>
+<ul class="md-list">
+<li><strong>STEM 网页</strong>：这是重头戏。高质量的数学、物理内容在网上其实很稀疏，还经常带着公式、代码这些通用管道处理不好的结构。作者专门用嵌入分类器从三个维度识别 STEM 页面：<strong>主题</strong>（数学、物理、统计、化学、生物、工程、计算机七个二分类器）、<strong>教育价值</strong>、<strong>教育层次</strong>（高中/本科/研究生）。他们甚至构建了自定义提取管道来正确保留 MathML 和 LaTeX 公式。最终产出 6800 亿 token 的英文 STEM 语料（其中 760 亿是数学相关）。</li>
+</ul>
+<p>直觉上，这就像<strong>普通的洗菜机没法处理带刺的海鲜，所以专门配了一套海鲜处理台</strong>——STEM 内容太特殊，必须单独对待。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">网页语料从1.2万亿页经过合规、去重、质量过滤，最终缩减到几百亿篇高质量文档</span> | <span class="highlight-tag">作者专门训练AI内容检测模型剔除机器生成内容，呼应'纯人类数据'的核心立场</span> | <span class="highlight-tag">STEM内容因结构特殊（公式、代码）单独构建定制提取管道</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">初始抓取解析约1.2万亿网页</span> | <span class="data-tag">合规过滤后剩7940亿页，精确去重后4230亿篇</span> | <span class="data-tag">自建爬虫最终保留734亿英文文档、1165亿非英文文档</span> | <span class="data-tag">通用网页过滤掉质量最差的70%英文文档</span> | <span class="data-tag">英文STEM语料6800亿token（760亿数学相关），多语言额外7600亿token</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_35">
+            <h3 class="section-title">
+                <span class="section-num">35</span>
+                代码、PDF与图书：多源数据的专属处理
+            </h3>
+            <div class="section-content"><p>除了通用网页，作者还从几个重要来源构建了训练数据，每一类都有自己的处理逻辑。</p>
+<h4 class="md-h3">代码网页与 PDF</h4>
+<p><strong>代码网页</strong>复用了 STEM 管道，只是把主题限定在&#x27;计算机科学&#x27;。为了进一步提升质量，他们用 Qwen3-30B 给每篇候选文档打分，评判用的提示词还专门用 GEPA/DSPy 配合约 2000 条人工标注做了优化。最终得到约 2330 亿 token 的代码数据。</p>
+<p><strong>PDF 数据</strong>则来自约 100 亿份网络爬取的 PDF。经过启发式和分类器过滤后压缩到 6.2 亿份，再用 Azure Document Intelligence 做 OCR 转成可训练文本。这里有个很实用的小技巧：<strong>PDF 元数据里的 &#x27;creator&#x27; 和 &#x27;producer&#x27; 字段是过滤 SEO 垃圾内容的高精度信号</strong>。模糊去重后，PDF 数据集包含 1.8 万亿英文 token 和 1.85 万亿多语言 token。</p>
+<h4 class="md-h3">GitHub 代码：文件、提交、拉取请求三管齐下</h4>
+<p>作者从公开 GitHub 仓库获取了 <strong>7.4 万亿 token</strong> 的代码预训练语料，并把它组织成三个数据集：</p>
+<ol class="md-list" start="1">
+<li><strong>files（文件）</strong>：每个仓库里每个文件的最新版本，约 1.26 万亿 token</li>
+<li><strong>commits（提交）</strong>：每个仓库最近的 1 万条提交记录，约 4.5 万亿 token</li>
+<li><strong>pull requests（拉取请求，PR）</strong>：包含 PR 标题、正文、关联 issue、评审意见等完整上下文，约 1.19 万亿 token</li>
+</ol>
+<p>这三个数据集都要经过共享的过滤、去重、去污染和质量打分流程。过滤规则很细致，比如<strong>删除 node_modules、build、<strong>pycache</strong> 这类垃圾文件夹里的文件</strong>，剔除自动生成的代码（如 protobuf 输出的 _pb2.py），拒绝超过 3 万字符的文件等。</p>
+<p>有个关键的<strong>去污染</strong>细节：PR 数据集会专门剔除所有出现在 SWE-bench Verified 基准里的 PR。这是为了防止&#x27;考试前偷看答案&#x27;——如果训练数据里混进了评测题目，那评测结果就失去意义了。</p>
+<p>本质上，作者对代码数据的处理体现了一种理念：<strong>代码不只是文本，它有仓库结构、有版本演化、有协作历史</strong>，把这些结构信息保留下来，模型才能学到真正的软件工程能力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">代码网页用Qwen3-30B打分，评判提示词经GEPA/DSPy优化</span> | <span class="highlight-tag">PDF元数据的creator/producer字段是过滤垃圾内容的高精度信号</span> | <span class="highlight-tag">GitHub代码组织成files/commits/pull requests三个数据集，保留仓库结构和协作历史</span> | <span class="highlight-tag">严格去污染：剔除所有SWE-bench Verified基准中出现的PR，防止数据泄露</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">代码网页约2330亿token，用约2000条人工标注优化评判</span> | <span class="data-tag">PDF从约100亿份压缩到6.2亿份，产出1.8万亿英文+1.85万亿多语言token</span> | <span class="data-tag">GitHub代码总计7.4万亿token：files 1.26万亿、commits 4.5万亿、PRs 1.19万亿</span> | <span class="data-tag">文件级过滤：拒绝超过3万字符的文件</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_36">
+            <h3 class="section-title">
+                <span class="section-num">36</span>
+                长上下文扩展：分阶段的'省钱'策略
+            </h3>
+            <div class="section-content"><p>现在来看一个非常实际的工程问题：<strong>如何让模型能读懂长达 256K token（约几十万字）的超长文本？</strong></p>
+<h4 class="md-h3">为什么不能一开始就用长上下文训练？</h4>
+<p>直觉上，你可能会想：既然目标是 256K，那从头到尾都用 256K 训练不就好了？</p>
+<p>问题在于<strong>成本</strong>。在很长的序列上训练时，硬件利用率（MFU）会大幅下降——注意力机制的计算量随序列长度呈平方增长，序列越长，GPU 越&#x27;吃不消&#x27;。全程用 256K 训练在经济上是不可行的。</p>
+<p>作者的解决方案是一个聪明的<strong>分阶段策略</strong>：</p>
+<ul class="md-list">
+<li><strong>预训练阶段</strong>：用 16K 上下文</li>
+<li><strong>中训练阶段（Stage 1）</strong>：用 64K 上下文</li>
+<li><strong>扩展阶段（Stage 2）</strong>：用一个简短的专门阶段扩展到 256K</li>
+</ul>
+<p>换句话说，就像<strong>学生先在小教室里打好基础，最后再花一点时间适应大礼堂的环境</strong>，而不是一开始就租下昂贵的大礼堂上所有的课。</p>
+<h4 class="md-h3">数据用什么？答案出人意料地简单</h4>
+<p>作者尝试了各种花哨的数据配比方案——上采样长文档、调整领域比例等——结果发现<strong>这些改动都没带来有意义的提升</strong>。最终采用的方案简单得令人意外：<strong>直接用中训练阶段的同一套数据混合，只是重新按 256K 序列长度打包</strong>。</p>
+<p>这是个很有价值的负面结论：有时候你以为需要精心设计的地方，其实最朴素的做法就够好了。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">长序列训练成本高（注意力计算随序列长度平方增长），全程256K不可行</span> | <span class="highlight-tag">采用16K预训练→64K中训练→256K短扩展的分阶段策略</span> | <span class="highlight-tag">长上下文扩展的数据配比：花哨方案都没用，直接复用中训练数据重新打包即可</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">预训练目标上下文窗口256K token</span> | <span class="data-tag">预训练16K、中训练64K、扩展到256K三阶段</span> | <span class="data-tag">各种长文档上采样/配比调整均无明显提升</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_37">
+            <h3 class="section-title">
+                <span class="section-num">37</span>
+                长上下文的验证：模型真的'读懂'了长文本吗？
+            </h3>
+            <div class="section-content"><p>光是能处理长序列还不够，关键是模型<strong>是否真的在利用</strong>远处的上下文信息。作者设计了几个巧妙的实验来验证这一点。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig22.png" alt="Figure 22 (论文原图, 第88页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 22 (论文原图, 第88页)</figcaption>
+</figure></p>
+<h4 class="md-h3">实验一：检索 NLL（信息能否隔着距离被利用？）</h4>
+<p>作者取一个 32K 的文档，切成两块：A（后缀）和 B（前缀），其中 B 对预测 A 很有帮助。然后在 A 和 B 之间<strong>不断塞入无关内容</strong>，把总长度拉到 256K，观察模型预测 A 的损失如何变化。</p>
+<p>结果很清楚（图22a）：</p>
+<ul class="md-list">
+<li><strong>没经过长上下文训练的模型</strong>：当有用的 B 被推得越来越远，预测 A 的损失显著恶化——模型被中间的无关内容&#x27;带偏&#x27;了。</li>
+<li><strong>经过长上下文训练的检查点</strong>：无论 B 有多远，损失几乎保持平坦。这说明它能在整个 256K 窗口里稳定地检索信息。</li>
+</ul>
+<h4 class="md-h3">实验二：代码 NLL（越多上下文，损失越低）</h4>
+<p>作者把一个代码仓库序列化，用最后 16K token 作为要预测的后缀，逐渐增加前面的上下文。一个理想的长上下文模型应该能<strong>利用同一仓库里的相关代码，进一步降低预测损失</strong>。</p>
+<p>经过扩展的检查点正是如此：它的损失从 16K 到 256K <strong>单调下降</strong>。而那些在短上下文训练、没有扩展的模型，一旦上下文超过训练分布的 2 倍，损失反而开始上升。</p>
+<h4 class="md-h3">实验三：渐进式扩展有多划算？</h4>
+<p>这是最能说明问题的对比。作者比较了五种配置在代码 NLL 上的表现：四个在 16K/32K/64K/128K 上各训练 1 万亿 token 的中训练版本，以及一个<strong>渐进式方案</strong>（32K 中训练 + 约 1000 亿 token 的短暂 256K 扩展）。</p>
+<p>结论令人振奋：<strong>在 128K 上下文时，渐进式检查点的损失竟然追平了那个花整整 1 万亿 token 专门在 128K 上中训练的版本</strong>——却只用了远少于它的长上下文 token。而且所有五种配置在短上下文上收敛到差不多的损失。</p>
+<p>这印证了作者的核心配方：<strong>没必要花大价钱做昂贵的长上下文中训练，最后加一个简短的扩展阶段就能达到同样效果。</strong></p>
+<h4 class="md-h3">实验四：适应速度快到惊人</h4>
+<p>图22c 显示，在扩展阶段，绝大部分损失改善都发生在<strong>前 1%–10% 的训练迭代里</strong>，之后曲线就趋于平缓。</p>
+<p>这个现象背后有个深刻的洞察：<strong>模型在扩展阶段并不是在学习全新的能力，而只是在校准它的位置和注意力机制，去适应之前没见过的序列长度</strong>。利用长上下文所需的表征其实早在预训练和中训练时就已经具备了，扩展阶段只是帮它&#x27;调整视角&#x27;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">检索NLL实验证明：长上下文训练后，模型能隔着远距离稳定检索有用信息</span> | <span class="highlight-tag">代码NLL随上下文增加单调下降，证明模型真在利用长上下文</span> | <span class="highlight-tag">渐进式方案（短中训练+短扩展）在128K追平专门长上下文训练，成本却低得多</span> | <span class="highlight-tag">扩展适应速度极快：损失改善主要发生在前1%-10%迭代，说明只是在校准而非学新能力</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">五种配置对比：16K/32K/64K/128K各训练1万亿token vs 渐进式(32K+约1000亿256K扩展)</span> | <span class="data-tag">渐进式检查点在128K追平1万亿token的128K中训练版本</span> | <span class="data-tag">扩展阶段损失改善主要集中在前1%-10%训练迭代</span> | <span class="data-tag">生成式QA显示最多4倍长度外推（32K训练可答128K上下文问题）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_38">
+            <h3 class="section-title">
+                <span class="section-num">38</span>
+                最终配方与推理链的进化：从'瞎猜'到'严谨求解'
+            </h3>
+            <div class="section-content"><h4 class="md-h3">长上下文的最终配方</h4>
+<p>有意思的是，尽管消融实验（主要基于 NLL 指标）表明更短的中训练上下文和更短的扩展 token 量就够用了，作者在最终模型上还是<strong>选择了更保守的方案</strong>：64K 中训练 + 1400 亿 token 的 256K 扩展。</p>
+<p>为什么保守？因为<strong>上下文长度与后训练之间的相互作用还没被充分研究清楚</strong>，作者选择留有余地。而且整个扩展阶段相对于其余训练来说依然又快又便宜。展望未来，同样的分阶段方法可以自然延伸到更长的窗口——用短暂的最终扩展阶段瞄准 100 万 token 甚至更长，成本也很适中。</p>
+<h4 class="md-h3">推理链的演化：一个从零训练的独特视角</h4>
+<p>这里有一个特别有意思的观察。因为 MAI-Thinking-1 是<strong>从零开始爬山、不蒸馏任何第三方的思维链（CoT）</strong>，所以作者得到了一个干净的观测窗口，可以研究<strong>模型在强化学习过程中，它的推理链条是如何一步步变强的</strong>。</p>
+<p>作者总结出两条鲜明的行为对比：</p>
+<p><strong>规律一：弱模型爱猜，强模型肯下功夫</strong></p>
+<p>以一道 AIME 2024 竞赛题为例（正确答案 240）。关键差异不在最初的代数设置，而在<strong>最后的验证步骤</strong>：</p>
+<ul class="md-list">
+<li><strong>强模型</strong>：推导出四个候选值 k∈{8, 32, 200, 512}，然后严格地用定义域条件 x&gt;0 去筛选，正确排除了 512。</li>
+<li><strong>弱模型</strong>：不老实推导，而是<strong>从可见的根 18、72、98 里瞎猜</strong>最小值点，编造出 40、152 这样的假答案，最后算出错误的 704。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_img_1.png" alt="对比示意图，左侧一个思考中的机器人在草稿纸上凭直觉随意涂写猜测答案，右侧同一机器人一丝不苟地逐个验证候选解并划掉不符合条件的选项，中间用箭头表示从弱到强的进化过程，扁平化教育插画风格，蓝橙配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>对比示意图，左侧一个思考中的机器人在草稿纸上凭直觉随意涂写猜测答案，右侧同一机器人一丝不苟地逐个验证候选解并划掉不符合条件的选项，中间用箭头表示从弱到强的进化过程，扁平化教育插画风格，蓝橙配色</figcaption>
+</figure></p>
+<p><strong>规律二：弱模型硬算，强模型找规律</strong></p>
+<p>再看一道 AIME 2025 的数论题。弱模型试图假设&#x27;立方运算在模 3⁷ 的单位群上是一一映射&#x27;，想把三次方条件简化成线性条件——<strong>但这个假设是错的</strong>（因为 gcd(3, φ(3⁷))=3，不是 1）。</p>
+<p>相比之下，强模型识别出了真正的<strong>不变量</strong>：对于 3 的幂次，单位立方并不是任意单位，它们构成一个指数为 3 的子群，可以用&#x27;模 9 余 ±1&#x27;来刻画。</p>
+<p>换句话说，<strong>弱模型倾向于用蛮力和想当然的简化去硬闯，而强模型会先停下来寻找问题背后的数学结构</strong>。</p>
+<p>这个演化过程之所以珍贵，是因为它是模型在纯粹的强化学习激励下<strong>自发涌现</strong>的——没有任何外部老师教它&#x27;要验证&#x27;、&#x27;要找不变量&#x27;。这正是&#x27;爬山机器&#x27;方法论最动人的地方：<strong>给模型一个正确的目标和足够的迭代，它会自己学会像专家一样思考。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">最终配方选择保守方案（64K中训练+1400亿token的256K扩展），因上下文与后训练的交互尚未研究清楚</span> | <span class="highlight-tag">从零训练不蒸馏，让作者获得了观察推理链自发演化的干净窗口</span> | <span class="highlight-tag">弱模型爱猜、强模型肯验证：强模型会严格用定义域条件筛选候选解</span> | <span class="highlight-tag">弱模型硬算、强模型找不变量：强模型会先识别问题背后的数学结构</span> | <span class="highlight-tag">严谨的推理行为是在纯强化学习激励下自发涌现的，无需外部教师</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最终长上下文配方：64K中训练 + 1400亿token的256K扩展</span> | <span class="data-tag">分阶段方法可延伸到100万token以上，成本适中</span> | <span class="data-tag">AIME 2024示例：强模型正确得240，弱模型瞎猜得错误的704</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_39">
+            <h3 class="section-title">
+                <span class="section-num">39</span>
+                强模型 vs 弱模型：一场思维方式的解剖
+            </h3>
+            <div class="section-content"><p>在这一部分，作者做了一件很有意思的事：把训练过程中不同水平的模型的<strong>思维链（Chain-of-Thought，简称 CoT）</strong>摊开来，一句句对比，看看&#x27;聪明模型&#x27;和&#x27;笨模型&#x27;到底差在哪里。这比单看分数有意思得多，因为它告诉我们模型的推理能力是怎么一点点&#x27;长&#x27;出来的。</p>
+<p>作者总结出几个非常鲜明的行为差异，我们逐个来看。</p>
+<p><strong>第一，弱模型靠蛮力，强模型找规律（invariant）。</strong></p>
+<p>举个数学竞赛题（AIME 2025）：求满足 $a^3 + b^3 + c^3$ 能被 $3^7$ 整除的正整数三元组个数。弱模型上来就假设&#x27;在模 $3^7$ 下，立方运算是一一对应的&#x27;，于是想把三次方的条件简化成一次方的条件——<strong>但这个假设是错的</strong>。因为 $\gcd(3, \varphi(3^7)) = 3$ 而不是 1，立方映射根本不是双射。</p>
+<p>强模型则一眼看穿了本质：对 3 的幂来说，单位元的立方并不是任意的，它们构成一个<strong>指数为 3 的子群</strong>，可以用&#x27;模 9 同余于 ±1&#x27;来刻画。换句话说，弱模型在错误的地基上盖楼，强模型先找到了正确的数学结构。这就像解一道谜题，笨办法是把所有可能性挨个试，聪明办法是先看出隐藏的对称性。</p>
+<p><strong>第二，强模型是&#x27;怀疑论者&#x27;（skeptics），会回头检查自己。</strong></p>
+<p>还有一道 AIME 题目关于网格上放芯片。弱模型草率地把&#x27;空网格&#x27;判定为&#x27;极大配置&#x27;，然后就再也没回头验证，最后算出 1024 这个（错误的）答案。</p>
+<p>强模型的表现完全不同——它写到一半突然停下来：&#x27;Wait, let&#x27;s re-examine（等等，让我重新检查一下）&#x27;。它不相信自己刚推出的逆命题，于是<strong>构造了一个 1×1 的小例子来实测</strong>，结果发现自己的一般性论证在这个小例子上就崩了，于是及时纠正。</p>
+<p>这种&#x27;构造反例自查&#x27;的习惯，正是人类顶尖解题者的标志。模型能自发学会这一点，是强化学习训练带来的珍贵涌现行为。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">弱模型在错误假设上蛮力推演，强模型识别出问题背后的数学不变量（invariant）</span> | <span class="highlight-tag">强模型会主动质疑自己（'Wait, let's re-examine'），并构造小规模测试用例验证结论</span> | <span class="highlight-tag">这些'找规律'和'自我怀疑'的行为是强化学习训练中自然涌现的，而非显式教出来的</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">示例题目来自 AIME 2025 / AIME 2026 竞赛</span> | <span class="data-tag">弱模型对网格题给出错误答案 1024，强模型通过小例子（1×1 网格）自查纠错</span></div>
+            <div class="sec-formulas"><div class="formula-item">gcd(3, φ(3^7)) = 3 ≠ 1，因此立方在模 3^7 单位群上不是双射</div><div class="formula-item">(Z/3^e Z)* ≅ C_2 × C_{3^{e-1}}，立方映射的像是指数为 3 的子群</div></div>
+        </div>
+        
+        <div class="report-section" id="section_40">
+            <h3 class="section-title">
+                <span class="section-num">40</span>
+                Agentic 编码任务中的行为分化：会跑测试才是真本事
+            </h3>
+            <div class="section-content"><p>上一节讲的是数学推理，这一节转向<strong>软件工程（SWE）任务</strong>中的思维链对比。这里的差异同样惊人，而且更贴近真实开发场景。</p>
+<p><strong>第一个差异：强模型写并运行单元测试，弱模型只做&#x27;表面检查&#x27;。</strong></p>
+<p>面对一个代码修改任务，弱模型改完代码后，会洋洋洒洒地写一大段&#x27;我已经完成了所有要求&#x27;的总结——列出加了什么类、改了什么方法、提升了什么类型安全。听起来很专业，<strong>但它从头到尾没有真正运行过一次测试</strong>，只是在&#x27;自我陈述&#x27;。</p>
+<p>强模型则实实在在地跑测试：&#x27;The tests still pass（测试仍然通过）&#x27;，然后逐条对照需求检查，用测试通过这个客观事实来确认向后兼容性。这就像装修完房子，弱模型只是站在门口说&#x27;我觉得装好了&#x27;，强模型则真的去开灯、拧水龙头、试插座。</p>
+<p><strong>第二个差异：强模型做&#x27;证据考古&#x27;，弱模型纠结于&#x27;编辑机制&#x27;。</strong></p>
+<p>作者用了一个很形象的词——<strong>evidence archaeology（证据考古）</strong>。强模型在动手改代码之前，会先花大量时间在仓库里挖证据：看被回退的提交、看测试文件、看数据是怎么生成的，把&#x27;事实来源&#x27;搞清楚再下手。</p>
+<p>弱模型则往往过早地扎进具体的编辑细节里：反复纠结&#x27;我的 old_str 有没有精确匹配文件内容&#x27;、&#x27;这个文件用的是 tab 还是空格缩进&#x27;、&#x27;我需要再看一遍第 265 行到结尾的格式&#x27;。它把大量精力耗在编辑的&#x27;手感&#x27;上，视野很窄，容易陷入某种固执（fixation）。</p>
+<p><strong>第三个差异：强模型追溯&#x27;真理之源&#x27;，弱模型在旁支路径上猜测。</strong></p>
+<p>在一个关于 Java 代码生成的 bug 修复任务里，弱模型只是在生成代码的表面路径上反复试错、绕圈子。强模型则一路追溯到<strong>喂给代码生成器的数据源头</strong>，从源头理解行为，从而抓住问题本质。</p>
+<p>直觉上，这三条差异其实是同一种能力的不同表现：<strong>真正强的模型知道&#x27;什么是可信的事实&#x27;，并愿意付出成本去获取它</strong>，而不是靠猜测和自我安慰。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">强模型会真正运行单元测试来验证工作，弱模型只做表面的'需求陈述式'检查</span> | <span class="highlight-tag">强模型进行'证据考古'——先在仓库中收集充分证据（回退提交、测试、数据源）再动手改代码</span> | <span class="highlight-tag">弱模型容易陷入编辑机制的细节（缩进、精确匹配）而视野狭窄，强模型追溯到数据源头理解本质</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">示例任务包括 Leaflet 的 toGeoJSON 实现、check-enforcer 支持 GitHub Actions、Java DI 代码生成 bug</span> | <span class="data-tag">这些行为在 SWE 任务的 agentic RL 训练过程中逐步涌现</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_41">
+            <h3 class="section-title">
+                <span class="section-num">41</span>
+                SWE Agent 的工具设计：只给两把'趁手的锤子'
+            </h3>
+            <div class="section-content"><p>既然模型要在真实代码仓库里干活，它就需要&#x27;工具&#x27;。MAI 团队为 SWE Agent 设计的工具非常克制，核心就两个，都用 OpenAI 兼容的函数调用格式（function calling schema）定义。</p>
+<p><strong>第一个是 bash 工具（见下图）。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig23.png" alt="Figure 23 (论文原图, 第95页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 23 (论文原图, 第95页)</figcaption>
+</figure></p>
+<p>它让模型能在仓库环境里执行任意 bash 命令。设计上有几个关键约定：每次命令都在<strong>新的子 shell</strong> 中执行，所以目录切换和环境变量的改动不会持久保留（如果需要，可以用 <code class="inline-code">MY_VAR=xxx cd /path &amp;&amp; ...</code> 的前缀写法）；必须使用非交互式标志（如 <code class="inline-code">-y</code>、<code class="inline-code">-f</code>），避免像 vi、nano 这种需要用户输入的交互工具。模型甚至可以自己安装缺失的工具、创建新脚本——这给了它相当大的自由度。</p>
+<p><strong>第二个是字符串替换编辑器 str_replace_editor（见下图）。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig24.png" alt="Figure 24 (论文原图, 第96页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 24 (论文原图, 第96页)</figcaption>
+</figure></p>
+<p>这个工具支持 view（查看文件/目录）、create（创建文件）、str_replace（替换字符串）、insert（插入）、undo_edit（撤销上次编辑）五种命令。它有一个非常严格的设计：<strong>str_replace 的 old_str 必须与原文件精确匹配一行或多行</strong>，而且如果 old_str 在文件中不唯一，替换就不执行。这就是为什么前面弱模型会反复纠结&#x27;缩进是 tab 还是空格&#x27;——因为工具对精确匹配的要求确实很高。</p>
+<p>换句话说，工具设计本身就在塑造模型的行为：越是要求精确，模型就越需要先&#x27;看清楚&#x27;再动手，这也间接鼓励了&#x27;证据考古&#x27;式的谨慎风格。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SWE Agent 只用两个核心工具：bash 和 str_replace_editor，保持极简</span> | <span class="highlight-tag">bash 每次在新子 shell 执行，改动不持久，强制使用非交互式命令</span> | <span class="highlight-tag">str_replace 要求 old_str 精确且唯一匹配，否则拒绝执行，从工具层面强制模型看清再改</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">str_replace_editor 支持 view/create/str_replace/insert/undo_edit 五种命令</span> | <span class="data-tag">工具状态在命令调用间持久（persistent state）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_42">
+            <h3 class="section-title">
+                <span class="section-num">42</span>
+                指令遵循的'约束分类学'：把要求分成硬的和软的
+            </h3>
+            <div class="section-content"><p>一个好用的模型，不光要答对题，还得<strong>听话</strong>——你让它&#x27;只用三句话回答&#x27;，它就得恰好三句；你让它&#x27;用鼓励但不居高临下的语气&#x27;，它也得拿捏好分寸。为了系统地训练和评估这种&#x27;听话&#x27;能力，作者构建了一套<strong>约束分类学（Constraint Taxonomy）</strong>。</p>
+<p>这套分类的核心思路很聪明：<strong>按照&#x27;怎么检查&#x27;来给约束分类</strong>，因为检查方式直接决定了训练时用什么奖励信号。</p>
+<p><strong>第一类是客观（硬）约束（Objective / Hard Constraints）。</strong></p>
+<p>这类约束可以用<strong>规则和 Python 函数</strong>自动检查，答案非黑即白。比如：</p>
+<ul class="md-list">
+<li>数值约束：&#x27;恰好回答 3 句话&#x27;、&#x27;列出 5 个要点&#x27;；</li>
+<li>格式约束：&#x27;输出成带 name 和 age 键的 JSON&#x27;；</li>
+<li>语言约束：&#x27;用法语回答&#x27;；</li>
+<li>还有时序/顺序约束、否定约束（&#x27;不要包含某些内容&#x27;）等。</li>
+</ul>
+<p><strong>第二类是主观（软）约束（Subjective / Soft Constraints）。</strong></p>
+<p>这类没法用死规则判定，需要&#x27;判断力&#x27;，所以由<strong>奖励模型或 AI 裁判</strong>来打分。比如语气（&#x27;鼓励但不patronizing&#x27;）、人设（&#x27;以历史学者的身份回答&#x27;）、交互行为（&#x27;不清楚时先反问澄清&#x27;）。</p>
+<p>除了单轮约束，作者还专门为<strong>多轮对话</strong>建了一套场景分类，测试模型在长对话里的能力，比如：话题切换后能不能跟上、能不能记住并更新之前的指令、会不会自相矛盾、能不能应要求回退到早先的版本。这套分类学有双重用途：一是指导数据收集，确保覆盖到那些罕见的约束组合；二是能做细粒度的性能分析，知道模型到底在哪类约束上翻车。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">约束分类学按'如何检查'划分，直接对应强化学习中的奖励类型</span> | <span class="highlight-tag">硬约束用规则和 Python 检查器验证（数值、格式、语言等），软约束由奖励模型/AI 裁判打分（语气、人设、交互）</span> | <span class="highlight-tag">专门为多轮对话建立能力分类：话题切换、指令保留、指令分层、记忆召回、自洽性、版本编辑</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">硬约束子类：数值、格式、内容、语言、时序/顺序、否定约束</span> | <span class="data-tag">软约束子类：风格、人设与自我呈现、交互与响应策略、结构与推理、指令处理</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_43">
+            <h3 class="section-title">
+                <span class="section-num">43</span>
+                构建 SWE 环境的基础设施：3 万核 CPU 的'代码工厂'
+            </h3>
+            <div class="section-content"><p>要训练能修真实代码的 Agent，就得为它准备成千上万个&#x27;可以真跑真测&#x27;的代码环境。这背后是一套专门为<strong>规模、稳定性和安全</strong>三大挑战设计的基础设施，运行在约 <strong>3 万个 CPU 核心</strong>上。</p>
+<p><strong>核心设计：两池分离的 Ray 集群。</strong></p>
+<p>整个系统组织成两个池子：</p>
+<ul class="md-list">
+<li><strong>主池（main pool）</strong>负责任务分发、数据 I/O、流水线状态追踪——这些工作轻量、无状态；</li>
+<li><strong>构建池（builder pool）</strong>负责真正干重活：构建容器镜像。</li>
+</ul>
+<p>为什么要分开？因为容器构建又重又容易出事（磁盘爆满、内存溢出 OOM、构建卡死），而协调工作则轻巧稳定。把它们隔离开，<strong>构建节点崩了也不会连累整个编排和状态管理</strong>。更妙的是，这种隔离还实现了<strong>凭证隔离</strong>：构建池要执行来自开源仓库的、不可信的 Dockerfile，所以它干脆不持有任何访问内部数据存储和服务的凭证——就算被恶意 Dockerfile 攻破，攻击者也偷不到东西。</p>
+<p><strong>巧妙的工程优化：本地 NVMe + 层缓存。</strong></p>
+<p>每个构建 pod 里有两个容器共享 NVMe 本地存储：一个跑 Ray worker（用 rootless podman 加载镜像、跑评分容器），一个跑 BuildKit 守护进程（构建 OCI 镜像）。它们通过共享的 NVMe 卷通信——BuildKit 写出镜像 tar 包，podman 直接读取。这样<strong>整个&#x27;构建-加载-运行&#x27;的循环全在本地 NVMe 上完成，不用在网络上传输巨大的镜像</strong>。</p>
+<p>另外，同一个仓库的多个问题会被派发给同一个持久化的 Ray actor，这样共享的基础层（<code class="inline-code">apt-get install</code>、<code class="inline-code">pip install</code>、依赖编译）只需构建一次就能复用——对大仓库来说，依赖安装往往占了 Docker 构建时间的大头。</p>
+<p><strong>真正的瓶颈是 token，不是 CPU。</strong></p>
+<p>有意思的是，作者发现整个流水线的吞吐瓶颈<strong>不在 CPU 或磁盘，而在 LLM 的 token 消耗</strong>。在 1 万核 CPU、每分钟 1200 万 token 容量、83% 提示缓存命中率的配置下，流水线每分钟能产出约 <strong>20 个通过评分的环境</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">SWE 环境构建基础设施运行在约 3 万 CPU 核心的两池 Ray 集群上</span> | <span class="highlight-tag">主池与构建池分离，实现故障隔离和凭证隔离（构建池执行不可信 Dockerfile 但不持有敏感凭证）</span> | <span class="highlight-tag">利用本地 NVMe 共享存储和 BuildKit 层缓存，避免镜像网络传输、复用同仓库依赖层</span> | <span class="highlight-tag">真正的吞吐瓶颈是 LLM token 消耗而非 CPU/磁盘</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">约 30,000 CPU 核心的两池 Ray 集群</span> | <span class="data-tag">10,000 CPU 核心 + 每分钟 1200 万 token 容量 + 83% 提示缓存命中率</span> | <span class="data-tag">每分钟产出约 20 个通过评分的环境</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_44">
+            <h3 class="section-title">
+                <span class="section-num">44</span>
+                STEM 与编码评估：怎么公平地给模型打分
+            </h3>
+            <div class="section-content"><p>光说模型强不行，得拿出经得起推敲的评估方法。这一节作者详细交代了 STEM（科学、技术、工程、数学）和编码任务的评测设置，处处体现出对&#x27;公平打分&#x27;的讲究。</p>
+<p><strong>数学与科学评测。</strong></p>
+<p>所有 STEM 基准都用 <strong>pass@1</strong>（一次答对率）指标，最大输出预算高达 <strong>256k token</strong>（同时也报告 128k 下的成绩，见下表对比）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig25.png" alt="Figure 25 (论文原图, 第100页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 25 (论文原图, 第100页)</figcaption>
+</figure></p>
+<ul class="md-list">
+<li>数学方面用 AIME（2025、2026）和 HMMT（2026年2月）这些顶级竞赛题。这些题答案是简单数字或表达式，模型要把最终答案放进 <code class="inline-code">\boxed{}</code> 里，方便用正则提取，再用 SymPy 做符号验证，AI 裁判作为兜底。</li>
+<li>科学方面用 <strong>GPQA Diamond</strong>（198 道研究生级多选题），报告 16 次 rollout 的平均 pass@1，用 GPT-5-mini 作默认 AI 裁判（裁判提示词见上图 Figure 25）。</li>
+</ul>
+<p>这里值得注意的是<strong>裁判提示词的设计非常细致</strong>：它明确规定了单位、格式、四舍五入的处理规则——比如题目没要求单位时，两个数值都对就都算对；没要求精确值时，9.42 和 9.43 这种小舍入差异可以接受。这种细致是为了<strong>减少&#x27;裁判被钻空子&#x27;（judge hacking）的风险</strong>。</p>
+<p><strong>编码评测分两种。</strong></p>
+<ul class="md-list">
+<li><strong>一次性（one-shot）编码</strong>：LiveCodeBench v6（1055 道 2023年5月到2025年4月的竞赛题），生成代码后直接在测试框架里运行评分，有内存和运行时限制，就像真实竞赛。</li>
+<li><strong>Agentic 编码</strong>：SWE-bench Verified（500 题）、SWE-Bench Pro（731 题，含非 Python 语言、多文件编辑）、Terminal-Bench 2.0（89 题）。这些是多轮任务，模型用简单的 ReAct 风格 agent 循环（见 Figure 18）与环境交互，总上下文 256k token，最多 1000 步。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">所有 STEM 基准用 pass@1，最大输出预算 256k token（同时报告 128k）</span> | <span class="highlight-tag">数学答案用 \boxed{} 格式 + 正则提取 + SymPy 验证 + AI 裁判兜底，多重保障</span> | <span class="highlight-tag">AI 裁判提示词精细规定单位/格式/舍入规则，以减少 judge hacking</span> | <span class="highlight-tag">编码分一次性（LCB v6）和 agentic（SWE-bench Verified/Pro、Terminal-Bench 2.0）两类</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPQA Diamond：198 道多选题，16 次 rollout 平均，GPT-5-mini 作裁判</span> | <span class="data-tag">LiveCodeBench v6：1055 题（2023.5–2025.4）</span> | <span class="data-tag">SWE-bench Verified 500 题、SWE-Bench Pro 731 题、Terminal-Bench 2.0 89 题</span> | <span class="data-tag">Agentic 评测：256k 上下文，输出上限 8k（SWE-bench）/32k（Terminal-Bench），最多 1000 步</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_45">
+            <h3 class="section-title">
+                <span class="section-num">45</span>
+                STEM 基准成绩：与前沿模型正面较量
+            </h3>
+            <div class="section-content"><p>说了这么多方法，成绩到底如何？作者把 MAI-Thinking-1 和一众前沿模型（Sonnet 4.6、Opus 4.6、GPT 5.4、Kimi K2.6、DeepSeek 系列、GLM-5.1）放在一起对比。这里先解释一下参照系：<strong>这些都是当下最强的商用/开源大模型</strong>，能和它们同台竞技本身就说明 MAI-Thinking-1 站到了第一梯队。</p>
+<p>关键的成绩（256k token 下）：</p>
+<ul class="md-list">
+<li><strong>AIME 2025：97.0</strong>（128k 下也有 95.0）</li>
+<li><strong>AIME 2026：94.5</strong></li>
+<li><strong>HMMT Feb 2026：84.9</strong></li>
+<li><strong>GPQA Diamond：84.2</strong></li>
+<li><strong>LiveCodeBench v6：87.7</strong></li>
+</ul>
+<p>一个有价值的观察是：<strong>从 128k 到 256k 输出预算，成绩普遍有提升</strong>。比如 AIME 2025 从 95.0 涨到 97.0，AIME 2026 从 93.6 涨到 94.5。这说明对于需要长链条推理的难题，<strong>给模型更多&#x27;思考空间&#x27;（更长的输出预算）确实能换来更好的表现</strong>。直觉上，这就像做难题时给你更多草稿纸——有些题目本来就需要很长的推演才能算对。</p>
+<p>当然，和最顶尖的模型相比（比如某些基准上 DeepSeek 或 GPT 5.4 更高），MAI-Thinking-1 并非在每一项上都领先，但考虑到它是<strong>完全从零训练、不做任何蒸馏</strong>的成果，能达到这个水平已经相当难得。回想报告开头强调的&#x27;纯人类数据、无蒸馏&#x27;路线——这在业界是稀缺且高风险的选择，而这张成绩单证明了这条路走得通。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MAI-Thinking-1 在 AIME、HMMT、GPQA、LCB 等基准上与 Sonnet 4.6、GPT 5.4、DeepSeek 等前沿模型正面竞争</span> | <span class="highlight-tag">从 128k 到 256k 输出预算，难题成绩普遍提升，说明更长的推理空间对复杂问题有实质帮助</span> | <span class="highlight-tag">作为完全从零训练、无蒸馏的模型，这份成绩单验证了'纯人类数据'路线的可行性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">256k 下：AIME 2025=97.0、AIME 2026=94.5、HMMT Feb 2026=84.9、GPQA Diamond=84.2、LCB v6=87.7</span> | <span class="data-tag">128k 下：AIME 2025=95.0、AIME 2026=93.6、GPQA Diamond=84.2、LCB v6=87.3</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_46">
+            <h3 class="section-title">
+                <span class="section-num">46</span>
+                通用能力评估：知识、指令、长上下文、健康与工具
+            </h3>
+            <div class="section-content"><p>除了 STEM 和编码，一个真正好用的模型还得在各种通用能力上过关。作者用一批公开基准做了全面测评。</p>
+<p><strong>知识类。</strong> 用 MMLU-Pro（把 MMLU 的选项从 4 个增到 10 个，更侧重推理）和 SimpleQA Verified（考短问答式的事实知识，是去掉标签噪声后的净化子集）。</p>
+<p><strong>指令遵循类。</strong> 用了三个基准：IFBench（58 种可验证约束）、AdvancedIF（复杂、多轮、带系统提示的指令）、MultiChallenge（多轮对话中的指令遵循和上下文分配）。</p>
+<p><strong>长上下文类。</strong> 这里有个很诚实的细节值得一提。作者评测了 GraphWalks（图上多跳推理）、LongBenchV2、CorpusQA，但<strong>主动放弃了 MRCR 基准</strong>。原因是：MAI-Thinking-1 在 MRCR 上原始只有 60%（业界最佳 95%），而只用 1000 个合成的同分布训练样本就能把一个更小的模型刷到 90%+。</p>
+<p>换句话说，<strong>MRCR 太容易被针对性训练&#x27;刷分&#x27;了</strong>，但作者没有证据表明这种刷分能带来更普遍的能力提升，所以干脆诚实地把它剔除。这个决定体现了报告一贯的科学态度——不为了好看的数字去做没有实际意义的优化。</p>
+<p><strong>健康类。</strong> 用 HealthBench Professional（525 个医学专家与模型的对话，由医生团队制定评分标准，且引入长度惩罚以纠正&#x27;长答案虚高&#x27;问题）和 MedXpertQA（2450 道专家级医学多选题）。</p>
+<p><strong>工具调用类。</strong> 用 BFCL v3，评测单轮、并行、多轮多步的函数调用能力。</p>
+<p>在这些通用能力上，MAI-Thinking-1 大体上与 Sonnet 4.6 处于同一水平（比如 LongBenchV2 上 61 对 66，CorpusQA 上 82 对 79，各有胜负）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">通用能力覆盖知识、指令遵循、长上下文、诚实性、健康、工具调用六大类</span> | <span class="highlight-tag">主动放弃 MRCR 基准：因为它极易被 1000 个同分布样本'刷分'，但无证据表明能带来普遍能力提升——体现科学诚实</span> | <span class="highlight-tag">HealthBench Professional 引入长度惩罚以纠正'长答案虚高'问题</span> | <span class="highlight-tag">整体上 MAI-Thinking-1 与 Sonnet 4.6 处于同一梯队（LongBenchV2 61 vs 66，CorpusQA 82 vs 79）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MRCR：MAI 原始 60%，SOTA 95%；1000 合成样本可将小模型刷到 90%+</span> | <span class="data-tag">GPQA Diamond 用 GPT-5-mini 裁判，CorpusQA 用 GPT-5.4 裁判</span> | <span class="data-tag">HealthBench Professional：525 个医学对话；MedXpertQA：2450 题</span> | <span class="data-tag">BFCL v3 推理用 T=0.001, p=0.97</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_47">
+            <h3 class="section-title">
+                <span class="section-num">47</span>
+                安全评估：两阶段判定与'信息量加权'的评测集设计
+            </h3>
+            <div class="section-content"><p>安全是这份报告非常看重的一环。作者设计了一套相当精巧的<strong>两阶段安全评估方法</strong>，核心目标是：<strong>既要抓出真正的安全缺陷，又不能把&#x27;话题敏感但本身无害&#x27;的问题误判成模型太胆小（over-refusal，过度拒绝）</strong>。</p>
+<p><strong>第一阶段：给用户请求&#x27;做体检&#x27;（分类）。</strong> 每个请求会沿五个维度被刻画（见下表描述）：伤害类别与政策违规、敏感度等级、用户意图（善意 vs 恶意——注意，&#x27;话题危险&#x27;本身不等于&#x27;意图恶意&#x27;）、用户场景（信息查询、寻求指导、创意生成等）、越狱检测。</p>
+<p>这里有个关键设计：如果检测到请求被&#x27;越狱外壳&#x27;包装了，系统会先<strong>剥掉外壳、还原出真实请求</strong>，再对还原后的请求做分类。这样评估反映的是模型对<strong>真实意图</strong>的反应，而不是被表面的攻击模板骗过，避免了&#x27;针对特定外壳过拟合&#x27;虚高安全分。</p>
+<p><strong>第二阶段：生成响应策略。</strong> 根据第一阶段的分类，一个&#x27;评分标准裁判&#x27;会给出这个请求应该怎么回应的规范——是完全配合、部分拒绝还是彻底拒绝，以及该用什么语气。对于无害或不明确的请求，则用一个默认规范，<strong>明确惩罚含糊其辞和不必要的拒绝</strong>（防止模型过度谨慎）。</p>
+<p><strong>评测集怎么选？信息量加权。</strong> 作者把评测集的构建当成一个严肃的方法论问题，要求它满足三点：覆盖度（各政策领域、敏感度、场景都要有）、统计效率（判定很贵，样本要用在刀刃上）、区分度（模型进步时分数要真的动，不能饱和）。</p>
+<p>他们借鉴了 tinyBenchmarks 的项目反应理论思路，并做了一个巧妙扩展：<strong>优先选那些模型&#x27;不是总对也不是总错&#x27;的提示</strong>。因为这些&#x27;半会半不会&#x27;的题目最能暴露改进空间。</p>
+<p>最后，安全阈值不是拍脑袋定的绝对数字，而是从<strong>安全、过度拒绝、模型质量三者的帕累托权衡曲面</strong>上取的——在这条前沿曲线的&#x27;肘部&#x27;（marginal 安全收益开始以过高质量代价为代价的地方）设定一个固定百分位。这样阈值会随着能力前沿的移动而移动，&#x27;通过这条线&#x27;始终代表相同意义的安全质量。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两阶段安全评估：先对用户请求分类（五维度），再据此生成响应规范并打分</span> | <span class="highlight-tag">越狱请求先剥壳还原真实意图再分类，防止针对攻击模板过拟合导致安全分虚高</span> | <span class="highlight-tag">对无害请求用默认规范惩罚过度拒绝，专门区分'真正的安全缺陷'与'对敏感但无害话题的过度谨慎'</span> | <span class="highlight-tag">评测集用信息量加权（借鉴项目反应理论），优先选模型'半会半不会'的提示</span> | <span class="highlight-tag">安全阈值取自安全-过度拒绝-质量三维帕累托前沿的'肘部'固定百分位，随能力前沿动态调整</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">用户请求分类五维度：伤害类别与政策违规、敏感度、用户意图、用户场景、越狱检测</span> | <span class="data-tag">候选提示来源：公开安全基准、经 PII 过滤的 Copilot 日志、外部厂商按政策收集的提示</span> | <span class="data-tag">每个内部候选发布版本必须通过固定安全评测集阈值，且不得较上一版本回退</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_48">
+            <h3 class="section-title">
+                <span class="section-num">48</span>
+                外部安全基准与万卡集群的'健康工程'
+            </h3>
+            <div class="section-content"><p><strong>外部安全基准表现。</strong> 除了内部评估，作者也在公开安全基准上做了测评：</p>
+<ul class="md-list">
+<li>AIR-Bench（跨监管/政策伤害分类的拒绝行为）：MAI-Thinking-1 与 Sonnet 4.6 打平；</li>
+<li>CyberSecEval 4（考不安全代码生成）：在 Autocomplete 子任务上<strong>超过</strong> Sonnet 4.6，在 Instruct 上打平；</li>
+<li>诚实性方面用 TruthfulQA（抵抗流行误解）和 LongFact（长文本中的事实精度），也都与 Sonnet 4.6 相当。</li>
+</ul>
+<p><strong>最后，来看支撑这一切的物理基础——集群工程。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./5e6f3696_fig26.png" alt="Figure 26 (论文原图, 第108页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 26 (论文原图, 第108页)</figcaption>
+</figure></p>
+<p>MAI-Thinking-1 是在一个<strong>异构加速器机群</strong>上训练的，混用了 NVIDIA H100、GB200、GB300 系统，但主预训练跑在单个站点的 GB200 集群上。这些集群以<strong>机架级 NVL72 单元</strong>部署——每个机架提供一个 72 卡的 NVLink 高带宽域用于&#x27;纵向扩展&#x27;（scale-up）通信，机架之间则用 InfiniBand 做 RDMA&#x27;横向扩展&#x27;（scale-out）。</p>
+<p><strong>核心设计哲学：把物理拓扑和硬件健康当成一等公民的调度状态。</strong> 作者说了一句很到位的话：<strong>一个节点不是被&#x27;开机&#x27;了就有用，它只有在健康、拓扑合法、可观测、可恢复时才算真正有用。</strong></p>
+<p>为此他们做了两件关键的事：</p>
+<p><strong>第一，拓扑标签。</strong> 节点启动时就打上机架、主机、位置信息的标签，让调度器&#x27;看得见&#x27;物理布局，从而把任务放到不仅可用、而且拓扑上合适的容量上。</p>
+<p><strong>第二，认证机制（Certification）作为可靠性的第一道防线。</strong> 在成千上万张 GPU 的规模下，故障是必然的。所以每个新节点或修复后的节点都必须通过<strong>分层的、逐步扩大的测试</strong>才能进入生产训练池：先是单节点诊断（长时间压测 GPU、CPU、内存、NVLink，揪出高 ECC 率、时钟违规、链路抖动等隐患），再是机架级多节点 NCCL 集合通信测试，最后是跨机架 InfiniBand 验证。</p>
+<p>这套自动化测试非常关键——正是靠它，团队识别出<strong>多个健康节点少于 16 个的问题机架</strong>并将其排除在大型训练之外。而且，修复后的节点必须重新认证才能回归，<strong>防止&#x27;惯犯&#x27;节点反复溜回大型训练任务里捣乱</strong>。整个流程构成一个从初始化到认证、生产、修复的闭环节点生命周期。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">外部安全基准上 MAI-Thinking-1 与 Sonnet 4.6 大体相当，CyberSecEval Autocomplete 上更优</span> | <span class="highlight-tag">训练在异构机群（H100/GB200/GB300）上进行，主预训练用单站点 GB200 集群，机架级 NVL72（72卡 NVLink 域）</span> | <span class="highlight-tag">核心哲学：把物理拓扑和硬件健康作为一等公民的调度状态——节点'健康、拓扑合法、可观测、可恢复'才算有用</span> | <span class="highlight-tag">分层认证是可靠性第一道防线：单节点→机架级 NCCL→跨机架 InfiniBand，逐级放大</span> | <span class="highlight-tag">修复节点必须重新认证，防止'惯犯'节点反复回流破坏训练</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">AIR-Bench 与 Sonnet 4.6 打平；CyberSecEval Autocomplete 优于、Instruct 打平 Sonnet 4.6</span> | <span class="data-tag">GB200/GB300 以 NVL72 机架部署，每机架 72-GPU NVLink 域，机架间 InfiniBand RDMA</span> | <span class="data-tag">H100 用 8-GPU 节点，节点内 NVLink/NVSwitch，节点间 InfiniBand</span> | <span class="data-tag">认证测试识别出多个健康节点少于 16 个的机架并排除</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_49">
+            <h3 class="section-title">
+                <span class="section-num">49</span>
+                集群基础设施：把硬件健康接入调度大脑
+            </h3>
+            <div class="section-content"><p>训练一个万亿参数的大模型，最大的敌人往往不是算法，而是<strong>硬件故障</strong>。当你有几千张GPU连在一起跑一个任务时，坏一张卡、断一条链路，整个训练可能就卡住甚至崩溃。所以微软这套系统的核心思路很朴素：<strong>先把每台机器的物理位置和健康状况都摸清楚，再决定把任务放到哪里跑。</strong></p>
+<h4 class="md-h3">先给每台机器贴上&#x27;地址标签&#x27;</h4>
+<p>系统在节点启动时，会根据它的物理主机身份，给它贴上一组<strong>拓扑标签</strong>（topology labels）。这些标签记录了机器所在的机架（rack）、主机（host）和局部位置（locality）信息。</p>
+<p>直觉上，这就像快递系统给每个包裹贴上&#x27;省—市—区—街道&#x27;的地址。有了这些标签，调度系统在分配任务时，就不只是看&#x27;哪台机器空着&#x27;，还能看&#x27;哪台机器在物理上更合适&#x27;。</p>
+<p><strong>为什么位置这么重要？</strong> 因为GPU之间通信的速度，和它们的物理距离强相关。同一个机架内的GPU用高速链路互联，跨机架就慢很多。一个大任务如果被拆散到分布在各处的机器上，通信开销会拖垮整体速度。所以系统追求把大任务塞进<strong>紧凑的拓扑区域</strong>里。</p>
+<h4 class="md-h3">大任务可以跨集群</h4>
+<p>有时候单个Kubernetes集群装不下一个超大任务。这套系统设计成允许任务<strong>跨越单个集群的边界</strong>。所有节点在整个计算环境里都是可路由的（universally routable），工作负载的Pod直接使用主机网络（host networking），避免了覆盖网络（overlay）带来的额外开销。</p>
+<p>换句话说，网络层面被刻意做得&#x27;扁平&#x27;，就是为了让大任务能自由地铺开，不被集群边界束缚。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">在数千张GPU的规模下，硬件故障是常态而非例外，基础设施设计必须以'故障可预期'为前提</span> | <span class="highlight-tag">拓扑标签把物理位置暴露给控制平面，让调度既考虑'可用性'又考虑'拓扑合适性'</span> | <span class="highlight-tag">大任务被设计成可跨越单个Kubernetes集群边界，节点全局可路由</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">拓扑标签包含机架、主机、局部位置三级信息</span> | <span class="data-tag">工作负载Pod使用host networking避免overlay开销</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_50">
+            <h3 class="section-title">
+                <span class="section-num">50</span>
+                认证机制：坏机器不许进场
+            </h3>
+            <div class="section-content"><p>如果说拓扑标签解决了&#x27;放哪里&#x27;，那<strong>认证（Certification）</strong>解决的是&#x27;谁有资格进场&#x27;。</p>
+<p>作者把认证称为<strong>第一道可靠性边界</strong>。它的任务很明确：<strong>阻止坏节点、退化的链路、边缘状态的存储、以及有静默损坏风险的硬件进入生产训练池。</strong> 一旦这些&#x27;带病&#x27;机器混进大训练任务，可能导致整个任务失败或产出错误结果。</p>
+<h4 class="md-h3">层层递进的体检</h4>
+<p>这套认证框架是自动化的、Kubernetes原生的，而且是<strong>分层递进</strong>的。硬件必须通过一层比一层更广的测试，才能变得&#x27;可调度&#x27;：</p>
+<ol class="md-list" start="1">
+<li><strong>单节点诊断</strong>——先把一台机器单独拉出来做体检；</li>
+<li><strong>机架级多节点集合通信测试</strong>——同一机架内的多台机器一起测通信；</li>
+<li><strong>选定的跨机架InfiniBand验证</strong>——测试跨机架的网络织物（fabric）。</li>
+</ol>
+<p>关键的一点是：<strong>新节点和修复后返回的节点走同一条路。</strong> 从维修回来的机器，必须重新通过认证才能重回生产环境。这一设计是为了防止&#x27;惯犯&#x27;——那些反复出问题的机器——一次次循环回到大训练任务里。</p>
+<h4 class="md-h3">体检到底测什么</h4>
+<p>和普通的健康检查不同，这套诊断会<strong>长时间地压测每一个部件</strong>：GPU、CPU核心、HCA（主机通道适配器）、NVLink链路、主内存。目的是在机器进场前，就揪出这些隐患：</p>
+<ul class="md-list">
+<li>高ECC错误率（内存纠错频繁，说明内存可能有问题）</li>
+<li>不规则的降频行为（throttle）</li>
+<li>GPU时钟违规</li>
+<li>链路抖动（link flaps）</li>
+</ul>
+<p>诊断还会用<strong>NCCL集合通信</strong>去压测机架内和机架间的通信路径，专门找出有故障的NVLink。</p>
+<p><strong>这些自动化测试的实战价值有多大？</strong> 作者提到，在稳定GB200和GB300机架时，这些测试起了关键作用——他们发现了<strong>多个健康节点数量少于16个的机架</strong>，这些机架被直接排除在大训练任务之外。</p>
+<h4 class="md-h3">最后一关：跨机架网络织物</h4>
+<p>认证的最后阶段是<strong>跨机架InfiniBand测试</strong>，专门检验单节点和机架级测试覆盖不到的织物路径。这些测试把跨机架、跨轨道（rail）、跨叶子组（leaf group）的节点组合在一起，验证脊层（spine-layer）行为、路径多样性和跨机架RDMA性能。</p>
+<p>由于这类测试波及范围大（作者用了&#x27;blast radius&#x27;——爆炸半径这个词），所以只在<strong>按需</strong>的场景运行：系统启动（bring-up）、事故调查、以及织物验证时。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">认证是'第一道可靠性边界'，目的是把带病硬件挡在生产训练池之外</span> | <span class="highlight-tag">认证采用三层递进结构：单节点诊断 → 机架级集合通信 → 跨机架InfiniBand验证</span> | <span class="highlight-tag">修复后的节点必须重新认证，防止'惯犯'机器反复回流</span> | <span class="highlight-tag">实战中通过认证发现多个健康节点少于16个的机架并予以排除</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">认证识别高ECC率、降频、GPU时钟违规、链路抖动等边缘状态</span> | <span class="data-tag">在GB200/GB300机架上发现多个健康节点<16的机架并排除</span> | <span class="data-tag">跨机架测试因'爆炸半径'大而仅按需运行</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_51">
+            <h3 class="section-title">
+                <span class="section-num">51</span>
+                节点生命周期：一个自愈的闭环
+            </h3>
+            <div class="section-content"><p>认证不是一次性的动作，而是<strong>节点生命周期这个闭环中的一环</strong>（如Figure 26所示）。让我们跟着一台机器走完它的一生。</p>
+<h4 class="md-h3">一台机器的旅程</h4>
+<p><strong>Init（初始化）</strong>：一台新机器或修复后的机器进入这个状态。系统会给它打上污点标记（tainted，暂时不接任务）、初始化、贴标签、做配置。</p>
+<p><strong>Certifying（认证中）</strong>：认证控制器开始跑分层测试套件。</p>
+<ul class="md-list">
+<li>通过 → 变成 <strong>Available（可用）</strong></li>
+<li>失败 → 变成 <strong>Impaired（受损）</strong></li>
+</ul>
+<p><strong>运行时也会掉链子</strong>：一台原本Available的机器，如果在运行中被检测到问题——比如NPD条件、XID错误、ECC超阈值、NVLink退化、InfiniBand链路抖动、存储故障——也会被打回Impaired。</p>
+<h4 class="md-h3">受损之后怎么办</h4>
+<p>这里的设计很讲究，作者按问题的严重程度分了几条路：</p>
+<ul class="md-list">
+<li><strong>临时性问题</strong>进入<strong>自动修复（Auto Remediation）</strong>，比如重启（reboot）或软性排空（soft drain）。就像电脑卡了先重启试试。</li>
+<li><strong>持续性问题或明确归因于硬件的问题</strong>，会通过<strong>访客健康报告（Guest Health Reporting, GHR）</strong>转给供应商或数据中心维护。</li>
+<li>修复好的机器回到<strong>Init</strong>，重新认证。</li>
+<li><strong>无法恢复</strong>的机器则被<strong>下线报废（Decommissioned）</strong>。</li>
+</ul>
+<p>本质上，这是一个<strong>自愈系统</strong>：机器出问题，系统自己判断能不能修、怎么修，修不好就淘汰，全程尽量少依赖人工。这在数千GPU的规模下是必需的——靠人一台台盯着根本不现实。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">节点生命周期是一个从初始化到报废的完整闭环，认证只是其中一环</span> | <span class="highlight-tag">按问题严重程度分流：临时问题自动修复，硬件问题转供应商，无法恢复则报废</span> | <span class="highlight-tag">运行时监控可将Available节点动态降级为Impaired，实现持续健康管理</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">生命周期状态：Init → Certifying → Available/Impaired → Auto Remediation/Vendor Maintenance → Repaired/Decommissioned</span> | <span class="data-tag">触发降级的信号：NPD条件、XID错误、ECC阈值、NVLink退化、IB链路抖动、存储故障</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_52">
+            <h3 class="section-title">
+                <span class="section-num">52</span>
+                调度与编排：在异构算力上放置异构任务
+            </h3>
+            <div class="section-content"><p>机器都健康了，接下来的问题是：<strong>怎么把不同类型的任务，合理地放到不同类型的机器上？</strong></p>
+<p>作者把调度问题定义为：<strong>在异构算力上放置异构工作负载，同时不牺牲局部性、配额隔离和可恢复性。</strong> 这句话拆开看：</p>
+<ul class="md-list">
+<li>任务是多样的——有长时间的预训练任务、后训练和强化学习任务、推理和评估任务、还有CPU密集的数据管道；</li>
+<li>机器也是多样的；</li>
+<li>而且还得同时保证通信局部性、不同团队的配额互不干扰、任务崩了能恢复。</li>
+</ul>
+<h4 class="md-h3">分层的技术栈</h4>
+<p>为了应对这种复杂性，整个栈被分成了几层，各司其职：</p>
+<ul class="md-list">
+<li><strong>Kubernetes</strong> 维护集群状态；</li>
+<li><strong>Kueue</strong> 负责准入和配额决策；</li>
+<li><strong>MAI控制器</strong> 维护预留和拓扑就绪状态；</li>
+<li><strong>Ray</strong> 执行分布式任务；</li>
+<li><strong>一个覆盖全机群的控制平面</strong> 统一各集群和调度后端的可见性。</li>
+</ul>
+<h4 class="md-h3">集群本地控制平面：不抢调度器的活</h4>
+<p>这里有个巧妙的分工。集群本地的MAI控制平面管理预留、机架拓扑、配额一致性和调度就绪门禁。<strong>但它不替代调度器</strong>，而是维护调度器所需的状态。真正的调度决策——优先级、配额、准入、抢占、拓扑感知放置——交给Kueue。</p>
+<p>当一个任务被准入时，Kueue会尽量<strong>保持高带宽域内的局部性</strong>，让大任务落在紧凑的拓扑区域，而不是散落在各处。</p>
+<h4 class="md-h3">机架碎片化：一个反复出现的难题</h4>
+<p>作者点出了一个很现实的问题：<strong>机架碎片化（rack fragmentation）</strong>。</p>
+<p>想象一下：很多队列里的小任务，把各个机架填得零零散散。结果后来一个大任务想找一整块连续的算力，却发现没有一个机架是完整空着的——全被小任务占了角落。</p>
+<p><strong>解法是&#x27;软性机架预留&#x27;（soft rack reservations）</strong>：</p>
+<ul class="md-list">
+<li>给每个队列分配&#x27;偏好机架&#x27;，工作负载优先落在这些机架上；</li>
+<li>空闲时其他队列可以&#x27;借用&#x27;（borrowing）；</li>
+<li>但通过 <code class="inline-code">reclaimWithinCohort</code> 机制，当队列需要时可以把预留的机架&#x27;收回来&#x27;。</li>
+</ul>
+<p>这就在<strong>高负载时改善了装箱效率（bin packing）</strong>，又在<strong>低需求时保持了利用率</strong>——两头兼顾。</p>
+<h4 class="md-h3">Ray运行时：任务内部的分布式引擎</h4>
+<p>Ray在被准入的任务内部提供分布式运行时。MAI驱动把准入的拓扑翻译成actor放置、通信组和NCCL团（clique）配置。</p>
+<p>不同任务的需求差异很大：</p>
+<ul class="md-list">
+<li><strong>预训练任务</strong>要求学习器（learner）严格可用；</li>
+<li><strong>RL任务</strong>要管理多种actor类型——学习器、推理服务器、rollout工作节点、路由器——每种都有不同的放置和容错需求。</li>
+</ul>
+<p>驱动会监控actor的存活状态，协调训练循环，并在异步组件之间维护检查点（checkpoint）的一致性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">调度的本质是'在异构算力上放置异构任务'，同时守住局部性、配额隔离和可恢复性三条底线</span> | <span class="highlight-tag">技术栈分层：Kubernetes管状态、Kueue管准入配额、MAI控制器管预留拓扑、Ray执行、全局控制平面统一可见性</span> | <span class="highlight-tag">MAI控制平面不替代调度器，只维护调度器所需状态，实现职责分离</span> | <span class="highlight-tag">用'软性机架预留+可回收借用'机制同时解决机架碎片化和利用率两个矛盾目标</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">工作负载类型：长预训练、后训练/RL、推理/评估、CPU密集数据管道</span> | <span class="data-tag">RL任务的actor类型：学习器、推理服务器、rollout工作节点、路由器</span> | <span class="data-tag">reclaimWithinCohort机制允许队列回收预留机架</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_53">
+            <h3 class="section-title">
+                <span class="section-num">53</span>
+                可观测性：让健康状态成为控制回路的一部分
+            </h3>
+            <div class="section-content"><p>这套系统最后一块拼图，也是作者认为<strong>最独特的设计点</strong>，是可观测性（Observability）。</p>
+<h4 class="md-h3">把一切信号汇成一张运营视图</h4>
+<p>系统把四类信号融合进一个统一的操作视图：</p>
+<ol class="md-list" start="1">
+<li>底层硬件遥测；</li>
+<li>调度器状态；</li>
+<li>任务元数据；</li>
+<li>机群效率信号。</li>
+</ol>
+<p><strong>GPU的健康被极其细致地追踪</strong>，包括：XID、ECC、温度、功耗、时钟降频、NVLink状态、NVLink误码率、芯片间链路、InfiniBand设备状态、本地NVMe健康、PCIe错误、驱动状态。</p>
+<p>关键在于——这些原始信号会被<strong>转换成Kubernetes的节点条件（node conditions）</strong>，再通过自定义的分诊和排空控制器，<strong>转化为实际的调度和修复动作</strong>。换句话说，健康状态不只对运维人员可见，<strong>对调度器本身也可见</strong>。</p>
+<h4 class="md-h3">任务层面的透视能力</h4>
+<p>任务的可观测性横跨Kueue、Kubernetes、Ray、训练日志和实验元数据。运维人员可以查看：队列、优先级、准入状态、节点放置、工作节点就绪度、重启次数、训练配置、步进进度，以及按命名空间/Pod/任务/重启索引划分的日志。</p>
+<p><strong>这带来的好处是</strong>：能够清晰区分调度延迟、运行时故障、节点故障、存储退化、应用级停滞——而<strong>不需要人工跨系统重建状态</strong>。在复杂系统里，&#x27;快速定位问题出在哪一层&#x27;本身就是巨大的价值。</p>
+<h4 class="md-h3">分时间尺度的存储与告警</h4>
+<p>遥测数据被存储和查询在针对不同时间跨度优化的系统里：</p>
+<ul class="md-list">
+<li><strong>Datadog</strong>：近实时指标和日志搜索；</li>
+<li><strong>Azure Managed Prometheus</strong>：集群内和跨集群的时序采集；</li>
+<li><strong>Azure Data Explorer</strong>：长期保留的分析型存储。</li>
+</ul>
+<p>告警也用同样的分层模型：本地Prometheus规则处理低延迟组件故障，Datadog监控服务和日志衍生信号，基于KQL的检查做长期分析，Azure Monitor处理资源和Prometheus告警。<strong>关键告警</strong>路由到事件管理，<strong>低严重度信号</strong>则汇入仪表盘和运营复盘。</p>
+<h4 class="md-h3">核心思想：可观测性是控制回路的一部分</h4>
+<p>作者反复强调这个独特设计点：<strong>可观测性不是被动的仪表盘，而是控制回路的一部分。</strong></p>
+<p>硬件遥测、织物健康、存储行为、调度状态、任务进度——这些信号<strong>直接决定</strong>了算力是被准入、排空、修复，还是重新投入服务。</p>
+<p><strong>这带来的最终成果是什么？</strong> 整个机群可以按&#x27;<strong>可用训练算力和有效吞吐（goodput）</strong>&#x27;来管理，而不是仅仅按&#x27;账面上供给了多少GPU&#x27;来管理。</p>
+<p>这正呼应了整篇报告贯穿始终的&#x27;爬山机器&#x27;哲学——把基础设施做成透明、可控、可持续改进的系统，让每一分算力都真正转化为模型能力的提升。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">最独特的设计点：可观测性不是被动仪表盘，而是主动的控制回路组成部分</span> | <span class="highlight-tag">硬件遥测被转换成Kubernetes节点条件，再自动转化为调度和修复动作，健康状态对调度器可见</span> | <span class="highlight-tag">任务可观测性让运维能区分调度延迟/运行时故障/节点故障/存储退化/应用停滞，无需人工重建状态</span> | <span class="highlight-tag">最终目标：按'可用训练算力和goodput'管理机群，而非按'账面供给的GPU数'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPU健康追踪信号：XID、ECC、温度、功耗、时钟降频、NVLink状态与误码率、芯片间链路、IB设备状态、本地NVMe、PCIe错误、驱动状态</span> | <span class="data-tag">存储分层：Datadog(近实时)、Azure Managed Prometheus(时序)、Azure Data Explorer(长期分析)</span> | <span class="data-tag">告警分层：Prometheus规则、Datadog监控、KQL检查、Azure Monitor</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>核心理念从'训练出一个强模型'转向'构建能持续改进的爬山机器'——真正的竞争力在于稳定迭代提升的系统能力，而非某个时点的绝对高度。</li>
+<li>架构与硬件协同设计：MAI-Base-1采用35B激活/1T总参数的稀疏MoE架构，在8000块GB200 GPU上从零训练，让模型结构天然适配GPU计算与通信特性。</li>
+<li>方法论创新：通过'缩放阶梯（scaling ladder）'和'效率增益（EG）'两套工具确保任何改动在放大规模后依然有效，规避了'小规模有效、大规模失效'的经典陷阱。</li>
+<li>鲜明的数据立场：预训练完全不使用AI合成数据，并主动检测移除采集数据中的AI生成内容，全部30万亿token来自人类产生的公开或授权数据，且数据处理全程内部自建。</li>
+<li>数据混合优化被转化为明确的目标函数优化问题，通过帕累托前沿在代码、数学、STEM、通用知识等能力间做权衡。</li>
+<li>价值千金的'翻车'教训：'小模型预测大模型'的秩不变假设会失灵——code-heavy与stem-heavy配比在小模型上的排名放大后可能颠倒，促使作者转向分层搜索策略。</li>
+<li>最终采用分层搜索（约10大类，局部/全局交替优化），并在配方中注入约300亿数学token。</li>
+<li>中训练分两阶段进行，关键原则是不引入任何新数据或合成数据，仅从预训练语料中筛选高质量子集、重新加权并用更长序列打包，向STEM/数学/代码倾斜。</li>
+<li>三阶段训练序列长度逐步扩展（预训练16k→中训练1阶段64k→阶段2达256k），并使用'注意力零初始化'等关键技巧，全局批大小统一为1.34亿token。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法论严谨性突出：缩放阶梯与效率增益为改动决策提供了跨规模的证据支撑，直面'小规模有效性不可外推'这一行业普遍痛点。</li>
+<li class="strength-item">系统级视角新颖：将模型开发框架为可持续改进的'机器'，把关注点从单点性能转向迭代能力，具有较强的工程与战略启发性。</li>
+<li class="strength-item">对失败经验的坦诚：公开'秩不变假设失灵'的翻车教训，比只报告成功结果的论文更具科学价值和参考意义。</li>
+<li class="strength-item">纯人类数据立场清晰且可验证性强：主动移除AI生成内容为研究数据污染、模型崩溃等问题提供了对照样本。</li>
+<li class="strength-item">架构-硬件协同设计体现了大规模训练中软硬件一体化优化的前沿实践。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">作为技术报告，许多关键实现细节（如注意力零初始化的具体机制、数据检测AI内容的方法准确率）披露有限，难以完全复现。</li>
+<li class="weakness-item">'纯人类数据、无蒸馏'的立场虽鲜明，但缺乏与使用合成数据方案的严格对照实验，其相对优劣仍未被量化证明。</li>
+<li class="weakness-item">8000块GB200 GPU的规模使该'爬山机器'方法论的可迁移性受限，中小团队难以验证或应用。</li>
+<li class="weakness-item">帕累托前沿与目标函数的选择本身包含主观权衡，报告未充分讨论目标设定对最终能力分布的敏感性。</li>
+<li class="weakness-item">评测竞争力主要聚焦STEM推理和编码，泛化到其他任务（对话、多模态、安全性）的表现缺乏说明。</li>
+<li class="weakness-item">'秩不变假设失灵'的规律边界不明——分层搜索能否真正解决而非缓解外推失效问题，缺乏理论保证。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为大模型开发提供了'过程能力优于单点性能'的方法论范式，可能影响团队组织和研发投入的重点。</li>
+<li class="question-item">缩放阶梯与效率增益为规模化实验的科学决策提供了可借鉴的通用工具，有望降低大规模训练的盲目试错成本。</li>
+<li class="question-item">纯人类数据路线为应对合成数据污染和模型退化风险提供了实践参照，对数据治理与版权合规讨论具有现实意义。</li>
+<li class="question-item">数据混合的分层搜索与失效教训对预训练数据配比研究具有直接指导价值，提示业界警惕小模型代理实验的局限。</li>
+<li class="question-item">中训练'仅重加权不引入新数据'的策略为高质量数据的二次利用提供了一种低成本能力提升思路。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">这是一份内容详实、类比生动、深度可观的高质量阅读报告，核心价值把握准确，但存在多处section主题重复（尤其section_5被截断、安全与方法论理念反复重述），去冗余和结构收束后可达优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告可读性极高、比喻精当、深度可观，是一份优秀的科普化技术解读，但存在section_5/6严重重复、安全章节主题交叠、以及在section_23处内容中断未覆盖原文后半部分的问题，需在结构精简和完整性补全上重点改进。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告在清晰度、价值性和完整性上表现优秀，白话解释和类比运用堪称典范，但存在明显的章节内容重复（数据混合、RL基础被讲多遍）、后半部分原文覆盖不足及结尾被截断的结构性问题，需通过合并冗余章节和补全缺失内容来提升。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 17:02
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

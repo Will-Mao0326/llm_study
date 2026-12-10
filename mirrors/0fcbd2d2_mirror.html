@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | TemporalWiki：让语言模型跟上世界变化的终身学习基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | TemporalWiki：让语言模型跟上世界变化的终身学习基准">
+<meta property="og:description" content="作者通过比对Wikipedia和Wikidata相邻月份快照的差异，构建了一个能自动化、可持续更新的终身基准TemporalWiki，用来训练和评估那些需要不断跟上世界变化的语言模型，并证明只用变化的数据训练可以用12倍更低的成本达到相当甚至更好的效果。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者通过比对Wikipedia和Wikidata相邻月份快照的差异，构建了一个能自动化、可持续更新的终身基准TemporalWiki，用来训练和评估那些需要不断跟上世界变化的语言模型，并证明只用变化的数据训练可以用12倍更低的成本达到相当甚至更好的效果。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">TemporalWiki：让语言模型跟上世界变化的终身学习基准</div>
+  <div class="hero-meta">Joel Jang, Seonghyeon Ye, Changho Lee, Sohee Yang, Joongbo Shin, Janghoon Han, Gyeonghun Kim, Minjoon Seo (KAIST, LG AI Research, Korea University) | arXiv:2204.14211v3 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习领域）</span>
+    <span class="tag">持续学习</span> <span class="tag">语言模型</span> <span class="tag">时间错位</span> <span class="tag">终身基准</span> <span class="tag">灾难性遗忘</span> <span class="tag">Wikipedia</span> <span class="tag">困惑度评估</span>
+  </div>
+  <div class="hero-sentence">作者通过比对Wikipedia和Wikidata相邻月份快照的差异，构建了一个能自动化、可持续更新的终身基准TemporalWiki，用来训练和评估那些需要不断跟上世界变化的语言模型，并证明只用变化的数据训练可以用12倍更低的成本达到相当甚至更好的效果。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2204.14211" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与问题动机
+            </h3>
+            <div class="section-content"><h4 class="md-h2">语言模型会「过时」</h4>
+<p>想象一下你2021年秋天问一个语言模型：「现在最主流的新冠病毒变种是什么？」它可能会回答「Delta变种」。但到了2021年底，正确答案已经变成了「Omicron变种」。<strong>如果模型训练完就一直不变，它对世界的认知就会像一本旧字典一样，很快跟不上现实。</strong></p>
+<p>这个现象有个专门的名字，叫<strong>时间错位（temporal misalignment）</strong>。换句话说，就是模型学习时看到的世界和它被使用时的世界，在时间上对不上了。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<h4 class="md-h3">为什么这个问题特别麻烦？</h4>
+<p>对于那些高度依赖「记住事实」的任务（比如闭卷问答），时间错位是致命的。因为这类模型只能靠自己参数里存的知识来回答问题，一旦知识过期，答案就错了。</p>
+<p>有人可能会想：那给模型配一个「外部搜索引擎」（也就是<strong>检索增强</strong>）不就行了吗？让它现查现答。但作者指出，即使模型成功检索到了最新的正确信息，它仍然可能「胡说八道」（也就是<strong>幻觉</strong>）。</p>
+<p><strong>这背后的机制是这样的：</strong> 模型的参数里存着旧的、过时的知识，而检索到的是新的、正确的知识。当这两种知识发生冲突时，模型往往更倾向于相信自己「脑子里记住的东西」（参数记忆），而不是眼前刚查到的资料（上下文）。直觉上，就像一个固执的人，你把正确答案摆在他面前，他还是照着自己的老印象回答。所以，<strong>光靠外部检索还不够，模型参数里的知识本身也必须被更新。</strong></p>
+<h4 class="md-h3">现有资源为什么不够用？</h4>
+<p>此前也有研究试图通过在新数据上继续训练来解决这个问题，但他们用的数据集本身是<strong>静态的</strong>——今天新鲜，明天照样会过时。要真正衡量一个「不断进化的模型」的能力，我们需要一种能够<strong>周期性、自动化</strong>地跟着世界一起更新的评估工具。这正是本文要填补的空白。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">语言模型训练完就停止更新，会因「时间错位」快速过时</span> | <span class="highlight-tag">检索增强也救不了：模型倾向于依赖参数中的旧记忆而非检索到的新信息，导致幻觉</span> | <span class="highlight-tag">现有评估数据集本身是静态的，无法持续跟踪不断进化的模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">2021年秋主流变种为Delta，年底变为Omicron，是时间错位的典型例子</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与研究问题
+            </h3>
+            <div class="section-content"><h4 class="md-h2">TemporalWiki 想回答什么？</h4>
+<p>作者围绕四个核心研究问题展开工作：</p>
+<ol class="md-list" start="1">
+<li><strong>怎样才能高效地训练不断进化的模型，并让每次更新的评估自动化？</strong></li>
+<li><strong>只用Wikipedia里「变化的部分」来更新模型，和用「整个快照」更新相比，效果如何？尤其是需要连续多次更新时？</strong></li>
+<li><strong>如果只用新数据训练，「灾难性遗忘」问题有多严重？</strong></li>
+<li><strong>我们能怎样有效缓解灾难性遗忘？</strong></li>
+</ol>
+<p>&gt; <strong>小科普：什么是灾难性遗忘（catastrophic forgetting）？</strong> 就像一个人为了背新单词，把之前背过的单词全忘光了。神经网络在学新知识时，也常常会「覆盖」掉旧知识。</p>
+<p>这里提前埋一个贯穿全文的核心概念——<strong>稳定性-可塑性权衡（stability-plasticity trade-off）</strong>。简单说，模型面临一个两难：既要「稳定」地记住旧知识，又要有「可塑性」去学新知识。这两者往往互相打架，后文的所有实验本质上都在衡量各种方法如何平衡这对矛盾。</p>
+<h4 class="md-h3">三大贡献</h4>
+<ul class="md-list">
+<li><strong>提出TemporalWiki终身基准</strong>：不同于以往的静态基准，它能随着世界变化而变化，可以在每一次Wikipedia/Wikidata快照更新时自动训练和评估模型。</li>
+<li><strong>提出「时间语言建模（temporal language modeling）」</strong>：只在Wikipedia更新的那一小部分上持续训练模型。作者发现这比训练整个快照<strong>高效得多</strong>（计算和稳定性-可塑性权衡两方面都更好），但在多次更新时仍具挑战性。</li>
+<li><strong>实现并对比多种持续学习基线</strong>：把已有的持续学习方法引入到时间语言建模任务中，为后续研究提供参照。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四个研究问题聚焦：效率、局部更新vs全量更新、遗忘严重性、如何缓解遗忘</span> | <span class="highlight-tag">核心概念「稳定性-可塑性权衡」：稳定=记住旧知识，可塑=学会新知识，两者难以兼得</span> | <span class="highlight-tag">提出「时间语言建模」——只训练变化的数据，兼顾效率与效果</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                基准构建方法
+            </h3>
+            <div class="section-content"><h4 class="md-h2">两大组件：训练语料 + 评估数据</h4>
+<p>TemporalWiki由两部分组成，都是从Wikipedia和Wikidata<strong>自动</strong>构造出来的，全程不需要人工标注。</p>
+<h4 class="md-h3">组件一：训练语料 TWiki-Diffsets</h4>
+<p><strong>核心思路：只保留变化的部分。</strong> 每次要更新模型时，如果都拿整个Wikipedia（6.3M篇文章、46亿词）重新训练，成本高得离谱，而且Wikipedia里绝大部分内容其实根本没变。</p>
+<p>所以作者做了一个类似程序员用的 <code class="inline-code">git diff</code> 的操作——比对相邻两个月的Wikipedia快照，只挑出「新增或修改」的文本。具体逻辑（Algorithm 1）是：</p>
+<ul class="md-list">
+<li>如果一篇文章是<strong>全新的</strong>（有新的唯一id），就把整篇加进去；</li>
+<li>如果文章<strong>已存在</strong>，就逐段比对，只把新增或改动的句子挑出来。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig5.png" alt="Figure 5 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>上图展示了两类变化的实例：一类是<strong>信息更新</strong>（比如某人的某个属性变了），一类是<strong>全新信息</strong>。</p>
+<h4 class="md-h3">组件二：评估数据 TWiki-Probes</h4>
+<p>光有训练数据不够，还得有办法<strong>判断模型学得好不好</strong>。这里作者用到了Wikidata。</p>
+<p>Wikidata是一个结构化的知识图谱，把事实存成「三元组」的形式，比如 <code class="inline-code">(巴拉克·奥巴马, 出生于, 夏威夷)</code>。这种格式天然适合用来「考」模型——看它能不能正确说出这些事实。</p>
+<p>通过Algorithm 2，作者把每个事实分成两类：</p>
+<ul class="md-list">
+<li><strong>UNCHANGED（未变化）</strong>：主语、关系、宾语都没变的事实，用来测<strong>稳定性</strong>（模型是否还记得旧知识）；</li>
+<li><strong>CHANGED（已变化）</strong>：出现了新的关系，或者关系相同但宾语变了，用来测<strong>可塑性</strong>（模型是否学会了新知识）。</li>
+</ul>
+<p>换句话说，UNCHANGED考「记性」，CHANGED考「学习能力」，两者合起来正好衡量前文说的稳定性-可塑性权衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">全程自动化构建，无需人工标注，因此能「终身」持续运行</span> | <span class="highlight-tag">TWiki-Diffsets：类似git diff，只保留Wikipedia中新增/修改的文本作为训练语料</span> | <span class="highlight-tag">TWiki-Probes：用Wikidata三元组事实，分UNCHANGED（测稳定性）和CHANGED（测可塑性）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">整个Wikipedia快照约6.3M篇文章、46亿词，绝大部分未变化</span> | <span class="data-tag">Wikidata三元组格式示例：(Barack Obama, born-in, Hawaii)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                评估数据的质量控制
+            </h3>
+            <div class="section-content"><h4 class="md-h2">为什么需要额外「把关」？</h4>
+<p>有一个现实问题：<strong>Wikidata的更新和Wikipedia的更新并不总是同步的。</strong> 有时候Wikidata加了个新事实，但Wikipedia的对应文章还没改；反之亦然。如果直接拿这些事实去考模型，就会「考错题」——考的是模型根本没在训练数据里见过的东西。所以必须做质量控制。</p>
+<h4 class="md-h3">第一道关：与训练语料对齐（三道工序）</h4>
+<p>目标是确保：CHANGED的事实确实对应到TWiki-Diffsets里改动过的文章，UNCHANGED的事实对应到Wikipedia里的文章。</p>
+<ul class="md-list">
+<li><strong>工序#1</strong>：爬取每篇Wikipedia文章页，找到它对应的Wikidata实体id，建成一本「对照字典」。</li>
+<li><strong>工序#2</strong>：对每个CHANGED事实，检查它的主语id能否通过字典映射到TWiki-Diffsets里的文章；对UNCHANGED事实，检查能否映射到整个Wikipedia的文章。</li>
+<li><strong>工序#3</strong>：最后，只保留那些<strong>宾语确实出现在文章正文里</strong>的事实。</li>
+</ul>
+<h4 class="md-h3">第二道关：启发式过滤（三条规则）</h4>
+<p>为了进一步保证质量，作者又加了三条过滤规则，每条背后都有明确目的：</p>
+<ul class="md-list">
+<li><strong>规则#1</strong>：删除主语和宾语互为子串的实例。<em>目的：避免主宾语过于相似，否则考试变得毫无意义（比如问「北京」答「北京市」）。</em></li>
+<li><strong>规则#2</strong>：删除宾语超过5个词的实例。<em>目的：避免宾语过长导致困惑度评估失真——太长的答案很难用来干净地测量模型的事实知识。</em></li>
+<li><strong>规则#3</strong>：限制单个主语占比不超过1%，单个关系和宾语不超过5%。<em>目的：防止某几个高频实体霸屏，让评估数据分布更均衡、更有代表性。</em></li>
+</ul>
+<h4 class="md-h3">过滤后的规模变化</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig6.png" alt="Figure 6 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>以0809（8月对9月）为例，事实实例从最初的分类（UNCHANGED约51万、CHANGED约121万），经过对齐骤降到（约1万、2千多），再经启发式过滤降到（约6935、1776）。<strong>四个月份过滤后的规模都落在相近的量级上</strong>——UNCHANGED约7千、CHANGED约1.4至2千，说明基准每个月的评估强度是稳定可比的。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">关键问题：Wikidata与Wikipedia更新不同步，必须对齐否则会「考错题」</span> | <span class="highlight-tag">三道对齐工序确保事实与训练语料严格匹配</span> | <span class="highlight-tag">三条过滤规则各有目的：避免主宾过于相似、避免答案过长失真、避免高频实体霸屏</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">0809月：初始分类UN=514,017/C=1,209,272 → 对齐后UN=10,133/C=2,329 → 过滤后UN=6,935/C=1,776</span> | <span class="data-tag">四个月份过滤后规模相近：UNCHANGED约7千、CHANGED约1.4-2千</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验设置与基线方法
+            </h3>
+            <div class="section-content"><h4 class="md-h2">实验用什么模型？</h4>
+<p>作者选用<strong>GPT-2 Large（7.74亿参数）</strong>作为基础模型，从2021年8月的Wikipedia快照开始持续预训练，得到一个名为<strong>INITIAL</strong>的起点检查点，所有后续方法都从这个起点出发。</p>
+<p>数据集覆盖2021年8月到12月，共构造了四组月度差异数据（0809、0910、1011、1112）。</p>
+<h4 class="md-h2">七种对比方法</h4>
+<p>把它们分成三大类来理解：</p>
+<h4 class="md-h3">基准参照类</h4>
+<ul class="md-list">
+<li><strong>INITIAL</strong>：起点模型，什么额外更新都没做。</li>
+<li><strong>FULL</strong>：在<strong>每个月完整的</strong>Wikipedia快照上依次训练。这是「大力出奇迹」的方案——数据全、成本高（每月约46亿词、14万步）。</li>
+<li><strong>DIFF</strong>：只在TWiki-Diffsets（变化部分）上依次训练。这是本文主推的「时间语言建模」方案——每月仅约3.47亿词、1.2万步，成本极低。</li>
+</ul>
+<h4 class="md-h3">持续学习类（专治遗忘）</h4>
+<p>这三种方法代表了缓解灾难性遗忘的三条不同技术路线：</p>
+<ul class="md-list">
+<li><strong>RecAdam（正则化法）</strong>：通过给模型参数加约束，让它在学新东西时不要偏离旧状态太远。</li>
+<li><strong>Mix-Review（复习法）</strong>：训练新数据时，掺入一部分最初的旧数据（这里混合比设为2）一起训练。<strong>就像学生复习时，新课本和旧笔记一起翻，防止忘掉之前学的。</strong></li>
+</ul>
+<h4 class="md-h3">参数扩展类（冻旧加新）</h4>
+<p>这两种方法思路一致：<strong>冻结原有参数不动，只新增一小块可训练的参数来装新知识。</strong> 这样旧知识天然不会被破坏。</p>
+<ul class="md-list">
+<li><strong>LoRA（低秩适配）</strong>：往每一层里插入可训练的「低秩分解矩阵」。为什么用低秩就够了？<strong>直觉上，模型更新所需的信息量往往远小于参数总量</strong>——真正需要调整的「方向」并不多。低秩矩阵正是用两个瘦长的小矩阵相乘来近似一个大的更新矩阵，用极少的参数就能表达出主要的更新，既高效又不易过拟合。</li>
+<li><strong>K-Adapter（适配器法）</strong>：往模型里加装额外的「适配器」模块（增加约1.03亿参数）来存放新知识。</li>
+</ul>
+<p>&gt; 一个重要细节：作者只在2021年8月这一次更新时添加了额外参数，<strong>至于「在不断进化的场景下，每隔多久该添加一次参数」这个最优时机问题，作者坦言留待未来研究。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">基础模型为GPT-2 Large（774M参数），从08.2021快照出发</span> | <span class="highlight-tag">三类方法：基准参照(FULL/DIFF)、持续学习(RecAdam正则化/Mix-Review复习)、参数扩展(LoRA/K-Adapter)</span> | <span class="highlight-tag">LoRA用低秩矩阵近似大更新——因为真正需要调整的方向不多，故少量参数即可高效表达</span> | <span class="highlight-tag">参数扩展法冻结原参数只加新模块，从原理上避免破坏旧知识</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">FULL每月约46亿词、140K步；DIFF每月约3.47亿词、12K步（12倍差距）</span> | <span class="data-tag">K-Adapter增加约103M参数，Mix-Review混合比设为2</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                实验结果与关键发现
+            </h3>
+            <div class="section-content"><h4 class="md-h2">两种评估视角</h4>
+<p>作者用了两把「尺子」：</p>
+<ul class="md-list">
+<li><strong>内在评估（困惑度）</strong>：直接测模型在训练语料上的困惑度。困惑度越低越好，本质上衡量模型「记住/预测」文本的能力。</li>
+<li><strong>外在评估（TWiki-Probes）</strong>：测模型对具体<strong>事实知识</strong>的掌握，更接近真实应用。</li>
+</ul>
+<p>&gt; <strong>小科普：困惑度（perplexity）</strong> 可以理解为模型「有多困惑」——数字越低，说明模型对内容越有把握。</p>
+<h4 class="md-h3">内在评估结果：一个有趣的对称现象</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig2.png" alt="Figure 2 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>作者把结果分成两块看（都是相对INITIAL的比值，越低越好）：</p>
+<ul class="md-list">
+<li><strong>在NON-TWiki-Diffsets（未变化知识）上</strong>：DIFF的相对困惑度随时间<strong>上升</strong>，而FULL基本保持不变。这说明<strong>只训练变化数据（DIFF）会导致遗忘</strong>。而持续学习方法上升得更慢，说明它们确实在缓解遗忘。其中<strong>Mix-Review遗忘最少</strong>——因为它一直在「复习」旧数据。</li>
+<li><strong>在TWiki-Diffsets（变化知识）上</strong>：趋势正好相反，DIFF的困惑度远低于FULL。有意思的是，<strong>FULL在变化数据上的困惑度和INITIAL几乎一样</strong>——这说明用整个快照训练反而「淹没」了那些真正变化的新信息，学习效果不如专门盯着变化数据训练的DIFF。</li>
+</ul>
+<p><strong>这就是稳定性-可塑性权衡的直接体现：</strong> 想记住旧的（稳定），学新的（可塑）就吃亏，反之亦然。</p>
+<h4 class="md-h3">外在评估结果：谁才是真正的赢家？</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig3.png" alt="Figure 3 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>看具体的事实知识评估（Table 3），结论更清晰：</p>
+<ul class="md-list">
+<li>在<strong>CHANGED（新知识）</strong>上，DIFF和所有持续学习方法都优于INITIAL，说明大家都成功学到了新知识。</li>
+<li>在<strong>UNCHANGED（旧知识）</strong>上，DIFF出现了明显的灾难性遗忘，随更新次数增加越来越差。而持续学习方法有效缓解了遗忘，其中<strong>K-Adapter表现惊艳，甚至在所有月份都超过了FULL</strong>。</li>
+</ul>
+<p><strong>综合平均困惑度看四个月份的排名，K-Adapter最稳健：</strong> 0809月平均318.93、0910月332.35、1011月328.86、1112月354.10——四个月<strong>全部排名第一或最靠前</strong>，且波动最小。反观其他方法：FULL常年在360以上；DIFF在1011月飙到416.46；RecAdam随更新次数增加而恶化（1112月378.58）。这种「四个月综合都稳」的表现，才是「最稳健」结论的真正支撑，而非某个单月的偶然数字。</p>
+<h4 class="md-h3">一个耐人寻味的矛盾：Mix-Review为何内外表现不一？</h4>
+<p>这里有个值得深挖的现象：<strong>Mix-Review在内在评估中遗忘最少（NON-Diffsets困惑度上升最慢），但在外在评估的综合排名上却输给了K-Adapter。</strong> 为什么？</p>
+<p><strong>本质原因在于两把尺子测的东西不同。</strong> 内在评估测的是模型对训练文本的「记忆/预测能力」，Mix-Review靠反复复习旧文本，自然在这方面占优——但这更像是「背课文背得熟」。而外在评估（TWiki-Probes）测的是模型对<strong>结构化事实知识</strong>的真正掌握。K-Adapter通过冻结原参数、把新知识装进独立模块，从机制上更干净地隔离并保存了事实知识，因此在「考事实」时更胜一筹。<strong>换句话说，会背课文不等于真懂知识</strong>——这正凸显了单靠内在评估（记忆能力）的不足，也说明了引入外在事实评估的必要性。</p>
+<h4 class="md-h3">效率上的惊喜</h4>
+<p><strong>K-Adapter在总训练时间上比FULL高效约12倍</strong>（Table 3中FULL需24小时/次更新，K-Adapter仅需2小时），却取得了更好的效果。这有力证明了本文的核心主张：<strong>模型的事实知识完全可以用极少的训练数据、通过持续学习安全地更新。</strong></p>
+<h4 class="md-h3">时间错位的可视化</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./0fcbd2d2_fig4.png" alt="Figure 4 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>这张热力图非常直观：横轴是评估月份，纵轴是训练月份，颜色越深表现越好。</p>
+<ul class="md-list">
+<li><strong>FULL</strong>：表现主要受训练步数影响，和时间是否对齐关系不大（因为它反复见过完整语料）。</li>
+<li><strong>DIFF和K-Adapter</strong>：呈现明显的<strong>对角线现象</strong>——当训练和评估月份对齐时（对角线上）表现最好。</li>
+</ul>
+<p><strong>对角线现象的深层意义在于：</strong> 它恰恰是「时间对齐才有效」的铁证。对角线亮，说明模型确实把当月的变化学进去了；一旦偏离对角线（时间错位），DIFF会出现严重的困惑度飙升，而<strong>K-Adapter偏离对角线时困惑度上升平缓得多</strong>。这意味着K-Adapter不仅在对齐时表现好，在错位时也「抗打」——它对时间错位有更强的鲁棒性，这正是一个理想的「不断进化模型」所需要的特质。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">内在评估揭示对称权衡：DIFF在旧知识上遗忘、在新知识上占优；Mix-Review复习法遗忘最少</span> | <span class="highlight-tag">外在评估中K-Adapter四个月综合排名全部最靠前、波动最小，是「最稳健」结论的真正支撑</span> | <span class="highlight-tag">关键洞察：Mix-Review内在遗忘最少却外在综合落后，因为「会背课文≠真懂知识」，凸显两类评估的本质差异</span> | <span class="highlight-tag">K-Adapter比FULL高效约12倍（2小时vs24小时/次）却效果更好</span> | <span class="highlight-tag">热力图对角线现象证明「时间对齐才有效」，且K-Adapter对时间错位更鲁棒</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">K-Adapter四月平均困惑度：318.93/332.35/328.86/354.10，均为最优或次优</span> | <span class="data-tag">K-Adapter在UNCHANGED上所有月份超过FULL</span> | <span class="data-tag">训练时间：FULL 24小时、Mix-Review 6小时、RecAdam 4小时、DIFF 2.5小时、K-Adapter/LoRA 2小时</span> | <span class="data-tag">TWiki-Probes整体困惑度偏高(>200)，因句子是Subject-Relation-Object机械拼接而非自然句</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论与局限
+            </h3>
+            <div class="section-content"><h4 class="md-h2">四个问题的答案</h4>
+<p>作者以逐一回答开篇四个研究问题的方式收尾：</p>
+<ol class="md-list" start="1">
+<li><strong>如何高效训练并自动化评估？</strong> → 提出TemporalWiki这个可自动化运行的终身基准，用TWiki-Diffsets训练、TWiki-Probes评估。</li>
+<li><strong>局部更新 vs 全量更新？</strong> → 只训练变化数据（TWiki-Diffsets）能更好地学到新知识，且计算成本低12倍。</li>
+<li><strong>灾难性遗忘有多严重？</strong> → 确实是个挑战，尤其随更新次数增加而加剧；但时间语言建模在稳定性-可塑性权衡上仍整体优于全量更新。</li>
+<li><strong>如何缓解遗忘？</strong> → 三类持续学习方法（正则化、复习、参数扩展）都能有效缓解遗忘，其中参数扩展类（尤其K-Adapter）表现最稳健。</li>
+</ol>
+<h4 class="md-h2">诚实的局限性讨论</h4>
+<p>作者很坦诚地列出了几点不足：</p>
+<ul class="md-list">
+<li><strong>Wikipedia/Wikidata的更新 ≠ 真实世界知识的更新。</strong> 新增一个Wikipedia页面，不代表上面全是「新」的世界知识；一个「旧」事实也可能只是这时候才被补录进Wikidata。所以基准里的「变化」并不完全等同于世界的真实变化。</li>
+</ul>
+<ul class="md-list">
+<li><strong>没有覆盖「知识删除」。</strong> 现实中编辑们不仅添加/修改信息，也会<strong>删除</strong>错误或误导性的信息。而从语言模型中移除已存的错误信息、消除偏见，对于真正「不断进化」的模型至关重要。未来工作应利用这些被删除的信息来处理这一环节。</li>
+</ul>
+<ul class="md-list">
+<li><strong>参数添加时机未探索。</strong> 作者在实验中只在2021年8月这一次给K-Adapter添加了额外参数，<strong>但在真正不断进化的场景下，究竟应该每隔多久添加一次新参数才最优，这个问题作者明确承认尚未探索，留待未来研究。</strong> 这直接关系到参数扩展法能否长期可持续。</li>
+</ul>
+<p><strong>总的来说</strong>，这项工作的最大价值在于：它把「评估不断进化的模型」这件事从静态、一次性的操作，变成了可以随世界一起自动更新的持续过程，为该领域提供了一个真正意义上的「终身」基础设施。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">逐一回答四个研究问题，核心是TemporalWiki提供了自动化终身基准</span> | <span class="highlight-tag">坦诚承认Wikipedia更新不等于真实世界知识更新</span> | <span class="highlight-tag">未覆盖「知识删除」这一对消除模型偏见很重要的维度</span> | <span class="highlight-tag">明确承认K-Adapter参数添加的最优时机尚未探索，留待未来研究</span></div>
+            
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>语言模型会因「时间错位」快速过时，且即使配备检索机制也会因参数记忆与新信息冲突而产生幻觉，故参数内知识本身必须更新</li>
+<li>TemporalWiki通过比对相邻月份Wikipedia/Wikidata快照差异，实现全自动、可持续更新的终身训练与评估基准</li>
+<li>「时间语言建模」（只训练变化数据DIFF）比训练整个快照（FULL）计算成本低12倍，却能更好地学习新知识</li>
+<li>所有持续学习方法都能有效缓解灾难性遗忘，其中参数扩展法K-Adapter在四个月综合评估中最稳健、且对时间错位最鲁棒</li>
+<li>内在评估（记忆能力）与外在评估（事实知识）会给出不同结论——Mix-Review内在遗忘最少却外在落后，说明「会背课文≠真懂知识」，两类评估缺一不可</li>
+<li>该基准全程无需人工标注，可随Wikimedia每月发布的新快照持续运行，真正实现「终身」</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">首创性地将「评估」从静态一次性操作转变为可随世界自动更新的持续过程，填补了领域空白</li>
+<li class="strength-item">全自动化构建流程无需人工标注，具备真正的可持续性和可复现性</li>
+<li class="strength-item">同时设计内在（困惑度）和外在（事实知识）两套评估，且诚实揭示了两者的分歧，方法论严谨</li>
+<li class="strength-item">用12倍更低成本达到相当甚至更好效果的发现，对实际工业部署有明确指导意义</li>
+<li class="strength-item">对局限性的讨论坦诚全面，涵盖了数据代表性、知识删除、参数时机等多个维度</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">Wikipedia/Wikidata的更新并不完全等同于真实世界知识的更新，基准的「变化」信号存在噪声</li>
+<li class="weakness-item">完全未覆盖「知识删除」这一对消除模型偏见和错误信息至关重要的维度</li>
+<li class="weakness-item">K-Adapter等参数扩展法添加新参数的最优时机未被探索，直接影响其长期可持续性</li>
+<li class="weakness-item">实验仅在GPT-2 Large单一模型、仅5个月（08-12.2021）的窗口上验证，规模和时间跨度有限</li>
+<li class="weakness-item">TWiki-Probes句子为Subject-Relation-Object机械拼接，非自然语言，导致困惑度绝对值偏高，评估的自然性受限</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为「不断进化的语言模型」这一研究方向提供了可复用的基础设施，可推动后续大量工作</li>
+<li class="question-item">证明了参数知识可以低成本、安全地增量更新，为工业界维护时效性模型提供了可行路径</li>
+<li class="question-item">揭示了内在与外在评估的分歧，提醒研究者不能仅凭困惑度判断模型是否真正掌握知识</li>
+<li class="question-item">参数扩展类方法（尤其K-Adapter）在稳定性-可塑性权衡上的优势，为持续学习方法选择提供了实证参考</li>
+<li class="question-item">对知识删除、参数添加时机等未解问题的指出，为未来研究勾勒了清晰方向</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">报告完整准确、结构清晰、通俗易懂，是一份高质量的阅读报告，主要提升空间在于结果分析的量化深度和机制性洞察，以及减少内容重复。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.9 分</span>
+            <span class="iter-summary">这是一份完成度极高的阅读报告，准确抓住了论文的动机、方法、关键结论与机制，比喻生动、数据引用精确、深度分析出色，仅在个别结果论证的衔接和局限完整性上有微小提升空间。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完整度、准确性与可读性俱佳的高质量报告，结构清晰、类比生动、并有内外评估分歧等独到深度分析；主要改进方向是明确区分原文事实与报告推断、补全light-tuning与F1等遗漏内容，并平衡各方法的解释深度。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 14:21
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

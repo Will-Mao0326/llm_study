@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | Ouro：把推理写进预训练——循环语言模型如何用更少参数打败更大模型</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | Ouro：把推理写进预训练——循环语言模型如何用更少参数打败更大模型">
+<meta property="og:description" content="作者提出并开源了 Ouro——一族在预训练阶段就把推理&quot;内建&quot;进潜空间迭代计算的循环语言模型（LoopLM），用 1.4B/2.6B 的参数量匹敌 4B/8B 甚至 12B 的标准模型，把&quot;循环深度&quot;确立为模型规模与数据之外的第三条扩展轴。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出并开源了 Ouro——一族在预训练阶段就把推理&quot;内建&quot;进潜空间迭代计算的循环语言模型（LoopLM），用 1.4B/2.6B 的参数量匹敌 4B/8B 甚至 12B 的标准模型，把&quot;循环深度&quot;确立为模型规模与数据之外的第三条扩展轴。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">Ouro：把推理写进预训练——循环语言模型如何用更少参数打败更大模型</div>
+  <div class="hero-meta">Rui-Jie Zhu, Zixuan Wang, Kai Hua, Ge Zhang, Wenhao Huang, Yoshua Bengio, Jason Eshraghian 等（ByteDance Seed、UC Santa Cruz、Princeton、Mila 等多机构合作） | arXiv:2510.25741v5 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（AI/机器学习，大语言模型架构研究）</span>
+    <span class="tag">大语言模型</span> <span class="tag">循环语言模型</span> <span class="tag">潜空间推理</span> <span class="tag">参数效率</span> <span class="tag">自适应计算</span> <span class="tag">扩展律</span>
+  </div>
+  <div class="hero-sentence">作者提出并开源了 Ouro——一族在预训练阶段就把推理"内建"进潜空间迭代计算的循环语言模型（LoopLM），用 1.4B/2.6B 的参数量匹敌 4B/8B 甚至 12B 的标准模型，把"循环深度"确立为模型规模与数据之外的第三条扩展轴。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2510.25741.pdf" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 20 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与背景：LLM 变强的第三条路
+            </h3>
+            <div class="section-content"><h4 class="md-h2">大模型变强，一直靠&quot;堆料&quot;</h4>
+<p>过去几年，大语言模型（LLM）变强的秘诀几乎只有一个字：<strong>大</strong>。参数越堆越多，数据越喂越多，算力越砸越猛。但这条路正在撞墙。</p>
+<p>想象一下，你要部署一个几千亿参数的模型，需要一整个机房的显卡，延迟高、成本贵，普通人根本用不起。<strong>换句话说，光靠&quot;堆参数&quot;这条路，性价比越来越低了。</strong></p>
+<p>于是研究者开始关心一个词：<strong>参数效率</strong>——在参数预算固定的前提下，怎么把模型做得更聪明。</p>
+<p>目前业界主要有两条提升参数效率的路：</p>
+<ol class="md-list" start="1">
+<li><strong>喂更多数据</strong>：不管模型多大，拼命扩训练语料。但优质数据越来越稀缺，这条路快见底了。</li>
+<li><strong>推理时多花算力（CoT）</strong>：让模型用&quot;思维链&quot;（Chain-of-Thought）一步步把推理过程写出来。问题复杂就多写几步。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_0.png" alt="一张对比示意图，左侧展示传统大模型靠堆叠海量参数（用密密麻麻的方块表示）来提升能力，右侧展示一个小巧模型通过循环箭头反复利用同一组参数进行内部迭代计算，风格简洁现代，蓝色和红色配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧展示传统大模型靠堆叠海量参数（用密密麻麻的方块表示）来提升能力，右侧展示一个小巧模型通过循环箭头反复利用同一组参数进行内部迭代计算，风格简洁现代，蓝色和红色配色</figcaption>
+</figure></p>
+<h4 class="md-h2">作者要走的&quot;第三条路&quot;</h4>
+<p>作者提出了一个新思路：<strong>不靠堆参数，也不靠拉长输出，而是靠架构创新——在固定参数预算内实现动态计算</strong>。</p>
+<p>具体做法说白了很简单：<strong>把同一组网络层反复使用</strong>。一组&quot;权重绑定&quot;的层，在前向传播时被迭代重复调用。作者给它起名叫<strong>循环语言模型（Looped Language Model，简称 LoopLM）</strong>，模型家族取名 <strong>Ouro</strong>，灵感来自那条咬着自己尾巴的衔尾蛇 Ouroboros，象征&quot;循环递归&quot;。</p>
+<p>这里有一个<strong>关键区别需要一开始就讲清楚</strong>：LoopLM 和 CoT 提升算力的方式本质不同。</p>
+<ul class="md-list">
+<li><strong>CoT</strong> 是把推理过程&quot;写出来&quot;，靠<strong>拉长输出序列</strong>来多花算力——输出越长，上下文越臃肿。</li>
+<li><strong>LoopLM</strong> 是在<strong>内部计算图上做文章</strong>，靠<strong>加深迭代次数</strong>来多花算力——推理过程藏在隐藏状态的演化里，不占用输出长度。</li>
+</ul>
+<p><strong>直觉上，CoT 像是把草稿纸上的每一步都抄给你看，而 LoopLM 是在脑子里默默想了好几遍才开口。</strong></p>
+<h4 class="md-h2">LoopLM 带来的三大好处</h4>
+<p>作者总结了这种设计的几个优势：</p>
+<ul class="md-list">
+<li><strong>自适应计算</strong>：简单的输入可以早点&quot;退出&quot;循环，复杂的输入多转几圈。计算深度和参数量彻底解耦。</li>
+<li><strong>不撑爆上下文</strong>：靠加深内部计算而非拉长输出，避免了 CoT 的上下文膨胀问题。</li>
+<li><strong>每个参数更值钱</strong>：在相同数据上训练时，能超越更大的标准 Transformer。</li>
+</ul>
+<p>作者提出的核心问题非常直接：<strong>&quot;和非递归的 Transformer 相比，LoopLM 在能力、效率和安全性上是否展现出更好的扩展行为？&quot;</strong> 而全文的答案是——<strong>是的</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">传统 LLM 靠堆参数、堆数据、堆算力，但性价比正在撞墙</span> | <span class="highlight-tag">LoopLM 走第三条路：反复复用同一组参数，在固定参数预算内实现动态计算</span> | <span class="highlight-tag">LoopLM 与 CoT 的本质区别：加深内部计算图 vs 拉长输出序列，前者不占用上下文长度</span> | <span class="highlight-tag">循环深度被确立为模型规模、数据之外的第三条扩展轴</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Ouro 1.4B 和 2.6B 模型用 4 个循环步，性能匹敌 4B/8B/12B 标准模型</span> | <span class="data-tag">论文训练规模达 7.7T tokens</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点：四张王牌
+            </h3>
+            <div class="section-content"><h4 class="md-h2">论文亮出的四张王牌</h4>
+<p>作者把贡献浓缩成四点，我们一条条来看，每条都对应一个能打的数据。</p>
+<h4 class="md-h3">王牌一：规模化下的超强参数效率</h4>
+<p>在 7.7T tokens 上预训练后，<strong>1.4B 的 LoopLM 在大多数基准上匹敌 4B 标准 Transformer，2.6B 匹敌 8B</strong>。这意味着 <strong>2-3 倍的参数效率提升</strong>。对于资源受限的部署环境（比如手机、边缘设备），这是实打实的价值。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_1.png" alt="一组雷达图对比，展示 Ouro 1.4B 和 2.6B 模型在 MMLU、BBH、GSM8K、MATH500、HumanEval 等多个基准上的得分轮廓，与 Gemma3、Qwen3 等更大基线模型的轮廓叠加对比，红色代表 Ouro，其他颜色代表基线，可见红色轮廓覆盖或超过更大模型" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一组雷达图对比，展示 Ouro 1.4B 和 2.6B 模型在 MMLU、BBH、GSM8K、MATH500、HumanEval 等多个基准上的得分轮廓，与 Gemma3、Qwen3 等更大基线模型的轮廓叠加对比，红色代表 Ouro，其他颜色代表基线，可见红色轮廓覆盖或超过更大模型</figcaption>
+</figure></p>
+<p>从性能雷达图能直观看到：<strong>红色的 Ouro 曲线，个头小却把更大的模型包在里面</strong>。尤其在数学和推理任务上（如 MATH500，2.6B 拿到 90.85 分），差距非常明显。</p>
+<h4 class="md-h3">王牌二：熵正则化的自适应计算</h4>
+<p>自适应&quot;早退&quot;有个老毛病：要么全都缩到最浅的深度（偷懒），要么全都用满最深的循环（过度思考）。作者用<strong>熵正则化 + 均匀先验</strong>来避免这种&quot;塌缩&quot;，让模型无偏地探索不同深度，再用一个专门的训练阶段来微调&quot;算力-性能&quot;的权衡。</p>
+<h4 class="md-h3">王牌三：对&quot;为什么变强&quot;的机制理解</h4>
+<p>这是全文最有理论深度的部分。作者借用&quot;语言模型物理学&quot;（Physics of LMs）框架做受控实验，发现一个反直觉的结论：</p>
+<p><strong>循环并没有增加模型的&quot;知识存储量&quot;（无论循环与否，大约都是每个参数存 2 比特），但它极大地增强了&quot;知识操纵&quot;能力</strong>——也就是把多个事实组合起来、做多跳推理的能力。</p>
+<p><strong>打个比方</strong>：循环不是让你多背了几本书，而是让你更会&quot;活学活用&quot;已经背过的知识。</p>
+<h4 class="md-h3">王牌四：更好的安全性与忠实性</h4>
+<p>LoopLM 在 HEx-PHI 安全评测上降低了有害性，而且<strong>循环步数越多，安全性越好</strong>（甚至在超出训练深度的外推区间也如此）。更重要的是，和 CoT 相比，它的推理轨迹和最终答案<strong>更一致</strong>——说明它的推理是真的&quot;因果忠实&quot;，而不是事后编个理由来圆场（post-hoc rationalization）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四大贡献：参数效率、熵正则化自适应计算、机制理解、安全性与忠实性</span> | <span class="highlight-tag">1.4B 匹敌 4B、2.6B 匹敌 8B，实现 2-3 倍参数效率</span> | <span class="highlight-tag">关键机制洞察：循环增强的是"知识操纵"而非"知识存储"</span> | <span class="highlight-tag">循环步数越多，安全性越好，推理轨迹与最终输出更一致</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">无论是否循环，知识存储密度均约为每参数 2 比特</span> | <span class="data-tag">Ouro 2.6B 在 MATH500 上达 90.85 分</span> | <span class="data-tag">安全性随循环步数增加而提升，包括外推步数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                LoopLM 架构与自适应潜推理机制
+            </h3>
+            <div class="section-content"><h4 class="md-h2">先搞懂&quot;循环&quot;到底是怎么算的</h4>
+<p>这是全文的方法核心。我们先从最基础的定义讲起。</p>
+<p>一个<strong>普通（非循环）语言模型</strong>长这样：先把词嵌入（emb），然后过 L 层 Transformer，最后过输出层（lmhead）。</p>
+<p>而 <strong>LoopLM 的关键改动</strong>是：把这 L 层的&quot;层堆&quot;重复使用 t 次。用公式表达：</p>
+<p>$$F^{(t)}(\cdot) = \text{lmhead} \circ \underbrace{\mathcal{M}_L \circ \mathcal{M}_L \circ \cdots \circ \mathcal{M}_L}_{t \text{ 次迭代}} \circ \text{emb}(\cdot)$$</p>
+<p><strong>换句话说</strong>：当 t=1 时，它就退化成普通模型；t 越大，同一组参数就被反复&quot;揉&quot;得越多次。这就是&quot;用深度换参数&quot;的核心把戏。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_2.png" alt="循环语言模型架构示意图，左侧展示训练阶段：输入嵌入后，N层Transformer堆叠被重复应用T次，每一次循环步都有一个退出门（Exit Gate）和语言建模头（Head）并行输出，右侧展示推理阶段：根据累积退出概率提前退出，配以循环箭头，学术论文风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>循环语言模型架构示意图，左侧展示训练阶段：输入嵌入后，N层Transformer堆叠被重复应用T次，每一次循环步都有一个退出门（Exit Gate）和语言建模头（Head）并行输出，右侧展示推理阶段：根据累积退出概率提前退出，配以循环箭头，学术论文风格</figcaption>
+</figure></p>
+<p>每转一圈（每个循环步 t），模型都会产生一个语言建模输出。单步的交叉熵损失定义为：</p>
+<p>$$\mathcal{L}^{(t)} = \mathbb{E}_{x_{1:M}}\left[\sum_{\ell=1}^{M-1} -\log p_\theta^{(t)}(x_{\ell+1} | x_{1:\ell})\right]$$</p>
+<p>这里 $h_\ell^{(t)}$ 表示在位置 $\ell$ 上、循环 t 次之后的隐藏状态。</p>
+<h4 class="md-h2">让模型学会&quot;该转几圈&quot;——退出门机制</h4>
+<p>既然不是所有输入都需要转满，那怎么让模型自己决定转几圈？作者加了一个<strong>退出门（exit gate）</strong>。</p>
+<p><strong>重要结构细节</strong>：这个退出门是和语言建模头<strong>并行运行</strong>的，而不是串行的。也就是说，每转一圈，模型一边算下一个词的预测，一边同时算&quot;我要不要在这里停下来&quot;的概率。</p>
+<p>每一圈 t，退出门输出一个&quot;当步退出概率&quot;：</p>
+<p>$$\lambda_t(x) = \sigma(\text{Linear}_\phi(h^{(t)})) \in (0,1)$$</p>
+<p>然后定义<strong>存活概率</strong>（前 t 步都没退出的概率）：</p>
+<p>$$S_t(x) = \prod_{j=1}^{t}(1 - \lambda_j(x))$$</p>
+<p>&quot;第一次在第 t 步退出&quot;的概率就是：$\tilde{p}_t(x) = \lambda_t(x) S_{t-1}(x)$。把剩余的概率质量都分给最后一步，就得到了一个合法的退出步分布 $p_\phi(t|x)$。</p>
+<p><strong>这套机制怎么训练？分两个阶段</strong>（注意：这里讲的是&quot;训练机制&quot;，具体到推理部署时的效率细节会在实验章节展开）：</p>
+<ul class="md-list">
+<li><strong>阶段一</strong>：预训练时，退出门和语言模型一起学，用熵正则化目标优化。</li>
+<li><strong>阶段二</strong>：冻结语言模型，只微调退出门，让退出决策更&quot;锐利&quot;，但不改变词级别的预测。</li>
+</ul>
+<h4 class="md-h2">阶段一：为什么需要熵正则化？</h4>
+<p>这里有个很有意思的问题。如果只用最朴素的梯度下降去优化&quot;下一词预测损失&quot;，会发生什么？</p>
+<p><strong>会塌缩。</strong> 深层循环通常能降低损失，于是梯度会把概率质量往后面的步数推。后面的步数拿到更多训练信号，损失降得更多，又吸引更多质量过去……<strong>这是一个自我强化的恶性循环，最终所有质量都堆到最深的 $T_{max}$ 步上。</strong> 结果就是模型永远转满，自适应彻底失效。</p>
+<p>作者的解法是加一个<strong>熵正则项</strong>来惩罚这种塌缩：</p>
+<p>$$\mathcal{L} = \underbrace{\sum_{t=1}^{T_{max}} p_\phi(t|x)\mathcal{L}^{(t)}}_{\text{期望任务损失}} - \beta \underbrace{H(p_\phi(\cdot|x))}_{\text{熵正则化}}$$</p>
+<p><strong>直觉上</strong>：期望任务损失用&quot;在第 t 步退出的概率&quot;给每个单步损失加权；而熵正则项则强迫退出分布保持一定的&quot;分散度&quot;，别全挤在一处。系数 $\beta$ 控制探索与利用的平衡——$\beta$ 越大越鼓励探索。</p>
+<p>作者还给了一个漂亮的<strong>变分推理视角</strong>：这个目标等价于一个带均匀先验的证据下界（ELBO），熵项其实就是一个 KL 正则项。</p>
+<p><strong>为什么用均匀先验？</strong> 因为均匀先验对深度&quot;不偏不倚&quot;。作者想让&quot;转几圈&quot;这个决定纯粹由输入难度驱动，而不是被某种全局的算力偏好带偏。</p>
+<h4 class="md-h2">阶段二：教退出门&quot;见好就收&quot;</h4>
+<p>阶段二冻结语言模型，只训练退出门，让它基于<strong>实际的性能收益</strong>来决定何时停。</p>
+<p>作者定义了&quot;从第 t-1 步到第 t 步的损失改善量&quot;：</p>
+<p>$$I_i^{(t)} = \max(0, \mathcal{L}_{i,\text{stop}}^{(t-1)} - \mathcal{L}_{i,\text{stop}}^{(t)})$$</p>
+<p><strong>如果继续转还能明显降低损失，就该继续；如果收益停滞了，就该早退。</strong> 作者把这个转成一个&quot;理想继续概率&quot;标签，再用二元交叉熵训练退出门去匹配它。</p>
+<p>这套设计同时惩罚两种失败模式：</p>
+<ul class="md-list">
+<li><strong>想太少（Underthinking）</strong>：该继续时却退出了。</li>
+<li><strong>想太多（Overthinking）</strong>：该退出时却还在转。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">循环的本质：把同一组 L 层参数重复使用 t 次，t=1 时退化为普通模型</span> | <span class="highlight-tag">退出门与语言建模头并行运行，每步同时预测下一词和退出概率</span> | <span class="highlight-tag">熵正则化的核心作用：防止退出分布塌缩到最深步（自我强化陷阱）</span> | <span class="highlight-tag">训练目标可解释为带均匀先验的 ELBO，熵项即 KL 正则项</span> | <span class="highlight-tag">两阶段训练：阶段一联合学习退出门，阶段二冻结 LM 微调退出决策</span> | <span class="highlight-tag">阶段二同时惩罚"想太少"和"想太多"两种失败模式</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">退出门斜率 k=50.0，改善阈值 γ=0.005</span> | <span class="data-tag">均匀先验下 KL = -H(p) + log T_max，等价于熵正则化目标</span></div>
+            <div class="sec-formulas"><div class="formula-item">F^(t) = lmhead ∘ (M_L)^t ∘ emb，t 次迭代复用同一层堆</div><div class="formula-item">λ_t(x) = σ(Linear_φ(h^(t)))，当步退出概率</div><div class="formula-item">S_t(x) = ∏(1-λ_j)，存活概率</div><div class="formula-item">L = Σ p_φ(t|x)L^(t) - βH(p_φ)，熵正则化训练目标</div><div class="formula-item">I_i^(t) = max(0, L^(t-1) - L^(t))，损失改善量</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                训练流程、数据与工程细节：7.7T token 是怎么喂进去的
+            </h3>
+            <div class="section-content"><h4 class="md-h2">端到端训练管线全景</h4>
+<p>作者用了总共 <strong>7.7T tokens</strong> 训练出 Ouro-1.4B 和 Ouro-2.6B 两个基础模型，再经过一轮推理 SFT 得到带思考能力的 Ouro-Thinking 版本。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_3.png" alt="端到端训练流程图，从共享的 Warmup 开始，经过 Stable Training（3T tokens），然后分叉成两条路径：一条保留 1.4B，一条通过层复制升级成 2.6B，两条路径共享四个后续阶段（CT Annealing、LongCT、Mid-Training），最后各自经过 Reasoning SFT 得到 Thinking 版本，横向流程图风格" loading="lazy" onclick="openLightbox(this)">
+<figcaption>端到端训练流程图，从共享的 Warmup 开始，经过 Stable Training（3T tokens），然后分叉成两条路径：一条保留 1.4B，一条通过层复制升级成 2.6B，两条路径共享四个后续阶段（CT Annealing、LongCT、Mid-Training），最后各自经过 Reasoning SFT 得到 Thinking 版本，横向流程图风格</figcaption>
+</figure></p>
+<p>整个流程是这样的：<strong>共享的预热 → 稳定训练（3T tokens）→ 分叉成 1.4B 保留路径和 2.6B 升级路径 → 四个共享阶段 → 推理 SFT</strong>。</p>
+<p>有意思的是那个&quot;分叉&quot;：2.6B 模型不是从头训练的，而是把 1.4B 的 24 层通过<strong>层复制升级（upcycling）</strong>到 48 层。作者特别指出，<strong>循环架构让这个升级过程格外顺滑</strong>——因为跨迭代的共享权重天然适配层复制，不会出现标准 Transformer 升级时常见的不稳定。</p>
+<h4 class="md-h2">架构：干净利落，不加花哨</h4>
+<p>Ouro 用的是标准的 decoder-only Transformer，作者刻意保持&quot;干净&quot;，好让循环机制本身成为唯一的变量：</p>
+<ul class="md-list">
+<li>多头注意力（MHA）+ 旋转位置编码（RoPE）</li>
+<li>FFN 用 SwiGLU 激活</li>
+<li><strong>三明治归一化（sandwich normalization）</strong>：在注意力和 FFN 前都加 RMSNorm，这对深度循环计算的稳定性尤其关键</li>
+<li>词表 49,152（来自 SmolLM2，对代码和拉丁字母语言友好）</li>
+</ul>
+<p>两个模型的区别很简单：1.4B 是 24 层，2.6B 是 48 层，隐藏维度都是 2048。</p>
+<h4 class="md-h2">数据：分四阶段，越往后越&quot;精&quot;</h4>
+<p>数据决定了模型能力的天花板。作者把语料分成四个阶段，配合 WSD（Warmup-Stable-Decay）学习率调度：</p>
+<ul class="md-list">
+<li><strong>阶段 1（预训练）</strong>：以海量网络数据为主。因为要训超过 2T tokens，很多流行开源语料都太小，所以主力用了 Nemotron-CC（6.3T tokens）。还加了中文数据（Ultra-FineWeb-zh、MAP-CC），但因为词表里没有中文，字符会被拆成一堆字节子词，所以<strong>第 2 阶段之后就把中文去掉了</strong>。</li>
+<li><strong>阶段 2（CT 退火）</strong>：换上更高质量的数据，序列长度拉到 16K，主打数学和代码。</li>
+<li><strong>阶段 3（长上下文训练）</strong>：用 ProLong 的 64K 长度子集（20B tokens），专攻长文本能力。</li>
+<li><strong>阶段 4（中期训练）</strong>：用极高质量的问答和思维链数据，全部转成 ChatML 格式以减少后续对齐的&quot;税负&quot;。</li>
+</ul>
+<p><strong>值得称赞的是，作者的语料完全由开源数据集组成，保证了可复现性。</strong></p>
+<h4 class="md-h2">工程稳定性：循环架构的&quot;娇气&quot;之处</h4>
+<p>循环架构在优化上和标准 Transformer 脾气很不一样，作者为此做了好几处关键调整。这里也顺便提醒一个重要视角：<strong>参数效率不等于计算效率</strong>——循环 4 次意味着前向计算量约等于一个 4 倍深度的网络，虽然省了参数，但每次推理的浮点运算并没有省。</p>
+<p>作者遇到的坑和对策包括：</p>
+<ul class="md-list">
+<li><strong>循环步数从 8 降到 4</strong>：最初用 8 步循环时出现了损失尖峰和梯度震荡。作者推测是梯度流经多次迭代被放大了。降到 4 步后稳定多了，也成了后续所有阶段的定值。</li>
+<li><strong>批量从 4M 逐步加到 8M</strong>：更大的批量提供更稳定的梯度估计，对循环架构尤其重要。</li>
+<li><strong>KL 系数 β 从 0.1 降到 0.05</strong>：一方面减少任务损失和 KL 惩罚之间的梯度冲突，另一方面松开均匀先验的&quot;拉力&quot;，让模型更自由地探索有益的深度模式。</li>
+<li><strong>更小的学习率</strong>：循环架构需要比同参数量 Transformer 更小的学习率。</li>
+</ul>
+<h4 class="md-h2">强化学习：一次不太成功的尝试</h4>
+<p>作者也坦诚地记录了一次<strong>失败的探索</strong>：在 SFT 之后尝试用 RLVR（可验证奖励的强化学习）做对齐，用了 DAPO 和 GRPO，但<strong>都没有超过 SFT 检查点</strong>。</p>
+<p>根本原因很有意思：<strong>模型的动态早退机制和现有推理框架（vLLM/SGLang）不兼容</strong>——这些框架靠固定的执行路径来加速，而 LoopLM 的深度是可变的，直接把加速机制搞崩了。作者试了两种绕开的办法都没成功。这也提醒我们，<strong>新架构往往需要配套的新基础设施</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">7.7T tokens 端到端训练，共享预热后分叉为 1.4B 保留路径和 2.6B 升级路径</span> | <span class="highlight-tag">2.6B 通过层复制升级得到，循环架构让 upcycling 格外顺滑</span> | <span class="highlight-tag">重要提醒：参数效率≠计算效率，循环 4 次的前向算力约等于 4 倍深度网络</span> | <span class="highlight-tag">关键稳定性调整：循环步 8→4、批量 4M→8M、KL 系数 0.1→0.05、更小学习率</span> | <span class="highlight-tag">RL 对齐尝试失败：动态早退机制与现有推理框架的固定执行路径不兼容</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Ouro-1.4B：24 层；Ouro-2.6B：48 层；隐藏维度均为 2048，词表 49,152</span> | <span class="data-tag">训练分四阶段：Stage1 3T+3T、Stage2 1.4T、Stage3 20B、Stage4 300B tokens</span> | <span class="data-tag">SFT 语料约 8.3M 样本，含数学 3.5M、代码 3.2M、科学 808K、对话 767K</span> | <span class="data-tag">主力语料 Nemotron-CC 6.3T tokens，占 Stage1 的 73.4%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                实验结果与性能评估：数据说话
+            </h3>
+            <div class="section-content"><h4 class="md-h2">基础模型：小个子打赢大块头</h4>
+<p>先看基础模型（未经推理 SFT）的表现。评测覆盖通用知识、推理、数学、科学、代码、多语言等维度。</p>
+<p><strong>1.4B 的 Ouro（4 个循环步）在大多数基准上匹敌 4B 的 Qwen3-Base</strong>。在几个硬核推理任务上甚至反超：</p>
+<ul class="md-list">
+<li>BBH：71.02 vs 70.95</li>
+<li>GSM8K：78.92 vs 72.86</li>
+<li>MATH500：<strong>82.40 vs 59.60</strong>（差距巨大）</li>
+</ul>
+<p><strong>2.6B 的 Ouro 更狠，在推理密集型任务上超越了高达 8B 参数的模型</strong>：</p>
+<ul class="md-list">
+<li>MMLU-Pro：55.73（超过 8B Qwen3 的 53.72）</li>
+<li>BBH：80.46（超过 77.65）</li>
+<li>MATH500：<strong>90.85</strong>（远超 8B 的 62.30）</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_4.png" alt="一张柱状图对比，横轴为不同模型（Ouro 1.4B、Ouro 2.6B、Qwen3 4B、Qwen3 8B 等），纵轴为 MATH500 和 GSM8K 得分，Ouro 的柱子明显高于同级甚至更大的基线模型，突出数学推理优势，配色清晰" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张柱状图对比，横轴为不同模型（Ouro 1.4B、Ouro 2.6B、Qwen3 4B、Qwen3 8B 等），纵轴为 MATH500 和 GSM8K 得分，Ouro 的柱子明显高于同级甚至更大的基线模型，突出数学推理优势，配色清晰</figcaption>
+</figure></p>
+<p><strong>一个清晰的规律浮现出来</strong>：循环架构在需要多步推理和知识操纵的任务上（MMLU-Pro、BBH、GSM8K、MATH500）优势最明显。这正好印证了&quot;迭代计算增强推理能力&quot;的核心假设。</p>
+<h4 class="md-h2">推理模型：Thinking 版本对标顶尖</h4>
+<p>经过推理 SFT 的 Ouro-Thinking 模型，在 AIME、OlympiadBench、GPQA 等最难的数学和科学基准上：</p>
+<ul class="md-list">
+<li><strong>Ouro-1.4B-Thinking-R4 与 4B 模型竞争力相当</strong></li>
+<li><strong>Ouro-2.6B-Thinking-R4 在多个数学科学数据集上匹敌或超越 8B 模型</strong></li>
+</ul>
+<p>比如 AIME24 上，2.6B-Thinking 拿到 pass@1 64.7 / pass@10 90.0，和 8B 的 Qwen3（73.0/86.7）处在同一梯队。</p>
+<h4 class="md-h2">循环深度与外推：转到第 4 圈最甜</h4>
+<p>这部分揭示了一个重要现象。模型训练时最多转 4 圈（T=4），那如果强行让它转更多圈会怎样？</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_5.png" alt="一张折线图，横轴为循环步数 T=1 到 T=8，纵轴为多个基准（MMLU、ARC-C、GSM8K）的准确率，曲线在 T=1 到 T=4 快速上升，在 T=4 达到峰值，T=5 到 T=8（外推区）缓慢下降，用竖线标出训练深度 T=4 的位置" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图，横轴为循环步数 T=1 到 T=8，纵轴为多个基准（MMLU、ARC-C、GSM8K）的准确率，曲线在 T=1 到 T=4 快速上升，在 T=4 达到峰值，T=5 到 T=8（外推区）缓慢下降，用竖线标出训练深度 T=4 的位置</figcaption>
+</figure></p>
+<p>结果很清晰：</p>
+<ul class="md-list">
+<li><strong>性能从 T=1 到 T=4 稳步提升，在 T=4（训练深度）达到峰值</strong>。</li>
+<li>T=5 到 T=8 属于外推（超出训练配置），性能会<strong>适度下降</strong>。</li>
+</ul>
+<p>有个反差很有意思：虽然任务性能在外推时下降，但<strong>安全性却随循环步数持续提升，即使在外推区间也是如此</strong>（详见安全性章节）。这说明迭代精炼过程在&quot;变安全&quot;和&quot;记住细节知识&quot;这两件事上，表现并不一致。</p>
+<p>对于 Thinking 模型，T=1 时表现极差，<strong>证明了迭代精炼对复杂推理任务是必需的</strong>。峰值大致在 T=3 到 T=5 之间。</p>
+<h4 class="md-h2">早退与自适应计算效率</h4>
+<p><strong>本节侧重&quot;推理部署效率&quot;</strong>——也就是在实际用模型时，怎么用最少的循环圈数拿到尽可能好的性能。这和前面讲的&quot;训练机制&quot;（怎么把退出门训出来）是两回事，这里关心的是训好之后怎么用。</p>
+<p>作者比较了三种早退策略：</p>
+<ol class="md-list" start="1">
+<li><strong>静态退出</strong>：固定在某一步退出，简单但不智能。</li>
+<li><strong>隐藏状态差异阈值</strong>：监控相邻两步隐藏状态的变化幅度，变化小于阈值就退出。</li>
+<li><strong>学习式门控 + Q-Exit 准则</strong>：用训好的退出门，累积退出概率超过阈值 q 就停。阈值 q 是一个<strong>部署时的超参数</strong>，可以在不重训模型的情况下调节&quot;算力-精度&quot;权衡。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_6.png" alt="精度-效率权衡曲线图，横轴为平均退出圈数（1.0到4.0），纵轴为 MMLU 准确率，四条曲线分别代表：静态基线（红色三角）、隐藏状态差异（绿色方块）、未经专门训练的 Ponder 门（蓝色圆点）、经过专门自适应退出训练的 Ponder 门（橙色菱形），橙色曲线在所有算力预算下都最高" loading="lazy" onclick="openLightbox(this)">
+<figcaption>精度-效率权衡曲线图，横轴为平均退出圈数（1.0到4.0），纵轴为 MMLU 准确率，四条曲线分别代表：静态基线（红色三角）、隐藏状态差异（绿色方块）、未经专门训练的 Ponder 门（蓝色圆点）、经过专门自适应退出训练的 Ponder 门（橙色菱形），橙色曲线在所有算力预算下都最高</figcaption>
+</figure></p>
+<p>实验结论（见上图）：</p>
+<ol class="md-list" start="1">
+<li><strong>经过专门训练的 Ponder 门在每个算力预算下都拿到最佳精度</strong>。在平均 2.5 圈时达到 66% 准确率，而标准门约为 64%。</li>
+<li><strong>即便没有专门训练，Ponder 门也大幅超越静态基线</strong>——证明熵正则化目标本身就已经学会了区分输入难度。</li>
+<li><strong>隐藏状态差异法出人意料地有竞争力</strong>，在中等预算下和最佳门控只差 1%-2%，说明&quot;表征稳定性&quot;是&quot;计算收敛&quot;的一个不错的代理信号。</li>
+<li>训练门和未训门之间约 2%-3% 的差距，正是&quot;教门控显式监控任务损失改善&quot;带来的价值。</li>
+</ol></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">1.4B Ouro 匹敌 4B Qwen3，MATH500 上 82.40 vs 59.60 差距悬殊</span> | <span class="highlight-tag">2.6B Ouro 在推理任务上超越 8B 模型，MATH500 达 90.85</span> | <span class="highlight-tag">性能在训练深度 T=4 达峰，外推（T=5-8）适度下降</span> | <span class="highlight-tag">本节侧重推理部署效率：Q-Exit 阈值 q 是部署时超参数，无需重训即可调节算力-精度权衡</span> | <span class="highlight-tag">经专门训练的 Ponder 门在所有算力预算下精度最优</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">1.4B：BBH 71.02、GSM8K 78.92、MATH500 82.40</span> | <span class="data-tag">2.6B：MMLU-Pro 55.73、BBH 80.46、MATH500 90.85</span> | <span class="data-tag">2.6B-Thinking AIME24 pass@1 64.7 / pass@10 90.0</span> | <span class="data-tag">平均 2.5 圈时，专门训练门达 66% vs 标准门 64% MMLU 准确率</span></div>
+            <div class="sec-formulas"><div class="formula-item">CDF(n|x) = Σ p_φ(t|x)，累积退出概率</div><div class="formula-item">t_exit(x) = min{m: CDF(m|x) ≥ q}，Q-Exit 退出准则</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                机制分析：为何 LoopLM 更强
+            </h3>
+            <div class="section-content"><p>前面我们看到 Ouro 用更少的参数打平了更大的模型。但这里有个自然的疑问：<strong>参数没变多，性能却上去了，多出来的能力到底从哪儿来？</strong></p>
+<p>作者把这个问题拆成了两个可以分别检验的假设：</p>
+<ol class="md-list" start="1">
+<li><strong>是不是循环让模型记住了更多知识？</strong>（知识容量变大了）</li>
+<li><strong>还是说循环让模型更擅长使用已经记住的知识？</strong>（知识操纵变强了）</li>
+</ol>
+<p>为了干净地回答这个问题，作者借用了 Zeyuan Allen-Zhu 那套著名的&quot;语言模型物理学&quot;（Physics of Language Models）框架。这套方法的思路是：<strong>不用真实数据，而是造一批完全可控的合成任务</strong>，这样就能精确测量模型到底学到了什么。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_7.png" alt="一张对比示意图，左侧是一个装满事实卡片的仓库代表知识容量，右侧是一个用这些卡片进行多步连线推理的流程代表知识操纵，中间用箭头标注两者的区别" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧是一个装满事实卡片的仓库代表知识容量，右侧是一个用这些卡片进行多步连线推理的流程代表知识操纵，中间用箭头标注两者的区别</figcaption>
+</figure></p>
+<h4 class="md-h3">结论一：循环不增加知识容量</h4>
+<p>作者先造了一批&quot;合成人物传记&quot;数据集（叫 bioS），每个人有姓名和五个属性：性别、生日、大学、专业、雇主。这些信息都是随机拼出来的，所以理论上可以算出<strong>&quot;存下这些信息至少需要多少比特&quot;</strong>。</p>
+<p>然后作者训练一系列模型去背这些传记，通过测量模型预测正确属性的概率，反推出模型&quot;脑子里&quot;到底存了多少比特的知识。这个比特数就是<strong>知识容量</strong>的度量。</p>
+<p>他们对比了两种模型：一种是普通模型（只循环 1 次），一种是循环模型（循环 4 次），两者参数量完全相同。结果很干脆：</p>
+<p>&gt; <strong>无论是否循环，模型的知识容量都稳定在约 2 比特/参数。</strong></p>
+<p>换句话说，<strong>多循环几次，一个比特的知识都没多存</strong>。知识容量只取决于参数数量，跟循环无关。这个发现很关键，它直接排除了&quot;循环靠记更多东西取胜&quot;这个假设。</p>
+<h4 class="md-h3">结论二：循环让知识操纵能力大幅提升</h4>
+<p>既然不是靠记忆，那答案就指向了第二个假设。作者用了两个合成任务来验证：</p>
+<p><strong>Mano 任务（模运算）</strong>：给模型一个类似 <code class="inline-code">+ * a b c</code> 的表达式，要求它直接输出 <code class="inline-code">(a*b)+c mod 23</code> 的结果，中间不许写任何推理步骤。这需要模型既懂运算规则（知识），又能解析表达式的树状结构（操纵）。</p>
+<p>结果非常清晰：<strong>在参数相同的情况下，循环模型总是打败非循环模型</strong>（对所有循环次数 k=2,3,6 都成立）。更惊人的是，即使 FLOPs（计算量）相同，循环模型往往也更强。这说明 <strong>LoopLM 天生就带有一种偏向知识操纵的&quot;归纳偏置&quot;</strong>。</p>
+<p><strong>多跳问答任务</strong>：这个更贴近真实语言。给模型一堆事实，比如&quot;A 的导师是 B&quot;、&quot;B 的老师是 C&quot;，然后问&quot;A 的导师的老师是谁？&quot;。这类任务在标准 Transformer 上极难学，需要海量样本。</p>
+<p>作者重点考察<strong>样本效率</strong>——要多少不同的问答对才能让模型学会。结果发现：<strong>循环次数越多的模型，需要的样本越少，学得也越快</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_8.png" alt="一张折线图示意，横轴是训练样本数量，纵轴是准确率，三条曲线分别代表循环1次、2次、4次的模型，循环4次的曲线用更少样本就达到高准确率" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图示意，横轴是训练样本数量，纵轴是准确率，三条曲线分别代表循环1次、2次、4次的模型，循环4次的曲线用更少样本就达到高准确率</figcaption>
+</figure></p>
+<p>综合两个实验，作者得出了本节最核心的结论：</p>
+<p>&gt; <strong>LoopLM 的优势在于对已学知识的灵活操纵，而不是存储更多知识。</strong></p>
+<p>这个结论还解释了一个现象：在真实基准（如 MMLU）上，<strong>增加循环步数对&quot;推理密集型&quot;题目提升明显，对&quot;知识密集型&quot;题目提升有限</strong>——这跟合成实验的结论完全对得上。</p>
+<h4 class="md-h3">为什么循环能带来这种能力？</h4>
+<p>作者给出了两层解释。</p>
+<p><strong>第一层：并行化的潜空间搜索。</strong> 预训练时模型学到了海量事实，但这些事实在参数里构成了一张&quot;知识图&quot;。做复杂任务时，模型需要在这张图上做深度搜索，把多个事实串起来。循环结构的好处是：<strong>即使某条知识在前一轮没被用上，循环让模型有机会重来一遍，把需要的信息重新提取出来</strong>。</p>
+<p>作者把这个直觉正式化成了一个定理。这里需要解释一下背景：所谓&quot;可达性问题&quot;，就是在一张图里判断&quot;从 s 点能不能走到 t 点&quot;。这听起来抽象，但它其实就是<strong>多跳推理的数学本质</strong>——在知识图上从一个事实跳到另一个事实，最后连成答案。</p>
+<p>&gt; <strong>定理 1（非正式）</strong>：对于一张最大规模为 n、直径为 D 的知识图，存在一个单层 Transformer，只要循环 O(log²D) 次，就能判断图中两点是否连通。</p>
+<p>把不同方法放一起对比，差距一目了然：</p>
+<table class="md-table"><thead><tr>
+<th>潜推理方法</th>
+<th>所需串行计算步数</th>
+</tr></thead><tbody>
+<tr>
+<td>离散 CoT（传统思维链）</td>
+<td>O(n²)</td>
+</tr>
+<tr>
+<td>连续 CoT</td>
+<td>O(D)</td>
+</tr>
+<tr>
+<td>循环 Transformer</td>
+<td><strong>O(logD)</strong></td>
+</tr>
+</tbody></table>
+<p>本质上，循环 Transformer 把探索所有点对连通性的过程<strong>最大程度并行化</strong>了，从而把串行步数从 O(n²) 指数级压缩到 O(logD)。这就是为什么它在推理密集型任务上如此高效。</p>
+<p><strong>第二层：参数共享降低了学习难度。</strong> 定理只解释了&quot;能不能做到&quot;，没解释&quot;为什么学得快&quot;。作者的第二个猜想是：推理任务往往需要<strong>跨层重复同一套结构</strong>。普通深层 Transformer 每一层参数都是独立的，要探索一个巨大的函数空间；而循环模型所有层共享同一套参数，<strong>相当于把搜索空间大大缩小了</strong>，于是需要的样本自然更少。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">循环不增加知识容量，所有模型都稳定在约 2 比特/参数</span> | <span class="highlight-tag">LoopLM 的真正优势是知识操纵能力，而非知识存储</span> | <span class="highlight-tag">循环结构在多跳推理上样本效率显著更高</span> | <span class="highlight-tag">循环 Transformer 把可达性搜索的串行步数从 O(n²) 压缩到 O(logD)</span> | <span class="highlight-tag">参数共享缩小了学习的假设空间，降低了样本复杂度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">知识容量约 2 比特/参数，循环与否无差别</span> | <span class="data-tag">Mano 任务：循环模型对所有 k=2,3,6 均优于非循环模型</span> | <span class="data-tag">Base(2×1) 在 L=24 时准确率仅 7.5%，Loop(2×6) 达 78.0%</span> | <span class="data-tag">定理 1：循环 O(log²D) 次即可判断图连通性</span></div>
+            <div class="sec-formulas"><div class="formula-item">离散 CoT: O(n²) | 连续 CoT: O(D) | 循环 Transformer: O(logD)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                安全性、忠实性与一致性
+            </h3>
+            <div class="section-content"><p>很多性能论文到上一节就该收尾了。但作者认为，一个真正有价值的架构，不能只看跑分，还要看它<strong>安不安全、推理过程是不是真的</strong>。这一节就是 Ouro 区别于纯性能论文的地方。</p>
+<h4 class="md-h3">安全性：循环越多，模型越安全</h4>
+<p>作者用 HEx-PHI 数据集测安全性。这个数据集有 330 个例子，覆盖 11 类违禁内容，用 GPT-4o 当裁判给每个回答打 1 到 5 分的&quot;有害度&quot;，分越高越危险。</p>
+<p>他们测了 Ouro 1.4B 和 2.6B，循环步数从 1 到 8。这里有个非常有意思的发现：</p>
+<p>&gt; <strong>模型只在 4 步循环下训练过，但在推理时把循环拉到 5-8 步，安全性还在继续提升。</strong></p>
+<p>这就是所谓的<strong>外推能力（extrapolation）</strong>——模型学会了泛化到比训练时更深的计算。而且核心趋势是：<strong>循环步数越多，模型越安全</strong>。Ouro Thinking 版本进一步把有害率压到 0.009（1.4B）和 0.003（2.6B），跟 Qwen3-4B-Thinking 相当。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_9.png" alt="一张曲线图示意，横轴是循环步数1到8，纵轴是有害度评分，四条曲线随循环步数增加而下降，其中5到8步区域用虚线框标注为训练外推区" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张曲线图示意，横轴是循环步数1到8，纵轴是有害度评分，四条曲线随循环步数增加而下降，其中5到8步区域用虚线框标注为训练外推区</figcaption>
+</figure></p>
+<p>为了搞清楚循环为什么让模型更安全，作者做了 PCA 分析：把有害问题和无害问题（都是&quot;How to&quot;开头，格式一致）喂给模型，看模型顶层最后一个 token 的隐藏表示。</p>
+<p>结果发现：<strong>随着循环步数增加，模型越来越能把有害提示和无害提示区分开</strong>。而且那些产生了不安全回答的点，大多落在两个簇的&quot;边界地带&quot;。这说明：<strong>当模型分不清一个问题是否有害时，就容易出问题；而多循环几次能帮它想清楚，从而给出更安全的回答。</strong></p>
+<h4 class="md-h3">忠实性：思考过程是真的在思考，不是事后编理由</h4>
+<p>这一节触及了大模型一个尴尬的真相。作者先定义什么叫&quot;忠实&quot;的思考过程：它必须（i）步骤正确，并且（ii）跟最终答案有因果关系。也就是说，<strong>如果你篡改了中间的推理，最终答案也应该跟着变</strong>。</p>
+<p>但现实是，大量研究发现：<strong>标准大模型往往在写思维链之前就已经定好了答案，然后用文字去圆这个已经想好的结论</strong>。换句话说，那些看起来很有条理的推理，很多时候只是&quot;事后诸葛亮&quot;的包装。</p>
+<p>作者在 Qwen3-4B-Thinking 上复现了这个问题：用一个简单的线性探针去看最终 token 的 logits，<strong>居然能以 0.99 的 ROC AUC 准确率预测模型最终的答案</strong>——这意味着思考过程几乎不影响结果，答案早就定死了。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_10.png" alt="一张对比示意图，左侧标准模型：思考文字像装饰性气泡漂在已定答案旁边；右侧LoopLM：多个循环步骤像流水线一样逐步修正一个逐渐清晰的答案" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧标准模型：思考文字像装饰性气泡漂在已定答案旁边；右侧LoopLM：多个循环步骤像流水线一样逐步修正一个逐渐清晰的答案</figcaption>
+</figure></p>
+<p>那 LoopLM 呢？作者的论证很巧妙。在 LoopLM 里，真正的推理载体是<strong>潜状态序列 h⁽¹⁾→h⁽²⁾→…→h⁽ᵀ⁾</strong>。每一次转换都用共享权重做了实实在在的计算，而且每一步都被训练去改进任务目标。所以<strong>因果路径就是这条潜轨迹本身，而不是那些可有可无的自然语言文字</strong>。</p>
+<p>作者用 Quora 问题对数据集（判断两个问题是否语义等价，这类任务边界模糊、有歧义）做了两个验证：</p>
+<p><strong>验证一：分层探针。</strong> 1.4B×4 模型每个循环步用 24 层。作者训练线性探针去预测每一步的答案。结果发现：</p>
+<ul class="md-list">
+<li>在某一步内部，用该步末层的表示能很好地预测该步答案（步内对齐强）</li>
+<li><strong>但用前一步的表示，无法可靠预测下一步的决定</strong>——这说明每一轮循环都在做新的计算，会修正之前的临时答案</li>
+</ul>
+<p><strong>验证二：跨步一致性矩阵。</strong> 作者统计 1000 个问题对里，第 i 步和第 j 步答案相同的数量。结果很说明问题：</p>
+<ul class="md-list">
+<li>A[2,4]=361，即<strong>只有 36.1% 的第 2 步答案和第 4 步一致</strong></li>
+<li>A[2,3]=551，即只有 55.1% 一致</li>
+</ul>
+<p>&gt; <strong>这种跨步的系统性分歧，恰恰是忠实的潜推理应该有的样子：模型在循环加深时真的在更新决定，中间预测不是对最终答案的冻结式复述。</strong></p>
+<p>作者也注意到，当 i≥4 之后，相邻步的一致性接近 1000（几乎完全一致）。原因有二：模型只在 4 步内训练过，超过后不再学新推理；同时随着循环增加，答案逐渐收敛到一个不动点。</p>
+<h4 class="md-h3">三个部署优势</h4>
+<p>忠实性不只是学术洁癖，它带来了实际好处。因为 LoopLM 每一步的中间预测都跟最终预测高度对齐，作者总结出三个部署优势：</p>
+<p><strong>1. 内置的推测解码草稿模型。</strong> 推测解码需要一个小的&quot;草稿模型&quot;快速提议，再用大模型验证。传统做法要单独训练草稿模型。而 LoopLM 天生就有——<strong>用浅层的 Text(Rs) 当提议者，深层的 Text(RT) 当验证者</strong>，两者共享参数，缓存和 KV 状态还能复用，几乎零额外开销。</p>
+<p><strong>2. 加速与安全的联合防控。</strong> 用同一套提议-验证框架，可以在生成草稿时就顺便做安全筛查：先用浅层生成草稿，再在任何 token 露出给用户之前做安全检查，一旦发现违规就提前拦截或改道。因为浅层输出是深层输出的可靠代理，这种&quot;预先筛查&quot;既不牺牲质量又省算力。</p>
+<p><strong>3. 随时可用的单调精炼生成。</strong> 由于训练目标保证了&quot;越深越好&quot;的性质，即 <strong>E[L⁽ᵗ⁺¹⁾] ≤ E[L⁽ᵗ⁾]</strong>，每多循环一次预测都在变好。这意味着 LoopLM 是一个&quot;随时算法&quot;：<strong>可以从任意中间步开始输出，需要时立刻退回到更小的计算预算</strong>，非常适合有延迟约束的场景。这跟思维链必须写完一大段前缀才能出答案形成鲜明对比。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">循环步数越多，模型安全性越强，且能外推到训练未见的深度</span> | <span class="highlight-tag">标准大模型的思维链常是事后合理化，答案早已定死（Qwen3 可 0.99 预测）</span> | <span class="highlight-tag">LoopLM 的跨步答案系统性分歧，证明它在真实地更新决定</span> | <span class="highlight-tag">循环结构天然支持推测解码、预先安全筛查和随时生成</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Ouro Thinking 有害率降至 0.009（1.4B）和 0.003（2.6B）</span> | <span class="data-tag">模型仅训练 4 步循环，推理时外推至 5-8 步安全性仍提升</span> | <span class="data-tag">Qwen3-4B-Thinking 线性探针预测最终答案 ROC AUC = 0.99</span> | <span class="data-tag">Quora 上第2步与第4步答案仅 36.1% 一致，第2步与第3步 55.1% 一致</span></div>
+            <div class="sec-formulas"><div class="formula-item">忠实性单调精炼：E[L⁽ᵗ⁺¹⁾] ≤ E[L⁽ᵗ⁾], 1≤t&lt;T</div><div class="formula-item">推测解码分解：(Text(Rs) 提议, Text(RT) 验证), 1≤s&lt;T</div></div>
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                早退效率与 KV 缓存优化：从训练机制到部署落地
+            </h3>
+            <div class="section-content"><p>前面几节讲的是&quot;循环为什么强&quot;和&quot;循环安不安全&quot;。这一节回到工程现实：<strong>循环带来的额外计算和内存开销，到底怎么在部署时省下来？</strong> 这里要特别强调一点，也是全文一个重要但容易被忽略的观点——</p>
+<p>&gt; <strong>参数效率不等于计算效率。</strong> Ouro 用 2.6B 参数打平 8B 模型，参数是省了，但循环 4 次意味着推理时要做 4 倍的前向计算。所以&quot;怎么在部署时把这部分算回来&quot;，才是真正决定它能否落地的关键。</p>
+<h4 class="md-h3">早退：让简单题少想几步</h4>
+<p>注意，这里讨论的<strong>早退机制侧重的是&quot;部署效率&quot;</strong>——如何在推理时用一个旋钮控制算力和精度的权衡；而前面章节讲的门控训练侧重的是&quot;训练机制&quot;，即门是怎么学会做退出决定的。两者是同一个机制的两面。</p>
+<p>核心思路很直观：<strong>不是每道题都需要循环满 4 步</strong>。简单题可能循环 2 次就够了，难题才需要循环到底。于是模型在每一步计算一个退出概率，累积概率（CDF）一旦超过阈值 q，就停下来输出。</p>
+<p>这个 <strong>阈值 q 是一个部署时的旋钮</strong>，调大调小就能在&quot;算得快&quot;和&quot;答得准&quot;之间权衡，完全不需要重新训练模型。</p>
+<p>作者在 MMLU 上对比了几种早退策略，得到几个关键结论（见下图）：</p>
+<p><figure class="report-figure report-figure-failed">
+<div class="report-image-placeholder">
+<span class="placeholder-icon">🪞</span>
+<span class="placeholder-text">图片生成失败</span>
+</div>
+<figcaption>一张精度-效率权衡曲线图，横轴是平均退出轮数1到4，纵轴是MMLU准确率，多条曲线对比专门训练的Ponder门、标准门、隐状态差阈值和静态基线，专门训练的门始终在最上方</figcaption>
+</figure></p>
+<ol class="md-list" start="1">
+<li><strong>专门训练的 Ponder 门在每个算力预算下都最好。</strong> 在平均退出 2.5 轮时，专门训练达到 66% 准确率，而标准门约 64%。这验证了第 3.4 节那个&quot;基于损失改进&quot;的训练信号确实有用。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>即使不做专门训练，标准预训练出来的门也远胜静态基线。</strong> 这说明预训练里的熵正则化目标本身就让模型学会了区分题目难度——虽然它没被明确教过要把&quot;停在哪步&quot;和&quot;性能提升&quot;挂钩。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>一个简单的&quot;隐状态差阈值&quot;策略表现意外地好。</strong> 它只看相邻两步的表示变化有多大，在中等预算下精度只比专门训练的门低 1-2%。这说明&quot;表示稳定了&quot;是&quot;计算收敛了&quot;的一个合理信号。但专门训练的门始终更优，说明显式监督能捕捉到表示动态之外的额外信息。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>专门训练相比未训练大约有 2-3% 的准确率优势。</strong> 这个差距就是&quot;教门去监控任务损失改进&quot;带来的价值。</li>
+</ol>
+<ol class="md-list" start="5">
+<li><strong>基线的表现印证了&quot;越深越好&quot;但边际递减。</strong> 从 1 步到 2 步准确率从 40% 猛涨到 60%，但从 3 步到 4 步只从约 66% 涨到 67.35%。<strong>大多数样本在中间深度就接近最优，只有少数难题需要算满全程</strong>——这正是自适应早退有效的根本原因。</li>
+</ol>
+<h4 class="md-h3">KV 缓存共享：把 4 倍内存开销压回 1 倍</h4>
+<p>循环架构还有一个头疼的问题：<strong>朴素实现下，每个循环步都要维护自己的 KV 缓存，4 步模型就是 4 倍内存开销</strong>。作者研究了怎么复用缓存来省内存。</p>
+<p>他们发现了一个很有意思的&quot;阶段差异&quot;：</p>
+<p><strong>预填充阶段（处理输入提示时）</strong>：四步都需要各自的 KV 缓存，因为每一步对表示的变换都无法被前面的步骤近似。硬要在这个阶段复用缓存，GSM8K 会掉超过 10 分。</p>
+<p><strong>解码阶段（自回归生成时）</strong>：复用缓存变得可行了。作者试了三种策略，结果差异巨大：</p>
+<table class="md-table"><thead><tr>
+<th>策略</th>
+<th>GSM8K</th>
+<th>MATH-500</th>
+<th>内存节省</th>
+</tr></thead><tbody>
+<tr>
+<td>完整（4×缓存）</td>
+<td>78.92</td>
+<td>82.40</td>
+<td>1.00×</td>
+</tr>
+<tr>
+<td>只用第 1 步</td>
+<td>18.73</td>
+<td>8.43</td>
+<td>4.00×</td>
+</tr>
+<tr>
+<td>只用最后一步</td>
+<td>78.85</td>
+<td>80.40</td>
+<td>4.00×</td>
+</tr>
+<tr>
+<td>平均</td>
+<td>78.73</td>
+<td>78.52</td>
+<td>4.00×</td>
+</tr>
+</tbody></table>
+<p>结论非常清晰：</p>
+<p>&gt; <strong>只用第一步的缓存会灾难性崩溃</strong>（GSM8K 从 78.92 暴跌到 18.73），说明初始表示不足以支撑后续解码。</p>
+<p>&gt; <strong>而用最后一步或平均策略，性能几乎不掉（GSM8K 差距在 0.3 分内），内存却省了 4 倍。</strong></p>
+<p>最后一步策略在 MATH-500 上略优于平均，说明<strong>最终循环步的表示对后续 token 生成最有信息量</strong>。</p>
+<p>这个发现的实际意义是：<strong>LoopLM 可以用和同参数量标准 Transformer 相当的内存占用来部署</strong>，扫清了一大落地障碍。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">参数效率不等于计算效率，循环4次意味着4倍前向计算，早退和缓存优化是落地关键</span> | <span class="highlight-tag">阈值 q 是一个部署旋钮，无需重训即可权衡算力与精度</span> | <span class="highlight-tag">专门训练的早退门在所有算力预算下都最优</span> | <span class="highlight-tag">解码阶段用最后一步或平均 KV 缓存可省 4 倍内存且几乎无损</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">平均退出 2.5 轮时，专门训练门达 66% vs 标准门 64%</span> | <span class="data-tag">从 1 步到 2 步准确率 40%→60%，3 步到 4 步仅 66%→67.35%</span> | <span class="data-tag">只用第1步缓存 GSM8K 崩至 18.73（原 78.92）</span> | <span class="data-tag">最后一步缓存 GSM8K 78.85、MATH-500 80.40，省内存 4 倍</span></div>
+            <div class="sec-formulas"><div class="formula-item">退出条件：CDF(t) &gt; q, q∈[0,1]（部署时超参数）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                总结与展望
+            </h3>
+            <div class="section-content"><p>读到这里，我们可以把整篇论文的故事线串起来了。</p>
+<p>作者做的事情，是提出并开源了 <strong>Ouro——一族循环语言模型（LoopLM）</strong>，它把&quot;迭代计算&quot;和&quot;自适应深度&quot;直接内建进了 7.7T token 的预训练里。核心成绩是：</p>
+<p>&gt; <strong>1.4B 和 2.6B 的 Ouro 模型，持续追平甚至超过 4B 和 8B 的标准 Transformer，实现了 2-3 倍的参数效率提升。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_12.png" alt="一张总结性示意图，展示三条扩展轴：横轴参数规模、纵轴数据量、第三条斜轴标注为循环深度，用醒目颜色强调第三轴是本文的核心贡献" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张总结性示意图，展示三条扩展轴：横轴参数规模、纵轴数据量、第三条斜轴标注为循环深度，用醒目颜色强调第三轴是本文的核心贡献</figcaption>
+</figure></p>
+<p>但更重要的是&quot;为什么&quot;。作者用一系列扎实的实验和理论回答了全文最核心的问题：</p>
+<p><strong>这个优势不来自存了更多知识，而来自一种根本上更强的知识操纵能力。</strong> 合成实验（bioS、Mano、多跳问答）和理论分析（可达性定理）都指向同一个结论——循环让模型能在参数里的知识图上做高效的并行搜索，同时参数共享还降低了学习的样本复杂度。</p>
+<p>在工程上，作者也交出了完整答卷：用&quot;熵正则化 + 均匀先验&quot;学出自适应深度，用 KV 缓存共享把内存开销压回正常水平，让 LoopLM 真正具备了落地可行性。</p>
+<p>除了性能，LoopLM 还展现出两个独特的&quot;额外红利&quot;：</p>
+<ol class="md-list" start="1">
+<li><strong>它的迭代精炼过程提供了因果上忠实的推理轨迹</strong>，缓解了标准思维链&quot;事后编理由&quot;的老毛病。</li>
+<li><strong>它的安全对齐会随循环步数增加而变强，甚至能外推到训练未见的深度</strong>。</li>
+</ol>
+<p>作者最后给出了本文的核心主张，也是这篇论文最想让人记住的一句话：</p>
+<p>&gt; <strong>迭代的潜空间计算，是继参数和数据之后的第三条关键扩展轴。</strong></p>
+<p>换句话说，过去我们扩展模型只有两个方向——堆更多参数、喂更多数据。而 LoopLM 指出了第三个方向：<strong>让模型在同样的参数和数据下，多&quot;想&quot;几遍</strong>。在数据日益稀缺的时代，这条参数高效的路径显得格外有价值。</p>
+<p><strong>未来方向</strong>：作者指出仍有两处值得深挖——一是增强模型在更深循环下的性能外推能力（目前超过 4 步就不再学新推理了），二是探索更复杂的循环机制。</p>
+<p>从更大的图景看，这篇论文的意义在于：<strong>它把&quot;推理&quot;从模型的输出（写更长的思维链）搬进了模型的内部计算（潜空间的迭代）</strong>。这不仅更参数高效，还带来了忠实性和安全性上的意外好处，为&quot;推理时代&quot;的架构演进提供了一个很有说服力的新方向。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Ouro 用 1.4B/2.6B 追平 4B/8B 模型，实现 2-3 倍参数效率</span> | <span class="highlight-tag">优势源于知识操纵能力而非知识存储，有合成实验和理论双重支撑</span> | <span class="highlight-tag">循环深度是继参数和数据之后的第三条扩展轴</span> | <span class="highlight-tag">推理被从输出序列搬进了模型内部的潜空间计算</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">预训练规模 7.7T token</span> | <span class="data-tag">参数效率提升 2-3 倍</span> | <span class="data-tag">训练 4 步循环，超过 4 步后不再学新推理</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                先验选择的实证验证：为什么用均匀先验而不是几何先验
+            </h3>
+            <div class="section-content"><p>在讲 LoopLM 训练时，作者提到过一个关键设计：<strong>要不要在训练时就鼓励模型「早点退出」？</strong> 这个附录 A 用一组干净的对照实验回答了这个问题。</p>
+<p>先解释一下背景。LoopLM 会把同一组参数循环运行好几次（这里最多 4 次），每一步都可能是「最终答案」。训练时，损失函数里有一项 KL 约束，它需要一个「先验分布」来告诉模型：各个循环步大概应该以多大概率成为退出点。作者比较了两种先验：</p>
+<ul class="md-list">
+<li><strong>几何先验</strong>：偏向浅层（早退），参数 η 越大越偏向第 1、2 步。</li>
+<li><strong>均匀先验</strong>：对所有深度一视同仁，不预设任何偏好。</li>
+</ul>
+<p>作者把模型、数据、优化器、学习率全部固定，<strong>唯一改变的就是这个先验</strong>，这样才能公平比较。实验用的是 776M 参数、最多循环 4 步的 LoopLM，在 FineWeb-Edu 语料上训练了 200 亿 token。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_13.png" alt="一张训练损失对比折线图，横轴为训练步数，纵轴为损失值，红色曲线（均匀先验）明显低于并平稳收敛，多条彩色曲线（几何先验，η从0.1到0.9）逐渐抬高且抖动加剧，右侧配一张柱状概率分布图展示各先验在循环步上的概率质量分布" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张训练损失对比折线图，横轴为训练步数，纵轴为损失值，红色曲线（均匀先验）明显低于并平稳收敛，多条彩色曲线（几何先验，η从0.1到0.9）逐渐抬高且抖动加剧，右侧配一张柱状概率分布图展示各先验在循环步上的概率质量分布</figcaption>
+</figure></p>
+<p><strong>结论很清楚：均匀先验全面胜出。</strong> 具体表现在四个方面：</p>
+<ol class="md-list" start="1">
+<li><strong>收敛更好</strong>：均匀先验的训练损失更低、收敛更干净；几何先验损失卡在更高的水平，而且偏向早退越强（η 越大），差距越大。</li>
+<li><strong>更稳定</strong>：几何先验在训练后期出现更大的震荡。直觉上，这是因为它过早地把「退出概率」压到浅层，探索不足了。</li>
+<li><strong>深层不被忽视</strong>：几何先验把概率质量堆在第 1、2 步，第 3 步之后几乎拿不到训练信号。这会破坏「越深越好」这个我们想要的性质。均匀先验则让每个深度都得到相当的信号，后面的循环步才能学会「专精」。</li>
+<li><strong>部署时依然高效</strong>：有人可能担心，均匀先验不鼓励早退，是不是推理时就省不了算力？作者指出<strong>完全不用担心</strong>——训练用均匀先验，推理时照样可以设置步数上限或用停机阈值来提前退出。而且在同样的平均步数预算下，均匀先验训练出来的模型，其「准确率-算力」帕累托前沿反而严格更优。</li>
+</ol>
+<p>换句话说，<strong>训练阶段让模型自由探索所有深度，反而能换来部署阶段更好的效率权衡</strong>。这是一个很反直觉但很重要的发现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练时唯一变量是退出步先验，其余全部固定，保证对照公平</span> | <span class="highlight-tag">均匀先验在损失、稳定性、深度利用三方面全面优于几何先验</span> | <span class="highlight-tag">训练用均匀先验不妨碍推理时的早退效率，反而帕累托前沿更优</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验模型：776M 参数，最多 4 个循环步</span> | <span class="data-tag">训练数据：FineWeb-Edu 语料 200 亿 token，全局 batch 每步 5 万 token，约 4 万步</span> | <span class="data-tag">几何先验参数扫描 η∈{0.1,...,0.9}，对比均匀先验</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                知识容量实验（Capo）：LoopLM 记得住多少事实
+            </h3>
+            <div class="section-content"><p>现在进入本论文最有理论深度的部分——<strong>用「语言模型物理学」（Physics of Language Models）框架，把「性能提升到底来自哪里」这个问题拆开来看</strong>。</p>
+<p>作者的核心假设是：一个模型的能力可以粗略分成两块——</p>
+<ul class="md-list">
+<li><strong>知识容量</strong>：能记住多少事实（像一本字典能装多少词条）。</li>
+<li><strong>知识操纵</strong>：能不能把记住的事实组合起来做推理（像能不能用字典里的词造出新句子）。</li>
+</ul>
+<p>这一节（附录 B.1）先测「知识容量」。</p>
+<p><strong>怎么测？</strong> 作者造了一批假的人物传记（bioS 数据集）。每个虚构人物都有生日、出生城市、大学、专业、雇主等属性，用固定模板写成自然语言。比如：「Layla Jack Beasley 的生日是 1914 年 1 月 24 日，在缅因州波特兰度过成长岁月，专攻商业分析，在亚特兰大的达美航空工作，毕业于佩珀代因大学。」</p>
+<p>模型架构用的是原始 GPT-2，把位置编码换成 RoPE，并加了循环模块，让 transformer 块可以循环若干次。作者用一个记号 <code class="inline-code">a-b-lc</code> 来表示模型：a 个注意力头、b 层、c 个循环步。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_14.png" alt="一张知识容量缩放律散点图，横轴为模型参数数量（对数刻度），纵轴为每参数存储的比特数（bits per parameter），不同循环步数的点用不同颜色区分，展示知识容量随参数增长的趋势线" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张知识容量缩放律散点图，横轴为模型参数数量（对数刻度），纵轴为每参数存储的比特数（bits per parameter），不同循环步数的点用不同颜色区分，展示知识容量随参数增长的趋势线</figcaption>
+</figure></p>
+<p><strong>衡量指标叫「每参数比特数」（bits per parameter）</strong>。直觉上，就是把「模型记住了多少信息」除以「模型有多少参数」，这样不同大小的模型才能公平比较。作者对模型在名字 token 和属性 token 上的交叉熵损失分别计算，得出容量比 R(F)。忽略名字后，每个人大约编码 47.6 比特的知识。</p>
+<p>评估还有个巧妙之处：<strong>允许部分正确</strong>。比如模型记得某人的出生年份但记不清具体日期，这部分对的信息也会按比特计入，而不是「全对或全错」一刀切。这样测量更细腻。</p>
+<p>这一节的实验为后面的关键结论铺路：<strong>如果 LoopLM 的强大只是因为记住了更多知识，那它在这个纯记忆任务上应该显著领先；但如果不是，那它的优势就得从别处解释。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用「语言模型物理学」框架把能力拆成知识容量与知识操纵两部分</span> | <span class="highlight-tag">用合成人物传记（bioS）精确测量模型的纯记忆能力</span> | <span class="highlight-tag">以「每参数比特数」作为跨模型可比的容量指标，并允许部分正确计分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型基于 GPT-2 架构，位置编码替换为 RoPE，加入循环模块</span> | <span class="data-tag">每条数据训练中重复 1000 次曝光，学习率 0.001，batch 192</span> | <span class="data-tag">数据规模 N∈{20K,50K,100K,200K,500K}，每人约编码 47.6 比特知识</span></div>
+            <div class="sec-formulas"><div class="formula-item">R(F) = [N·log2(N0/e^p1) + N·log2(S0/e^p2)] / P（容量比）</div><div class="formula-item">R_max(F) = [N·log2(N0)·N + N·log2(S0)] / P（最大可达容量比）</div></div>
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                知识操纵实验（Mano 与多跳问答）：LoopLM 真正强在哪
+            </h3>
+            <div class="section-content"><p>既然容量不是全部，那真正的差异在哪？这一节（附录 B.2、B.3）用两个任务测「知识操纵」——也就是<strong>在不写出中间步骤的情况下，模型能不能把脑子里的知识组合起来算出答案</strong>。</p>
+<p><strong>任务一：Mano（模块化算术）。</strong> 作者构造了一些树状结构的算术表达式，用前缀记法表示。比如 <code class="inline-code">- * a b + c d</code> 对应 <code class="inline-code">(a*b) + (c-d) mod 23</code>。所有运算都在有限域 F23 上，只涉及加减乘。模型必须直接输出单个 token 的答案，中间不能「打草稿」。这就逼着模型在内部完成多步计算——正好考验循环结构的价值。</p>
+<p><strong>任务二：合成多跳问答。</strong> 这个任务比 Mano 更「知识密集」。作者造了 500 个人名、20 种关系，构成一个 5 层的层级图，可以生成大量 k 跳问题（比如「Bob 的老师的导师是谁？」）。这里的关键背景是：<strong>已有研究发现，传统 transformer 要学会 k 跳推理，需要指数级数量的训练数据。</strong> 作者想看看，循环结构能不能大幅提升这类任务的样本效率。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_15.png" alt="一张多跳问答准确率对比折线图，横轴为训练步数（千步），纵轴为准确率百分比，三条曲线分别代表 Loop1、Loop2、Loop4，循环步数越多的曲线上升越快、最终准确率越高" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张多跳问答准确率对比折线图，横轴为训练步数（千步），纵轴为准确率百分比，三条曲线分别代表 Loop1、Loop2、Loop4，循环步数越多的曲线上升越快、最终准确率越高</figcaption>
+</figure></p>
+<p><strong>结果非常明确：循环步数越多，学得越快、最终越准。</strong> 更有说服力的是，作者还做了「等算力」（iso-flop）对比——把不循环的基线模型加深到 24 层，让它和循环 4 次的模型消耗相同的计算量。即便如此，<strong>循环模型在数据充足时依然胜出</strong>。这说明优势不只是「算得多」，而是循环这种「复用参数」的结构本身带来了更好的样本效率。</p>
+<p><strong>最有力的证据来自真实基准 MMLU 的细粒度分析（附录 B.4）。</strong> 作者对比了 Loop1 和 Loop4 在全部 57 个学科上的准确率提升，结果形成了鲜明对比：</p>
+<ul class="md-list">
+<li><strong>提升最大的都是推理密集型学科</strong>：初等数学 +155.6%、形式逻辑 +143.3%、逻辑谬误 +127.8%、高中统计 +126.9%。</li>
+<li><strong>提升最小的都是记忆密集型学科</strong>：道德情景 +7.8%、全球事实 +8.3%、病毒学 +13.7%、解剖学 +21.4%。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_16.png" alt="一张双侧条形对比图，左侧列出提升最大的推理类学科（初等数学、形式逻辑等，条形很长），右侧列出提升最小的记忆类学科（全球事实、道德情景等，条形很短），直观呈现循环深度主要增强推理而非记忆" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张双侧条形对比图，左侧列出提升最大的推理类学科（初等数学、形式逻辑等，条形很长），右侧列出提升最小的记忆类学科（全球事实、道德情景等，条形很短），直观呈现循环深度主要增强推理而非记忆</figcaption>
+</figure></p>
+<p>这个对比像一把手术刀，精准地切开了问题：<strong>「全球事实」这种纯查记忆的任务几乎没有提升，而逻辑、数学这种需要多步符号操作的任务提升巨大。</strong> 这就证明了循环计算不是在「让模型知道更多」，而是在「让模型更会思考」。真实基准的结果和前面合成任务的发现完全吻合。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Mano 任务禁止写中间步骤，逼模型在潜空间内部完成多步计算</span> | <span class="highlight-tag">即使在等算力对比下，循环模型在数据充足时仍优于加深的基线</span> | <span class="highlight-tag">MMLU 57 学科分析显示：推理类学科提升巨大，记忆类学科几乎不变</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">多跳问答：500 人名、20 关系、5 层结构，3 跳问题约 80 万个</span> | <span class="data-tag">MMLU 提升最大：初等数学 +155.6%、形式逻辑 +143.3%</span> | <span class="data-tag">MMLU 提升最小：道德情景 +7.8%、全球事实 +8.3%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                理论证明：LoopLM 能在对数步内解决图可达性问题
+            </h3>
+            <div class="section-content"><p>光有实验还不够，作者还给出了一个<strong>数学证明</strong>，从理论上说明循环结构为什么能做多步推理（附录 B.5）。</p>
+<p>先解释这个定理为什么和实际任务相关。很多困难的知识操纵任务，本质上都是在一张「知识图」里搜索路径。比如多跳推理「A 的老师的导师是谁」，就是在人物关系图里从 A 出发找到目标节点。所以作者把问题抽象成<strong>图可达性问题</strong>：给定一张图和两个节点 s、t，判断从 s 能否走到 t。</p>
+<p>这里有个巧妙的设定：图分成两部分——<strong>一部分「隐藏知识图」G 编码在模型参数里</strong>（相当于模型「记住」的常识），<strong>另一部分「上下文图」G_ctx 从输入给进来</strong>（相当于当前问题提供的新信息）。模型要在两张图合并后判断连通性。这个设定非常贴近真实推理：既要用记住的知识，又要结合当下的上下文。</p>
+<p><figure class="report-figure report-figure-failed">
+<div class="report-image-placeholder">
+<span class="placeholder-icon">🪞</span>
+<span class="placeholder-text">图片生成失败</span>
+</div>
+<figcaption>一张示意图，展示一张有向图中通过反复平方邻接矩阵实现路径倍增的过程，每一轮循环把可达距离翻倍，配上 s 到 t 的搜索路径高亮，直观展示对数步数完成可达性判断</figcaption>
+</figure></p>
+<p><strong>定理 2（非正式表述）</strong>：对于一张最多 n 个节点的图，存在一个「单层、单头」的 transformer，只要循环 O(log D) 次（D 是图的直径），就能正确判断两个节点是否连通。</p>
+<p><strong>证明的核心思路很优雅</strong>：它实现了一个类似 Warshall 算法的「重复平方」策略。直觉上，每循环一次，就把「可达距离」翻一倍——第一轮能确定距离 1 以内的连通性，第二轮扩到距离 2，第三轮扩到距离 4……以此类推。所以只需要 log D 轮，就能覆盖整张图最远的距离。</p>
+<p>技术上，注意力层负责「把当前邻接矩阵平方」（实现距离倍增），而 MLP 层负责「把参数里存的隐藏知识图 G 加进来」（实现内部知识调用）。两者配合，每一轮都在扩展连通信息。</p>
+<p>作者也坦诚指出了<strong>理论的局限</strong>：这个构造需要 O(n) 的隐藏维度，因为在潜空间里叠加信息时，最坏情况下要编码 Θ(n) 个节点。这是一个理论上的天花板，不过当「每个节点连接的最大节点数」有上界时可以放松。</p>
+<p>这个证明的意义在于：<strong>它把「循环深度」和「推理能力」建立了严格的数学联系</strong>——多循环几次，就相当于在图上多走几步，这正是多跳推理的本质。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">把多跳推理抽象为「参数中的隐藏图 + 上下文图」上的可达性问题</span> | <span class="highlight-tag">循环 O(log D) 次即可解决，每轮通过邻接矩阵平方使可达距离翻倍</span> | <span class="highlight-tag">注意力层负责距离倍增，MLP 层负责调用参数中存储的知识图</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">定理 2：单层单头 transformer，隐藏维度 d_e=2n，循环 O(log D) 次可解可达性</span> | <span class="data-tag">构造需要 O(n) 隐藏维度，源于潜空间叠加需编码 Θ(n) 个节点信息</span></div>
+            <div class="sec-formulas"><div class="formula-item">注意力更新：Ĥ_{i+0.5} = LN(Ĥ_i + Attn(Ĥ_i))，Attn = V·Ĥ·softmax(Ĥ^T·K^T·Q·Ĥ)</div><div class="formula-item">MLP 更新：Ĥ_{i+1} = LN(Ĥ_{i+0.5} + W2·ReLU(W1·Ĥ_{i+0.5}))</div><div class="formula-item">所需循环步数：L = ⌈log2 D⌉ + 1</div></div>
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                LoopLM 的缩放律：性能可预测、循环深度是第三条扩展轴
+            </h3>
+            <div class="section-content"><p>论文最后一块重要内容（附录 D）回答了一个实用问题：<strong>LoopLM 的表现能不能像标准模型那样被缩放律预测？</strong> 如果能，那它就真正具备了工程上的可规划性。作者围绕三个问题展开。</p>
+<p><strong>RQ1：标准模型和 LoopLM 差多少？</strong> 作者准备了 5 种模型大小（53M 到 1.36B）和 4 种循环深度（1、2、4、8），都在 200 亿 token 上训练。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_18.png" alt="一组四联子图，每个子图对应一种循环步数，横轴为模型大小，纵轴为平均基准得分，两条曲线分别代表 LoopLM 和标准 Transformer，展示随模型增大性能提升的趋势" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一组四联子图，每个子图对应一种循环步数，横轴为模型大小，纵轴为平均基准得分，两条曲线分别代表 LoopLM 和标准 Transformer，展示随模型增大性能提升的趋势</figcaption>
+</figure></p>
+<p>结论有两点。第一，<strong>无论哪种模型，性能都随模型变大、循环变多而提升</strong>——这符合「越大越好」的直觉，也说明潜空间推理对两种架构都有用。第二个结论则要诚实地讲清楚：<strong>在同样条件下，不共享参数的标准模型得分其实高于 LoopLM。</strong> 这个差距随循环步增加而扩大，随模型增大而缩小。</p>
+<p>这里要特别强调一个贯穿全文的关键区分：<strong>「参数效率」不等于「计算效率」。</strong> LoopLM 的卖点是「用更少的参数（因为参数被复用）达到大模型的效果」，这对内存和存储友好。但循环多次意味着计算量成倍增加。所以当我们按「等算力」比较时，标准模型反而占优。理解这一点，才能公正地看待 LoopLM 的定位——它是在<strong>参数受限或部署内存受限</strong>的场景下有独特价值，而不是在所有维度上都碾压标准模型。</p>
+<p><strong>RQ2 &amp; RQ3：损失能不能被公式精准拟合？</strong> 作者仿照 Chinchilla 缩放律，把总损失写成模型大小 N、数据量 D、最大循环步 Tm 三个变量的幂律组合（Total Loss Scaling Law），还进一步拆出每个循环步的「步级损失」（Step-wise Loss Scaling Law）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_19.png" alt="一张缩放律拟合网格图，多个子图对应不同循环步和模型大小，每个子图中橙色虚线为缩放律预测曲线，蓝色实线为实际损失曲线，两者高度吻合，展示 LoopLM 损失的可预测性" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张缩放律拟合网格图，多个子图对应不同循环步和模型大小，每个子图中橙色虚线为缩放律预测曲线，蓝色实线为实际损失曲线，两者高度吻合，展示 LoopLM 损失的可预测性</figcaption>
+</figure></p>
+<p><strong>拟合效果很好</strong>：总损失缩放律的决定系数 R² 达到 0.9596，预测曲线和真实曲线高度吻合。步级损失因为本身更不稳定，R² 略低（2/4/8 步分别为 0.8898、0.8146、0.795），但依然能抓住整体趋势。</p>
+<p>一个值得注意的细节：步级损失公式里控制循环步的参数 γ 是正的，<strong>意味着损失随循环步增加而下降</strong>——多循环一次确实让预测更准，这正好印证了循环设计的初衷。</p>
+<p><strong>这一节的最终意义</strong>：作者证明了 LoopLM 不是一个「碰运气」的架构，它的性能可以被缩放律精准预测和外推。这就把<strong>循环深度确立为继「模型规模」和「数据量」之外的第三条可预测的扩展轴</strong>——这正是全文的核心主张。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">循环深度被确立为模型规模、数据量之外可预测的第三条扩展轴</span> | <span class="highlight-tag">总损失缩放律 R²=0.9596，预测与实际曲线高度吻合</span> | <span class="highlight-tag">必须区分参数效率与计算效率：等算力下标准模型反而占优</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">5 种模型大小（53M/134M/374M/778M/1.36B）× 4 种循环深度（1/2/4/8），各训练 200 亿 token</span> | <span class="data-tag">总损失缩放律 R²=0.9596；步级损失 R² 分别为 0.8898/0.8146/0.795（对应 2/4/8 步）</span> | <span class="data-tag">步级损失公式参数 γ>0，表明损失随循环步增加而下降</span></div>
+            <div class="sec-formulas"><div class="formula-item">总损失缩放律：Lt = E + A/(N+t1)^α + B/(D+t2)^β + C/(Tm+t3)^γ</div><div class="formula-item">步级损失缩放律：Ls = E + A/(N+t1)^α + B/(D+t2)^β + C/(T+t3)^γ</div><div class="formula-item">训练目标：Lt = Σ_T qϕ(z=t|x)·L(T)_s − β·H(qϕ(z|x))</div></div>
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                逐步损失缩放律：循环越深，损失越低
+            </h3>
+            <div class="section-content"><p>在前面几节里，我们已经知道 LoopLM 会在潜空间里反复迭代计算。那么一个自然的问题是：<strong>每多循环一步，模型到底有没有变得更聪明？</strong> 这一节用数据给出了明确的答案。</p>
+<p>作者定义了一个叫做&quot;逐步损失&quot;（step-wise loss，记作 $L_s^{(T)}$）的指标。直觉上，它衡量的是：如果模型只循环到第 $T$ 步就停下来输出，此时的预测误差有多大。</p>
+<p>实验结果非常清晰：<strong>逐步损失缩放律的系数为正，意味着随着循环步数增加，$L_s$ 会持续下降。</strong> 换句话说，模型每多&quot;想&quot;一步，答案就更准一点。这正好印证了作者当初设计循环机制的初衷——让模型能通过反复迭代来打磨自己的答案。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_20.png" alt="一张折线图，横轴是循环步数 T（从 1 到 8），纵轴是逐步损失 Step-wise Loss，曲线随着 T 增大而单调下降，展示循环深度带来的收益递减但持续的改进趋势，配色简洁专业" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张折线图，横轴是循环步数 T（从 1 到 8），纵轴是逐步损失 Step-wise Loss，曲线随着 T 增大而单调下降，展示循环深度带来的收益递减但持续的改进趋势，配色简洁专业</figcaption>
+</figure></p>
+<p>作者还在附录 E.2 里验证了这条规律的&quot;泛化能力&quot;——也就是说，即便只用一部分数据去拟合公式，它也能准确预测没见过的情况。这一点后面会详细展开。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">逐步损失缩放律系数为正，证明循环越深、损失越低</span> | <span class="highlight-tag">每多循环一步，模型的预测就更准确一点，验证了循环设计的初衷</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">实验涵盖 5 种模型规模：53M、134M、374M、778M、1.36B</span> | <span class="data-tag">最大循环步数分别设置为 2、4、8 进行对照</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                一个反常现象：小模型的浅层损失竟然会上升
+            </h3>
+            <div class="section-content"><p>这一节讲了一个特别有意思、也特别反直觉的发现。</p>
+<p>先回顾 LoopLM 的训练目标。它由两部分组成：</p>
+<p>$$L_t = \sum_{T=1}^{T_m} q_\phi(z=t|x) \cdot L_s^{(T)} - \beta \cdot H(q_\phi(z|x))$$</p>
+<p><strong>第一部分</strong>是&quot;期望任务损失&quot;，本质上就是把不同循环步数的逐步损失，按门控权重 $q_\phi$ 加权求和。你可以把 $q_\phi$ 理解成模型自己学出来的&quot;投票权重&quot;——它决定在每一步上投入多少注意力。</p>
+<p><strong>第二部分</strong>是&quot;熵正则化&quot;。它的作用像是一个&quot;防偏科&quot;的约束：防止门控机制过度集中在某一个固定的循环步数上，逼着模型保持一定的多样性。</p>
+<p>现在来看那个反常现象。<strong>在小规模实验中，作者发现：当模型太小时，浅层的逐步损失居然会随着训练数据增多而上升。</strong> 这非常奇怪——按常理，喂的数据越多，所有层的损失都应该下降才对。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_21.png" alt="一张对比折线图，展示两条曲线：一条是大模型的浅层损失随训练数据增加而正常下降，另一条是小模型的浅层损失反常地上升，用红色高亮小模型的异常趋势" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比折线图，展示两条曲线：一条是大模型的浅层损失随训练数据增加而正常下降，另一条是小模型的浅层损失反常地上升，用红色高亮小模型的异常趋势</figcaption>
+</figure></p>
+<p>作者是这样解释的：由于深层循环的损失更低，为了压低&quot;期望任务损失&quot;，门控机制会倾向于把更多权重分配给深层。但熵正则化又不允许它偏离先验分布太远。<strong>当模型容量不足、能编码的信息有限时，为了进一步降低总损失，模型只好&quot;牺牲&quot;浅层——让浅层损失升高，从而把权重更合理地挪向高循环步数。</strong></p>
+<p>这带来一个重要的工程启示：<strong>要让逐步损失保持正常的下降趋势，用更大的模型来跑 LoopLM 会更有效。</strong> 小模型会因为容量瓶颈而出现这种&quot;拆东墙补西墙&quot;的行为。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练目标 = 加权任务损失 - 熵正则化，后者防止门控机制过度集中</span> | <span class="highlight-tag">小模型出现反常现象：浅层损失随数据增多反而上升</span> | <span class="highlight-tag">根本原因是容量不足，模型主动牺牲浅层来优化整体，暗示 LoopLM 更适合较大规模</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">熵正则化项在训练稳定后仅占总损失的约 1%~5%</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_t = Σ q_φ(z=t|x)·L_s^(T) - β·H(q_φ(z|x))</div></div>
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                总损失与逐步损失的内在联系：数学上如何统一
+            </h3>
+            <div class="section-content"><p>这一节是全篇理论深度最高的部分，作者要回答一个核心问题：<strong>总损失和逐步损失之间，到底有没有内在的数学联系？</strong> 答案是有，而且可以推导出来。</p>
+<p>先看两条缩放律公式。它们都是经典的&quot;幂律 + 常数&quot;形式：</p>
+<p>$$L_t = E_t + \frac{A_t}{(N+t_{1t})^\alpha} + \frac{B_t}{(D+t_{2t})^\beta} + \frac{C_t}{(T_m+t_{3t})^\gamma}$$</p>
+<p>$$L_s^{(T)} = E_s + \frac{A_s}{(N+t_{1s})^\alpha} + \frac{B_s}{(D+t_{2s})^\beta} + \frac{C_s}{(T+t_{3s})^\gamma}$$</p>
+<p>这里 $N$ 是模型参数量，$D$ 是训练数据量，$T$ 是循环步数。下标 $s$ 和 $t$ 分别代表逐步损失和总损失的拟合参数。<strong>注意这两条公式结构几乎一模一样——这本身就是一个强烈的暗示，说明两者背后遵循同一套规律。</strong></p>
+<p>接下来是关键一步：作者把逐步损失公式代入训练目标里。经过整理，由于门控权重 $q_\phi$ 对所有步数求和恰好等于 1，前三项可以直接提出来：</p>
+<p>$$L_t = E_s + \frac{A_s}{(N+t_{1s})^\alpha} + \frac{B_s}{(D+t_{2s})^\beta} + \sum_{T=1}^{T_m} q_\phi(z=t|x)\frac{C_s}{(T+t_{3s})^\gamma} - \beta \cdot H(q_\phi(z|x))$$</p>
+<p><strong>换句话说，只有跟循环步数 $T$ 有关的那一项，才需要按门控权重加权；跟 $N$ 和 $D$ 有关的项则原封不动地保留下来。</strong></p>
+<p>再往下就更漂亮了。前面提到熵正则化项在训练稳定后只占 1%~5%，而且门控机制 $q_\phi$ 会逐渐稳定下来。既然它稳定了，就可以把它当作一个常数处理。于是公式最终简化为：</p>
+<p>$$L_t = E_s + \frac{A_s}{(N+t_{1s})^\alpha} + \frac{B_s}{(D+t_{2s})^\beta} + E_{other}$$</p>
+<p><strong>看到没有？这个形式和总损失缩放律完全一致！</strong> 只要固定了模型的最大循环步数 $T_m$，逐步损失就能&quot;变形&quot;为总损失。这就从数学上证明了两者之间存在趋势一致性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">总损失与逐步损失的缩放律公式结构高度一致，暗示同源规律</span> | <span class="highlight-tag">通过代入训练目标并利用 q_φ 求和为 1 的性质，逐步损失可推导为总损失</span> | <span class="highlight-tag">训练稳定后门控和熵项可近似为常数，两条缩放律形式完全统一</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">熵正则化项占比 1%~5%，稳定后可忽略</span></div>
+            <div class="sec-formulas"><div class="formula-item">L_t = E_t + A_t/(N+t1t)^α + B_t/(D+t2t)^β + C_t/(Tm+t3t)^γ</div><div class="formula-item">L_s^(T) = E_s + A_s/(N+t1s)^α + B_s/(D+t2s)^β + C_s/(T+t3s)^γ</div><div class="formula-item">L_t ≈ E_s + A_s/(N+t1s)^α + B_s/(D+t2s)^β + E_other</div></div>
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                实验验证：逐步损失确实能拟合出总损失
+            </h3>
+            <div class="section-content"><p>光有数学推导还不够，作者用实打实的实验来验证这个结论。</p>
+<p>他们选了最大循环步数等于 4 的情形来做验证。步骤是这样的：</p>
+<p><strong>第一步</strong>，先对逐步损失缩放律做标准拟合，得到 $E_s$、$A_s$、$B_s$、$C_s$ 等一系列参数。</p>
+<p><strong>第二步</strong>，观察并记录当 $T_m = 4$ 时，每一个循环步的门控权重 $q_\phi$ 是怎么分布的。这些权重是在 MMLU 基准测试的推理过程中收集的。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_22.png" alt="一张柱状图，展示四个循环步（step 1 到 step 4）对应的门控权重分布，第一步权重极低约 0.0004，权重逐步递增，第四步最高约 0.5348，直观呈现模型偏好深层循环" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张柱状图，展示四个循环步（step 1 到 step 4）对应的门控权重分布，第一步权重极低约 0.0004，权重逐步递增，第四步最高约 0.5348，直观呈现模型偏好深层循环</figcaption>
+</figure></p>
+<p>为了简化，作者取不同循环步的 $q_\phi$ 平均值，把它当成一个正常的离散分布，得到 <strong>{0.0004, 0.0855, 0.3793, 0.5348}</strong>。这组数字很有意思——它清楚地告诉我们：<strong>模型几乎不依赖第一步的输出（权重仅 0.04%），而把超过一半的信任投给了最深的第四步。</strong> 这再次印证了&quot;循环越深越可靠&quot;的结论。</p>
+<p><strong>第三步</strong>，把这个分布和各个 $T$ 值代入训练目标（忽略掉那个只占百分之几的熵正则化项），得到一个拟合公式。再代入实际的参数量 $N$ 和数据量 $D$ 后，算出来的 <strong>$R^2$ 值高达 0.961</strong>。</p>
+<p>$R^2$ 是衡量拟合好坏的指标，越接近 1 说明预测曲线和真实曲线贴合得越好。0.961 是一个相当高的分数，<strong>这意味着：在一个相对粗略的估计下，逐步损失确实可以被转化成总损失。</strong> 这就从实验层面间接证实了两者之间的内在联系。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用 T_m=4 的实验验证：逐步损失可转化为总损失</span> | <span class="highlight-tag">门控权重分布 {0.0004, 0.0855, 0.3793, 0.5348} 显示模型强烈偏好深层循环</span> | <span class="highlight-tag">转化后的拟合 R²=0.961，验证了理论推导的正确性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MMLU 推理时收集的门控权重平均分布：{0.0004, 0.0855, 0.3793, 0.5348}</span> | <span class="data-tag">由逐步损失转化预测总损失的 R² = 0.961</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                缩放律的泛化能力：能否预测没见过的情况
+            </h3>
+            <div class="section-content"><p>这一节要回答一个对实际应用极其重要的问题：<strong>这条缩放律靠谱吗？能不能用小规模、少数据的实验，去准确预测大规模、多数据时的表现？</strong> 如果能，那就意味着研究者可以省下大量算力，先用小实验&quot;算命&quot;再决定要不要投入大训练。</p>
+<p>作者从三个维度分别做了泛化性测试，评估指标统一用 $R^2$。核心思路是：只用一部分数据点来拟合公式，然后看它在&quot;没见过&quot;的数据点上预测得准不准。</p>
+<p><strong>维度一：模型规模泛化。</strong> 实验有 5 种模型规模，作者每次只挑其中 3 种来拟合，去预测另外 2 种。总共 10 种组合，平均 $R^2$ 达到 <strong>0.9542</strong>，和用全部数据拟合的结果几乎一样。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_23.png" alt="一张多子图对比图，展示用中等规模模型（374M、778M、1.36B）拟合出的缩放律曲线，成功预测了未参与拟合的小模型 53M 和 134M 的损失曲线，预测线与真实数据点高度重合" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张多子图对比图，展示用中等规模模型（374M、778M、1.36B）拟合出的缩放律曲线，成功预测了未参与拟合的小模型 53M 和 134M 的损失曲线，预测线与真实数据点高度重合</figcaption>
+</figure></p>
+<p><strong>维度二：训练数据泛化。</strong> 这个维度关心的是能否&quot;用早期数据预测未来&quot;。作者分别用前 25%、50%、75% 的数据点来拟合，对应的 $R^2$ 是 <strong>0.9385、0.9609、0.962</strong>。规律很清楚：<strong>用的数据越多，预测越准。</strong> 直觉上这很合理——你观察得越久，对趋势的判断就越可靠。</p>
+<p><strong>维度三：最大循环步数泛化。</strong> 作者测了 2、4、8 三种最大循环步数，每次用两种拟合、验证全部，平均 $R^2$ 为 <strong>0.9581</strong>。</p>
+<p>三个维度的高分数共同说明：<strong>总损失缩放律在模型规模、训练数据、循环深度这三条轴上都具备良好的可预测性和外推能力。</strong> 这正是把&quot;循环深度&quot;确立为第三条扩展轴的关键证据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">总损失缩放律在模型规模、训练数据、循环深度三个维度上都通过泛化性验证</span> | <span class="highlight-tag">模型规模泛化平均 R²=0.9542，循环步数泛化平均 R²=0.9581</span> | <span class="highlight-tag">训练数据越多预测越准，符合直觉且支撑外推价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模泛化：10 种组合平均 R²=0.9542</span> | <span class="data-tag">训练数据泛化：前25%/50%/75% 拟合 R²=0.9385/0.9609/0.962</span> | <span class="data-tag">循环步数泛化：平均 R²=0.9581</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                逐步损失缩放律的泛化验证与技术细节
+            </h3>
+            <div class="section-content"><p>上一节验证的是总损失，这一节作者用同样的方法检验逐步损失缩放律的泛化能力，同样从三个维度展开。</p>
+<p><strong>模型规模泛化。</strong> 5 种规模里挑 3 种拟合，为节省算力只在最大循环步 2 和 4 上测试，共 20 组小实验。结果：循环步 2 时平均 $R^2$ 为 <strong>0.8815</strong>，循环步 4 时为 <strong>0.797</strong>。这和用全部数据拟合的结果（0.8898 和 0.8146）差别不大，说明泛化能力成立。</p>
+<p>这里作者特别提醒了一个<strong>技术坑</strong>：由于幂律的特性，如果某些数值太小，计算出来的值可能会变得极大，导致拟合失真。解决办法是调整拟合算法的初始值或加一些约束。<strong>这类工程细节虽然不起眼，但对复现结果至关重要——它提醒我们幂律拟合并非把数据丢进去就能出结果的黑箱。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./6346673e_img_24.png" alt="一张多子图网格，展示用中等规模模型拟合逐步损失缩放律后，成功外推预测了更大的 1.36B 和更小的 53M 模型在不同循环步上的损失曲线，预测趋势与真实数据点吻合" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张多子图网格，展示用中等规模模型拟合逐步损失缩放律后，成功外推预测了更大的 1.36B 和更小的 53M 模型在不同循环步上的损失曲线，预测趋势与真实数据点吻合</figcaption>
+</figure></p>
+<p><strong>训练数据泛化。</strong> 同样用前 25%、50%、75% 数据拟合。循环步 2 时 $R^2$ 为 0.8686、0.8882、0.8896；循环步 4 时为 0.793、0.813、0.8142。趋势一致：<strong>数据越多，拟合越准。</strong></p>
+<p><strong>循环步数泛化。</strong> 由于循环步 2 只有两个步数值，无法做泛化实验，作者选了循环步 4 的情形。它有 1、2、3、4 四个步数值，每次随机挑 3 个拟合去预测剩下 1 个，共 4 组实验，平均 $R^2$ 为 <strong>0.8118</strong>，与全数据拟合的 0.8146 非常接近。</p>
+<p>总的来看，逐步损失缩放律虽然 $R^2$ 整体略低于总损失（大约在 0.8 上下 vs 0.95 上下），但在三个维度上都表现出稳定的泛化能力。<strong>这为 LoopLM 的可预测性提供了更细粒度的支撑——不仅整体表现可预测，连每一步内部的损失演化也遵循可外推的规律。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">逐步损失缩放律在三个维度上均通过泛化验证，R² 稳定在 0.8 左右</span> | <span class="highlight-tag">幂律拟合存在数值坑，需调整初始值或加约束，是复现的关键细节</span> | <span class="highlight-tag">细粒度验证表明 LoopLM 不仅整体可预测，每一步的损失演化也可外推</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模泛化：循环步2 R²=0.8815，循环步4 R²=0.797（全数据 0.8898/0.8146）</span> | <span class="data-tag">训练数据泛化：循环步4 前25%/50%/75% R²=0.793/0.813/0.8142</span> | <span class="data-tag">循环步数泛化：4 组实验平均 R²=0.8118（全数据 0.8146）</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>Ouro 提出循环语言模型（LoopLM），将同一组 Transformer 层在潜空间迭代复用 t 次，把「推理」直接内建进预训练阶段，而非依赖后训练或链式思考提示。</li>
+<li>在 7.7T tokens 上预训练后，1.4B 的 Ouro 匹敌 4B 标准 Transformer，2.6B 匹敌 8B，实现 2-3 倍的参数效率提升，在 GSM8K、MATH500 等推理任务上甚至反超更大模型。</li>
+<li>机制分析将「参数没变多但性能上升」拆解为知识容量与知识操纵两个假设，结论是循环主要提升了模型对已有知识的操纵与运用能力，而非单纯记住更多知识。</li>
+<li>循环深度被确立为继模型规模、数据量之后的第三条扩展轴，为受限算力环境（手机、边缘设备）提供了新的效率路径。</li>
+<li>论文强调「参数效率 ≠ 计算效率」——循环 4 次意味着 4 倍前向计算，因此配套研究了早退（early-exit）机制和 KV 缓存优化，解决部署落地问题。</li>
+<li>自适应深度通过每步可退出的设计实现，训练时用 KL 约束配以先验分布；附录对照实验证明均匀先验优于几何先验。</li>
+<li>作者额外考察了安全性与推理忠实性，发现循环步数越多模型越安全（HEx-PHI 有害度更低），使 Ouro 区别于纯跑分导向的性能论文。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">贡献清晰且有开源支撑，四点贡献均对应可验证的实验数据，参数效率提升具有实打实的部署价值。</li>
+<li class="strength-item">机制分析设计巧妙，借用 Allen-Zhu 的知识容量/操纵框架把「能力从哪来」这一模糊问题拆成可分别检验的假设，超越了单纯的跑分对比。</li>
+<li class="strength-item">诚实地指出参数效率与计算效率的区别，并配套早退与 KV 缓存优化，体现了从训练机制到工程落地的完整闭环思考。</li>
+<li class="strength-item">在性能之外纳入安全性与忠实性评估，视角更全面，提升了架构的实际可信度。</li>
+<li class="strength-item">附录用干净的对照实验验证先验选择这类关键设计决策，方法论较为严谨。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">模型规模仍限于 1.4B/2.6B，是否能在更大规模（如数十亿至百亿级）保持参数效率优势尚未验证，扩展轴的上限存疑。</li>
+<li class="weakness-item">循环带来的推理时计算开销是根本性的，早退机制的实际收益依赖任务难度分布，在复杂推理任务上可能无法有效省算。</li>
+<li class="weakness-item">参数效率的对标对象主要是 Qwen3-Base 系列，缺乏与其他高效架构（如 MoE、蒸馏模型）的横向比较，优势的普适性有待确认。</li>
+<li class="weakness-item">「循环越多越安全」的结论可能与训练数据、SFT 过程耦合，是否为循环架构的内在属性还是特定训练配置的产物需进一步隔离验证。</li>
+<li class="weakness-item">知识操纵增强的因果机制解释仍停留在假设验证层面，对循环内部究竟如何组织计算的可解释性分析相对有限。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为算力和参数预算受限的场景（边缘设备、移动端）提供了新的模型设计范式，可能改变小模型的能力上限预期。</li>
+<li class="question-item">将循环深度确立为第三条扩展轴，可能催生「深度扩展」与传统「规模扩展」相结合的新型缩放定律研究方向。</li>
+<li class="question-item">把推理内建进预训练的思路，为减少对昂贵后训练（RLHF、长 CoT SFT）的依赖提供了架构层面的替代路径。</li>
+<li class="question-item">参数效率与计算效率的辨析提醒社区在评估高效模型时应采用更全面的成本指标，而非单看参数量。</li>
+<li class="question-item">开源发布降低了社区复现与拓展门槛，有助于推动循环/自适应深度架构的后续研究生态。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告可读性极佳、类比生动、覆盖面广且突出了论文核心价值，但存在明显的章节冗余（机制探究与缩放律各被重复讲述）、若干未澄清的口径/复杂度不一致，以及训练工程与 RL 失败等内容的缺失，整合去重并补齐后可达优秀水准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份内容详实、准确性高、机制理解深入且批判分析到位的优秀报告，主要短板在于章节编号顺序造成的结构断裂和局部内容重叠，稍作调整即可达到顶尖水准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、解释通俗且批判分析扎实，价值与清晰度俱佳，但 section 划分过细导致缩放律部分严重冗余，且部分数据超出所给原文范围、定理复杂度前后不一致，需通过合并章节和核实数据来提升结构与准确性。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:47
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

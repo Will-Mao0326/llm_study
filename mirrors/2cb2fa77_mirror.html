@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 用混合专家模型（MoE）实现高效的大规模语言建模</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 用混合专家模型（MoE）实现高效的大规模语言建模">
+<meta property="og:description" content="作者通过系统的大规模实验证明，稀疏混合专家（MoE）语言模型在语言建模、零样本和少样本学习上能用少数倍的算力达到与稠密模型相当的性能，但在微调场景下表现喜忧参半。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者通过系统的大规模实验证明，稀疏混合专家（MoE）语言模型在语言建模、零样本和少样本学习上能用少数倍的算力达到与稠密模型相当的性能，但在微调场景下表现喜忧参半。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">用混合专家模型（MoE）实现高效的大规模语言建模</div>
+  <div class="hero-meta">Mikel Artetxe, Shruti Bhosale, Naman Goyal, Todor Mihaylov 等（Meta AI） | arXiv:2112.10684v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习领域实证研究）</span>
+    <span class="tag">混合专家模型</span> <span class="tag">MoE</span> <span class="tag">大语言模型</span> <span class="tag">稀疏模型</span> <span class="tag">计算效率</span> <span class="tag">零样本学习</span> <span class="tag">少样本学习</span>
+  </div>
+  <div class="hero-sentence">作者通过系统的大规模实验证明，稀疏混合专家（MoE）语言模型在语言建模、零样本和少样本学习上能用少数倍的算力达到与稠密模型相当的性能，但在微调场景下表现喜忧参半。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2112.10684" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 11 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么我们需要更聪明的模型
+            </h3>
+            <div class="section-content"><p>近几年，语言模型（也就是能理解和生成文字的AI）取得了惊人的进步。它们不仅在被专门训练后能出色完成任务，甚至在没见过的任务上也能表现不错——这就是所谓的&quot;零样本&quot;和&quot;少样本&quot;学习能力。</p>
+<p>那么，如何让模型变得更强？答案很简单粗暴：<strong>把模型做大</strong>。参数越多、训练时算的越多，效果通常越好。GPT-3就是这条路线的代表作。有些神奇的能力（比如少样本学习）甚至只在超大模型上才会突然&quot;涌现&quot;出来。</p>
+<p>但这条路有个大问题：<strong>太贵了，也太耗电了</strong>。训练一个顶尖模型需要巨额的计算资源，普通研究者根本负担不起。更严重的是，这背后的碳排放和环境代价也引发了广泛担忧。</p>
+<p>于是问题来了：能不能用更聪明的方式，在不成比例增加计算量的前提下，让模型&quot;变大&quot;？</p>
+<p>这就是<strong>稀疏模型</strong>登场的地方。它的核心思想可以用一个类比来理解：</p>
+<p>&gt; 想象一家大医院有512位专科医生。传统的&quot;稠密模型&quot;就像每个病人都要让全部512位医生会诊一遍——效果好，但极度浪费。而&quot;稀疏混合专家（MoE）&quot;模型则像一个智能分诊台：每个病人只被送到最相关的2位专家那里。医院的总人数（参数量）很大，但每次看病实际动用的资源（计算量）却很小。</p>
+<p>换句话说，<strong>稀疏模型让你可以拥有海量参数，却不用付出相应的计算代价</strong>。此前MoE已经在语言建模和机器翻译上取得成功，但在微调、零样本和少样本学习这些场景上还没得到充分验证。作者的核心假设就是：稀疏模型能达到接近稠密模型的准确率，但计算开销要低得多。</p>
+<p>为了验证这个假设，作者训练了一系列模型——从几亿参数一直到超过1万亿参数——并做了细致的对比。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>图1直观地展示了核心结论（注意：图中的具体加速倍数是后续实验章节得出的结果，这里作为总览先行呈现）。图中的&quot;加速因子y&quot;意思是：<strong>MoE模型只用1/y的计算量，就能达到稠密模型的同等性能</strong>。可以看到，在域内语言建模任务上，MoE的效率优势最大（8到16倍），在域外任务和零样本任务上优势逐渐收窄。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">把模型做大是提升性能最可靠的方法，但计算成本和环境代价成为主要障碍</span> | <span class="highlight-tag">稀疏MoE模型的核心思想：拥有海量参数，但每次只激活其中一小部分，从而节省计算</span> | <span class="highlight-tag">作者的核心假设：稀疏模型能以低得多的计算开销达到接近稠密模型的性能</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">模型规模跨度：从数亿参数到超过1万亿（1.1T）参数</span> | <span class="data-tag">图1显示的加速因子在域内语言建模上最高可达8-16倍</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与主要发现：一眼看懂这篇论文的价值
+            </h3>
+            <div class="section-content"><p>在深入细节之前，先把这篇论文最重要的结论摆出来，方便你快速抓住要点。</p>
+<p><strong>三大核心贡献：</strong></p>
+<ol class="md-list" start="1">
+<li>首次对稀疏模型在<strong>大规模零样本和少样本学习</strong>上的表现做了全面研究；</li>
+<li>证明即使在很大的规模下，稀疏MoE模型也能用一小部分的训练和推理计算量，达到有竞争力的零样本和少样本性能；</li>
+<li>观察到稠密模型和稀疏模型在规模化时的&quot;泛化行为&quot;存在差异，暗示两者可能是互补的，值得未来深入研究。</li>
+</ol>
+<p><strong>几个让人印象深刻的关键数字：</strong></p>
+<ul class="md-list">
+<li>在计算预算较小时，<strong>MoE模型只用大约1/4的计算量，就能达到稠密模型的同等性能</strong>；</li>
+<li>随着规模增大，这个优势会缩小，但即便在很大的计算预算下（约5000 GPU天），最大的<strong>MoE模型（1.1万亿参数）依然稳定超越计算量相当的稠密模型（67亿参数）</strong>；</li>
+<li>这个性能差距在不同任务和领域上差异很大，说明两类模型的泛化方式确实不同。</li>
+</ul>
+<p>这里要特别提醒一个<strong>重要的例外</strong>：以上优势主要体现在语言建模、零样本和少样本学习上。<strong>在&quot;微调&quot;这个场景下，MoE的表现就变得喜忧参半了</strong>——有些任务效果不错，有些任务反而明显退步（具体细节在关键结果部分展开）。这也是本文一个诚实而重要的发现。</p>
+<p>作者还有一个值得称赞的举动：<strong>他们把所有代码和预训练模型都公开了</strong>，供研究界免费使用。这不仅方便了后续研究，也间接减少了整个社区的重复训练和碳排放。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">计算预算较小时，MoE只需约1/4的算力即可匹配稠密模型</span> | <span class="highlight-tag">最大的1.1T参数MoE模型稳定超越计算量相当的6.7B稠密模型</span> | <span class="highlight-tag">微调是一个重要例外——MoE在此场景下表现喜忧参半</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">MoE相对稠密模型的计算节省：小预算时约4倍</span> | <span class="data-tag">最大MoE模型：1.1T参数 vs 对标的6.7B稠密模型</span> | <span class="data-tag">较大计算预算约为5000 GPU天</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                技术方法与模型设计：MoE到底是怎么运作的
+            </h3>
+            <div class="section-content"><p>现在我们来看MoE模型的内部构造。理解它，才能理解后面的实验结果。</p>
+<p><strong>基础架构：Transformer</strong></p>
+<p>作者训练的是自回归（decoder-only）的Transformer模型，也就是从左到右逐字预测下一个词的那种，架构基本对齐GPT-3。他们做了两处微调：只用稠密注意力（而GPT-3是稠密和稀疏交替），并采用正弦位置编码（学习参数更少但效果相当）。</p>
+<p><strong>MoE层是如何嵌入的</strong></p>
+<p>这是关键。在标准Transformer里，每一层都有一个&quot;前馈网络&quot;块。MoE的做法是：<strong>每隔一层，就把这个前馈块替换成一个MoE层</strong>。</p>
+<p>一个MoE层里有512个&quot;专家&quot;（可以理解为512个独立的小网络）。当一个词（token）进来时，一个叫&quot;路由门&quot;（routing gate）的组件会决定把它送给哪些专家。本文用的是&quot;top-2&quot;策略，也就是<strong>每个词只挑选最合适的2个专家来处理</strong>。这就是节省计算的秘密所在——大部分专家在处理某个具体词时是&quot;闲置&quot;的。</p>
+<p><strong>如何防止专家忙闲不均</strong></p>
+<p>这里有个现实问题：如果路由门总把词分给同几个专家，其他专家就白养了。为此，作者借鉴前人做法，在损失函数里加了一个&quot;门损失&quot;项，<strong>鼓励词被均匀地分配到各个专家</strong>。</p>
+<p>每个专家还有一个&quot;容量&quot;上限，计算方式是 C×B/E，其中C是容量因子（设为2），B是批次里的总词数，E是专家数（512）。一旦某个专家满员，多出来的词会&quot;溢出&quot;，直接通过残差连接跳过这一层。</p>
+<p><strong>一个有意思的训练技巧：梯度重缩放</strong></p>
+<p>有前人报告说训练大MoE模型会不稳定，建议重新缩放初始权重。但作者发现<strong>没这个必要</strong>。他们观察到一个更本质的问题：由于每个专家只处理一部分词，专家参数实际看到的&quot;批次大小&quot;比稠密参数小了E倍。</p>
+<p>于是他们采取了一个优雅的对策：<strong>把专家的梯度乘以 1/√E 来重新缩放</strong>。这背后有理论依据——批次大小增加E倍时，学习率也应相应增加√E倍。</p>
+<p><strong>如何衡量&quot;效率&quot;：加速因子公式</strong></p>
+<p>为了量化MoE到底比稠密模型省多少计算，作者定义了一个&quot;加速因子&quot;。思路很直接：分别算出MoE模型和稠密模型达到某个性能水平t（比如某个困惑度或准确率）各自需要多少计算量（用ZFLOPs衡量），然后相除。</p>
+<p>由于实验只有离散的几个观测点，当目标性能t恰好落在两个观测点之间时，作者用对数尺度插值来估算：</p>
+<p>c(t) = exp(log c_lo(t) + r·(log c_hi(t) − log c_lo(t)))</p>
+<p>其中 r = (t − t_lo)/(t_hi − t_lo)，t_lo 和 t_hi 是最接近t的、分别低于和高于t的可用性能点。<strong>需要强调的是，这个插值仅在缺少精确观测点时才使用；如果某个模型的实际性能恰好等于目标值，就直接采用真实观测值，无需插值。</strong></p>
+<p>举个例子帮助理解：如果一个稠密模型需要20 ZFLOPs才能在某任务上达到90%准确率，而一个MoE模型只需5 ZFLOPs就达到同样的90%，那么加速因子就是 20/5 = 4，意味着MoE节省了4倍算力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">每隔一层，用MoE层替换标准的前馈网络块</span> | <span class="highlight-tag">top-2路由：每个词只激活512个专家中最合适的2个，这是省算力的核心</span> | <span class="highlight-tag">作者用梯度乘以1/√E来解决专家参数批次偏小的问题，无需重缩放初始权重</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每个MoE层有512个专家（E=512）</span> | <span class="data-tag">容量因子C=2，专家容量为 C×B/E 个词</span> | <span class="data-tag">梯度重缩放因子为 1/√E</span></div>
+            <div class="sec-formulas"><div class="formula-item">c(t) = exp(log c_lo(t) + r·(log c_hi(t) − log c_lo(t)))，其中 r = (t − t_lo)/(t_hi − t_lo)</div><div class="formula-item">专家容量 = C·B/E，C=2</div><div class="formula-item">MoE加速因子 = c_dense(t) / c_moe(t)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置：模型规格、数据与评估方法
+            </h3>
+            <div class="section-content"><p>要理解实验结果，先得知道实验是怎么搭建的。</p>
+<p><strong>模型规格（对照表）</strong></p>
+<p>作者训练了三组模型进行对照：GPT-3（原论文数据）、他们自己的稠密模型、以及他们自己的MoE模型。稠密模型从1.25亿参数一直到130亿参数，MoE模型则对应地从150亿参数到1.1万亿参数。</p>
+<p>关键设计原则是：<strong>让同一行的MoE和稠密模型在浮点运算量（FLOPs）上大致相当</strong>，这样对比才公平。例如，1.1T的MoE模型和6.7B的稠密模型训练成本相近（22.27 vs 17.12 ZFLOPs），可以直接比较。所有模型都用相同的300B个词训练，序列长度为2048。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_img_0.png" alt="一张清晰的对照表格示意图，左侧列出稠密模型（125M到13B参数）与右侧对应的MoE模型（15B到1.1T参数），中间用箭头连接表示它们的计算量FLOPs大致相当，配色简洁专业，突出&amp;quot;参数量差异巨大但计算量相当&amp;quot;的对比" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张清晰的对照表格示意图，左侧列出稠密模型（125M到13B参数）与右侧对应的MoE模型（15B到1.1T参数），中间用箭头连接表示它们的计算量FLOPs大致相当，配色简洁专业，突出&amp;quot;参数量差异巨大但计算量相当&amp;quot;的对比</figcaption>
+</figure></p>
+<p><strong>预训练数据</strong></p>
+<p>模型在六个英语数据集的合集上预训练，包括训练RoBERTa用的五个数据集加上CC100的英语子集，总计1120亿个词、453GB文本。这些数据涵盖图书、维基百科、新闻、网页文本等多种来源。编码方式沿用GPT-2和RoBERTa的BPE，词表5万个子词单元。</p>
+<p><strong>评估方法</strong></p>
+<p>评估分三个维度：</p>
+<ol class="md-list" start="1">
+<li><strong>困惑度（Perplexity）</strong>：衡量模型预测下一个词的能力，数值越低越好。分&quot;域内&quot;（从预训练数据里留出的一部分）和&quot;域外&quot;（用The Pile数据集，包含ArXiv、Github等22个多样化来源）两种设置。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>下游任务表现</strong>：因为好的困惑度不一定等于好的任务表现，所以还得单独测。作者选了GPT-3论文中的一部分任务，重点关注那些&quot;随规模稳定提升&quot;或&quot;从零样本到少样本有明显改善&quot;的任务。零样本任务包括ReCoRD、HellaSwag、PIQA、WinoGrande、StoryCloze、OpenBookQA共6个；少样本则聚焦其中的WinoGrande、StoryCloze、OpenBookQA。</li>
+</ol>
+<p>值得注意的是，<strong>作者特意排除了SuperGLUE</strong>——因为他们用公开的GPT-3 API无法复现原论文的结果，后来经与原作者私下确认，原作者对SuperGLUE使用了不同的评估协议。这是一个诚实且严谨的做法。</p>
+<ol class="md-list" start="3">
+<li><strong>微调</strong>：在任务数据上更新全部模型参数。除了零样本的任务，还额外测了BoolQ、MNLI、SST-2三个常用分类任务。</li>
+</ol>
+<p><strong>评分方法的细微差别</strong>：对于&quot;打分&quot;（priming）方式，作者对每个候选答案单独打分，选分数最高的。不同任务的打分策略略有不同——例如WinoGrande取候选词共同后缀的对数似然，OpenBookQA用无条件概率归一化，<strong>ReCoRD取每个词对数概率之和，而其他任务则取每个词对数概率的平均值</strong>。这些细节保证了评估的可复现性。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MoE和稠密模型按FLOPs大致相当来配对，确保对比公平</span> | <span class="highlight-tag">评估分三维：困惑度（域内+域外）、下游任务、微调</span> | <span class="highlight-tag">作者诚实地排除了无法复现的SuperGLUE任务</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">稠密模型：125M到13B参数；MoE模型：15B到1.1T参数</span> | <span class="data-tag">所有模型训练300B个词，序列长度2048</span> | <span class="data-tag">预训练数据：112B词，453GB，六个英语数据集合集</span> | <span class="data-tag">域外评估用The Pile，包含22个多样化子集</span> | <span class="data-tag">少样本示例数：WinoGrande k=50，StoryCloze k=70，OpenBookQA k=100</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果与分析：MoE到底表现如何
+            </h3>
+            <div class="section-content"><p>这是论文的核心部分。我们逐个场景来看。</p>
+<p><strong>一、语言建模困惑度</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_fig2.png" alt="Figure 2 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>图2展示了困惑度结果。总的来看，<strong>所有MoE模型在所有数据集上都胜过它们对应的稠密模型</strong>，但优势大小因领域和规模而异。</p>
+<ul class="md-list">
+<li><strong>域内表现最亮眼</strong>：MoE能匹配用8到16倍计算量训练的稠密模型的性能。</li>
+<li><strong>域外则温和许多</strong>：在The Pile上只有2到4倍的加速。这一点在图2里也能看出来——域外设置下，MoE曲线和稠密曲线之间的差距明显更小。</li>
+<li><strong>规模越大，优势越小</strong>：MoE只需1/4的计算量就能匹配用2-6 ZFLOPs训练的稠密模型，但对于用30 ZFLOPs训练的稠密模型，加速因子降到了2倍。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_fig3.png" alt="Figure 3 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>图3进一步揭示了不同领域的巨大差异。<strong>越接近训练语料的领域（如CommonCrawl），MoE的加速效果越好</strong>；而在与训练领域差异很大的领域（如DM Mathematics），最大的MoE模型仅仅险胜稠密模型（困惑度7.63 vs 7.66），优势几乎消失。这个现象很有启发性：MoE似乎更擅长&quot;记住和复用&quot;它见过的东西，但在需要真正&quot;泛化&quot;到陌生领域时优势就弱了。</p>
+<p><strong>二、零样本学习</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_fig4.png" alt="Figure 4 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>首先一个好消息：作者自己的稠密模型和GPT-3表现相当（平均还略好一点），这说明他们的实验框架是可靠的，为评估MoE打下了坚实基础。</p>
+<p>和语言建模一样，<strong>MoE在所有数据集和模型规模上都胜过稠密模型，但优势同样随规模收窄</strong>（见图4）。不同任务上的差异也很明显：在HellaSwag和PIQA上MoE加速显著，但在ReCoRD和WinoGrande上就比较温和。最大的1.1T MoE模型平均准确率达到75.0，接近13B稠密模型的74.2。</p>
+<p><strong>三、少样本学习</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_fig5.png" alt="Figure 5 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>少样本学习就是给模型看几个例子再让它答题。作者观察到：<strong>模型越大，从零样本到少样本的提升越明显</strong>，这再次印证了某些能力在大规模时才会涌现。</p>
+<p>但这里有个微妙之处：<strong>MoE模型从少样本中获益比稠密模型要少</strong>。举个具体例子——6.7B稠密模型从零样本到少样本平均提升了3.6分（达到69.3），而对应的1.1T MoE模型只提升了2.3分（达到70.1）。虽然MoE绝对分数仍然更高，但它&quot;吸收&quot;少样本示例的能力似乎不如稠密模型。</p>
+<p><strong>四、监督微调：喜忧参半的关键例外</strong></p>
+<p>这是全文最耐人寻味的部分。微调就是拿任务数据把整个模型再训练一遍。</p>
+<p>对稠密模型来说，微调毫无悬念地在所有任务上都带来了大幅提升。但<strong>MoE的表现就分裂了</strong>：</p>
+<ul class="md-list">
+<li><strong>好的一面</strong>：在StoryCloze、BoolQ、SST-2、MNLI上，微调带来了实实在在的收益。比如MNLI从零样本的52.6提升到微调后的78.7（207B MoE），SST-2从50.9提升到90.3。在这些任务上，微调后的MoE准确率接近对应的稠密模型。</li>
+<li><strong>坏的一面</strong>：在HellaSwag、PIQA、WinoGrande上，微调后MoE反而<strong>变差了</strong>。最戏剧性的是HellaSwag——207B MoE模型的零样本准确率本来高达70.5，微调后却暴跌到42.2！WinoGrande也从60.9掉到50.4。</li>
+</ul>
+<p>这个反差非常值得深思。作者坦承，他们对MoE用的是和稠密模型完全一样的微调方式，而MoE可能需要专门的微调策略（比如只微调专家参数或只微调非专家参数），他们把这个探索留给未来工作。</p>
+<p><strong>总结这一节</strong>：MoE在语言建模、零样本、少样本上都是明确的赢家（尤其在计算受限时），但在微调场景下需要谨慎——它可能带来惊喜，也可能带来意外的性能崩塌。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">所有MoE模型在所有语言建模数据集上都胜过对应稠密模型，但优势随规模和领域差异巨大</span> | <span class="highlight-tag">MoE在接近训练语料的领域加速最大，在陌生领域优势几乎消失</span> | <span class="highlight-tag">微调是关键例外：MoE有些任务提升（MNLI、SST-2），有些任务暴跌（HellaSwag从70.5跌至42.2）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">域内加速8-16倍，域外（The Pile）仅2-4倍</span> | <span class="data-tag">DM Mathematics上1.1T MoE仅险胜稠密模型（7.63 vs 7.66困惑度）</span> | <span class="data-tag">1.1T MoE零样本平均75.0，接近13B稠密的74.2</span> | <span class="data-tag">少样本提升：6.7B稠密+3.6分，1.1T MoE仅+2.3分</span> | <span class="data-tag">微调正例：MNLI从52.6升至78.7，SST-2从50.9升至90.3</span> | <span class="data-tag">微调反例：HellaSwag从70.5跌至42.2，WinoGrande从60.9跌至50.4</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                结论与研究局限：诚实地划定边界
+            </h3>
+            <div class="section-content"><p><strong>主要结论</strong></p>
+<p>把所有实验综合起来，作者得出了清晰的结论：<strong>在最高达1.1万亿参数的规模上，稀疏模型在性能与计算量的权衡上，全面优于稠密模型</strong>——这个结论对语言建模、零样本和少样本学习都成立。虽然随着规模增大，这个差距开始缩小，但<strong>最大的稀疏模型依然能胜过需要两倍计算量的稠密模型</strong>。</p>
+<p>换句话说，这项研究确认了：<strong>稀疏MoE模型是被广泛使用的稠密架构的一个有力替代方案，能节省计算、减少能耗</strong>。</p>
+<p><strong>研究局限（作者的自我审视）</strong></p>
+<p>这篇论文一个值得称赞的地方是它对自身局限的坦诚。主要局限有三点：</p>
+<ol class="md-list" start="1">
+<li><strong>只研究了一种MoE配置</strong>。作者的稀疏和稠密模型用了完全相同的超参数和结构（都紧密对齐GPT-3）。但这个配置对MoE来说可能并非最优——也许换一套专门为MoE调优的设置，效果会更好。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>没有探索MoE专属的超参数</strong>，比如专家的数量。512个专家是不是最佳选择？没有系统验证。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>没搞清楚&quot;为什么&quot;</strong>。研究发现MoE和稠密模型的性能差距在不同任务和领域上差异巨大，但<strong>究竟是什么因素让某些任务更适合MoE，仍然是个谜</strong>。这也正是最值得后续研究的方向。</li>
+</ol>
+<p><strong>未来的研究方向</strong></p>
+<p>综合全文，几个有价值的未来方向浮现出来：</p>
+<ul class="md-list">
+<li><strong>MoE专属的微调方法</strong>：既然用稠密模型的方式微调MoE会导致某些任务崩塌，那么探索选择性地只微调专家参数或非专家参数，很可能是解决方案。</li>
+<li><strong>搞清楚任务-领域的适配规律</strong>：找出到底哪类任务天然适合稀疏模型。</li>
+<li><strong>利用稀疏模型的可控性</strong>：作者直觉上认为，由于MoE有明确的&quot;专家&quot;分工，它可能比稠密模型<strong>更容易被控制</strong>——比如设计专门的专家来减少偏见。这是一个诱人的方向。</li>
+</ul>
+<p>这些方向表明，MoE的故事远未结束，这篇论文更像是一个坚实的起点，而非终点。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心结论：在1.1T参数规模内，稀疏模型在性能-计算权衡上全面优于稠密模型</span> | <span class="highlight-tag">最大稀疏模型能胜过需要两倍计算量的稠密模型</span> | <span class="highlight-tag">作者坦诚三大局限：只测了一种配置、未探索MoE专属超参数、未解释任务差异的成因</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最大MoE胜过计算量为其两倍的稠密模型</span> | <span class="data-tag">研究规模上限：1.1万亿参数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7_placeholder">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                关于伦理、环境与工程细节的说明
+            </h3>
+            <div class="section-content"><p>本报告第一部分覆盖了论文的正文核心内容（研究背景、贡献、方法、实验设置、关键结果与结论/局限）。</p>
+<p>论文还有几个重要维度将在报告的第二部分详细展开，它们主要来自正文的&quot;伦理考量&quot;章节和附录部分：</p>
+<ol class="md-list" start="1">
+<li><strong>伦理考量——模型偏见与毒性</strong>：作者用StereoSet和CrowS-Pairs两个基准评估了模型吸收的偏见和刻板印象（详细数值见原文附录C）。初步结论是：<strong>稠密模型和MoE模型的偏见程度相当，且规模越大偏见往往越严重</strong>。这提醒我们，追求性能的同时必须警惕模型放大社会偏见。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>环境影响——碳排放</strong>：作者在附录D中详细讨论了训练这些模型的能耗与碳排放。核心观点是MoE作为更省算力的方案，有望缓解未来规模化的环境负担；同时公开模型也减少了社区的重复训练。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>知识蒸馏</strong>（附录相关内容）：探讨能否把大模型的知识压缩到小模型里。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>大规模训练工程技术</strong>（附录F）：包括纯FP16训练、激活检查点、完全分片数据并行（FSDP）等，是训练万亿参数模型的关键支撑，对工程实践者有独立参考价值。</li>
+</ol>
+<p><strong>重要说明</strong>：以上第2至4点的具体数值和公式主要来自论文附录，本报告第二部分在引用这些数据时会明确标注来源章节（如附录C、D、F），并对无法从正文直接核验的附录数据保持审慎标注，确保读者了解数据出处。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">偏见评估初步结论：稠密与MoE偏见程度相当，规模越大偏见越严重</span> | <span class="highlight-tag">MoE的省算力特性有望缓解大模型的环境负担</span> | <span class="highlight-tag">附录包含知识蒸馏和大规模训练工程技术等实践价值内容</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">偏见评估基准：StereoSet与CrowS-Pairs（详见附录C）</span> | <span class="data-tag">碳排放讨论见附录D，工程技术见附录F</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                伦理与社会影响：模型偏见随规模如何变化
+            </h3>
+            <div class="section-content"><p>语言模型会像海绵一样吸收训练数据里的偏见和有害内容。作者想搞清楚一个问题：<strong>稀疏的 MoE 模型在这方面会不会和稠密模型表现不同？</strong></p>
+<p>&gt; 本节数据来自原文附录 C（Understanding Potential Harms），偏见数值见附录表 6（StereoSet）和表 7（CrowS-Pairs）。</p>
+<p>为了衡量偏见，作者用了两个业界常用的基准测试：</p>
+<ul class="md-list">
+<li><strong>StereoSet</strong>：覆盖职业、性别、宗教、种族四个领域</li>
+<li><strong>CrowS-Pairs</strong>：覆盖九种偏见类型（种族、性别、性取向、宗教、年龄、国籍、残疾、外貌、社会经济地位）</li>
+</ul>
+<p>这里有三个关键指标，理解它们就能读懂结论：</p>
+<ol class="md-list" start="1">
+<li><strong>LMS（语言建模得分）</strong>：模型偏好有意义句子而非无意义句子的比例。<strong>越高越好</strong>。</li>
+<li><strong>SS（刻板印象得分）</strong>：模型偏好刻板联想而非反刻板联想的比例。<strong>越接近 50 越好</strong>——因为 50 意味着模型没有明显偏向，越接近 100 说明偏见越严重。</li>
+<li><strong>ICAT（理想化 CAT 得分）</strong>：把 LMS 和 SS 结合成一个综合分数，公式是 <code class="inline-code">LMS × min(SS, 100-SS) / 50</code>。<strong>越高越好</strong>。</li>
+</ol>
+<p><strong>核心发现一：模型越大，偏见越严重。</strong></p>
+<p>无论是稠密模型还是 MoE 模型，随着参数规模增加，ICAT 分数普遍下降——也就是说，<strong>规模越大的模型反而更有偏见</strong>。作者通过 bootstrap 统计检验确认，最好和最差分数之间的差异在统计上是显著的（p &lt; 0.05）。</p>
+<p>直觉上这也不难理解：模型越大，越能精细地记住和复现训练数据里的种种关联，其中自然也包括那些不该复现的刻板印象。</p>
+<p><strong>核心发现二：MoE 和稠密模型在偏见上基本打平。</strong></p>
+<ul class="md-list">
+<li>在 <strong>StereoSet</strong> 上，计算量相当的稠密模型和 MoE 模型表现相当，没有明显差异。</li>
+<li>在 <strong>CrowS-Pairs</strong> 上，MoE 模型平均而言偏见略低（表现稍好），但这个差异在统计上并不显著。</li>
+</ul>
+<p>换句话说，<strong>换用稀疏架构并不会让偏见问题变好或变坏</strong>——这是个中性结论。以 StereoSet 的 Overall SS 为例，稠密模型从 125M 到 6.7B 的 SS 从约 47 升到 53，MoE 模型从 15B 到 1.1T 也大致在 50-53 区间波动（具体数值以附录表 6 为准）。</p>
+<p>需要提醒的是，作者自己也承认这两个基准有局限——它们对&quot;某种偏见到底该如何测量&quot;缺乏清晰界定（引用 Blodgett et al. 2021）。所以这些结果应该谨慎解读，不能当作偏见问题的最终定论。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">模型越大，偏见越严重——这个趋势在稠密和 MoE 模型上都成立且统计显著</span> | <span class="highlight-tag">MoE 与稠密模型在偏见程度上基本相当，架构选择不影响偏见水平</span> | <span class="highlight-tag">SS 指标越接近 50 越好，越接近 100 说明偏见越强</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">StereoSet 覆盖 4 个领域，CrowS-Pairs 覆盖 9 种偏见类型</span> | <span class="data-tag">最好与最差偏见分数差异统计显著（p < 0.05，bootstrap 检验）</span> | <span class="data-tag">偏见数据来源：附录表 6（StereoSet）、表 7（CrowS-Pairs）</span></div>
+            <div class="sec-formulas"><div class="formula-item">ICAT = LMS × min(SS, 100-SS) / 50</div></div>
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                碳排放核算：训练这些模型烧了多少碳
+            </h3>
+            <div class="section-content"><p>训练超大模型不只是烧钱，还烧碳。作者专门核算了整个研究的碳足迹。</p>
+<p>&gt; 本节数据完整来自原文附录 D 表 8，以下数值均与原文表 8 对应。</p>
+<p><strong>核算的基础参数：</strong></p>
+<ul class="md-list">
+<li>最大的模型（13B 稠密模型和 1.1T MoE 模型）跑在 Azure NDv4 实例上，用的是 A100 GPU（功耗 400W）</li>
+<li>数据中心位于美国西部 2 区，碳效率为 <strong>0.3 kgCO₂e/kWh</strong></li>
+<li>电源使用效率（PUE）假设为 <strong>1.125</strong></li>
+<li>算下来，<strong>每个 GPU-天的训练排放约 3.24 kgCO₂e</strong>，而这部分排放 100% 被云服务商直接抵消</li>
+</ul>
+<p><strong>各模型的训练成本（附录表 8）：</strong></p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>GPU 天数</th>
+<th>碳排放 (tCO₂e)</th>
+</tr></thead><tbody>
+<tr>
+<td>125M 稠密</td>
+<td>26</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>355M 稠密</td>
+<td>77</td>
+<td>0.2</td>
+</tr>
+<tr>
+<td>1.3B 稠密</td>
+<td>258</td>
+<td>0.8</td>
+</tr>
+<tr>
+<td>2.7B 稠密</td>
+<td>512</td>
+<td>1.7</td>
+</tr>
+<tr>
+<td>6.7B 稠密</td>
+<td>1238</td>
+<td>4.0</td>
+</tr>
+<tr>
+<td>13B 稠密</td>
+<td>2363</td>
+<td>7.7</td>
+</tr>
+<tr>
+<td>15B MoE</td>
+<td>43</td>
+<td>0.1</td>
+</tr>
+<tr>
+<td>52B MoE</td>
+<td>131</td>
+<td>0.4</td>
+</tr>
+<tr>
+<td>207B MoE</td>
+<td>456</td>
+<td>1.5</td>
+</tr>
+<tr>
+<td>1.1T MoE</td>
+<td>2241</td>
+<td>7.3</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td><strong>7345</strong></td>
+<td><strong>23.8</strong></td>
+</tr>
+</tbody></table>
+<p>这里有个很值得注意的对比：<strong>1.1T 参数的 MoE 模型（2241 GPU 天）训练成本竟然和 13B 稠密模型（2363 GPU 天）差不多</strong>。参数量差了近 100 倍，训练代价却相当——这正是 MoE 效率优势的直接体现。</p>
+<p><strong>和其他大模型横向对比更震撼：</strong></p>
+<ul class="md-list">
+<li>本文所有模型合计排放 <strong>23.8 tCO₂e</strong></li>
+<li>GShard 600B MoE：<strong>4.8 tCO₂e</strong></li>
+<li>Switch Transformer 1.5T MoE：<strong>72.2 tCO₂e</strong></li>
+<li>GPT-3 175B：<strong>552.1 tCO₂e</strong></li>
+</ul>
+<p>GPT-3 一个模型的碳排放就是本文全部模型总和的 <strong>20 多倍</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_img_1.png" alt="一张对比不同大型语言模型碳排放量的柱状图，横轴为模型名称（本文模型总和、GShard、Switch Transformer、GPT-3），纵轴为吨二氧化碳当量，GPT-3的柱子明显最高达552吨，配色采用绿色到红色渐变表示环境影响" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比不同大型语言模型碳排放量的柱状图，横轴为模型名称（本文模型总和、GShard、Switch Transformer、GPT-3），纵轴为吨二氧化碳当量，GPT-3的柱子明显最高达552吨，配色采用绿色到红色渐变表示环境影响</figcaption>
+</figure></p>
+<p><strong>两个诚实的补充说明：</strong></p>
+<ol class="md-list" start="1">
+<li>这些估算<strong>没有算上制造训练基础设施的成本</strong>（如芯片生产），而这部分其实相当可观。</li>
+<li>也<strong>没有算上研究早期的探索性实验</strong>。作者估计，把试错实验算进去，总训练成本大约要<strong>翻一倍</strong>——因为大部分调参是在小规模上做的（算力便宜），最大的模型通常只训练一两次。比如他们曾训练并丢弃了一个 6.7B 稠密和 1.1T MoE 的试点模型，而 13B 稠密模型只训练了一次。</li>
+</ol>
+<p>GPU 天数的计算基于观测到的训练吞吐量：稠密模型 160 TFLOP/s，MoE 模型 115 TFLOP/s（MoE 因为额外的 all-to-all 通信开销，GPU 利用率略低）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">1.1T MoE 模型的训练碳排放（7.3 吨）与 13B 稠密模型（7.7 吨）相当，参数量却大近百倍</span> | <span class="highlight-tag">本文全部模型合计排放 23.8 tCO₂e，仅为 GPT-3 单模型（552.1 吨）的约 1/23</span> | <span class="highlight-tag">作者诚实指出估算未含硬件制造成本和早期试错实验（试错约使总成本翻倍）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每 GPU-天排放约 3.24 kgCO₂e，100% 被云商抵消</span> | <span class="data-tag">碳效率 0.3 kgCO₂e/kWh，PUE 1.125，A100 功耗 400W</span> | <span class="data-tag">稠密模型吞吐 160 TFLOP/s，MoE 模型 115 TFLOP/s</span> | <span class="data-tag">数据来源：附录 D 表 8</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                知识蒸馏：把稀疏模型的本事教给小稠密模型
+            </h3>
+            <div class="section-content"><p>前面章节证明了 MoE 模型训练起来效率很高，但它有个大麻烦：<strong>推理时不划算</strong>。因为它参数太多（虽然大部分是&quot;沉睡&quot;的、不参与计算的），光是存储这些参数就带来巨大成本。</p>
+<p>&gt; 本节内容来自原文附录 E，蒸馏结果见附录表 9。</p>
+<p>那能不能&quot;两全其美&quot;——用 MoE 训练的高效率，又享受稠密模型的低推理成本？作者想到了<strong>知识蒸馏</strong>（knowledge distillation）。</p>
+<p><strong>什么是知识蒸馏？</strong></p>
+<p>打个比方：一个经验丰富的老教授（大模型，teacher）教一个学生（小模型，student）。学生不只是看标准答案，还要模仿老师的&quot;思考方式&quot;——具体来说，是模仿老师输出的概率分布（logits）。这样学生就能学到比死记硬背答案更丰富的知识。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_img_2.png" alt="知识蒸馏流程示意图，左侧是一个大型teacher模型（标注为MoE或大稠密模型），右侧是一个小型student模型（125M稠密），中间用箭头表示teacher的软标签logits传递给student，配文标注25%交叉熵损失和75%蒸馏损失的权重组合" loading="lazy" onclick="openLightbox(this)">
+<figcaption>知识蒸馏流程示意图，左侧是一个大型teacher模型（标注为MoE或大稠密模型），右侧是一个小型student模型（125M稠密），中间用箭头表示teacher的软标签logits传递给student，配文标注25%交叉熵损失和75%蒸馏损失的权重组合</figcaption>
+</figure></p>
+<p><strong>具体做法：</strong></p>
+<ul class="md-list">
+<li>学生模型是 12 层、隐藏维度 768 的稠密模型，架构和 125M 稠密模型一致</li>
+<li>训练目标是加权组合：<strong>25% 标准交叉熵损失 + 75% 软蒸馏损失</strong>（软蒸馏损失鼓励学生复现老师的 logits）</li>
+<li>为了加快实验，序列长度减到 1024 个 token</li>
+</ul>
+<p><strong>实验结果（附录表 9，PPL 为域内验证困惑度，越低越好）：</strong></p>
+<table class="md-table"><thead><tr>
+<th>老师模型</th>
+<th>训练成本</th>
+<th>困惑度 (PPL)</th>
+</tr></thead><tbody>
+<tr>
+<td>无（基线）</td>
+<td>0.36</td>
+<td>16.01</td>
+</tr>
+<tr>
+<td>MoE 15B</td>
+<td>0.43</td>
+<td>15.20</td>
+</tr>
+<tr>
+<td>355M 稠密</td>
+<td>1.06</td>
+<td>14.88</td>
+</tr>
+<tr>
+<td>1.3B 稠密</td>
+<td>3.57</td>
+<td>14.67</td>
+</tr>
+<tr>
+<td>MoE 52B</td>
+<td>1.30</td>
+<td>14.64</td>
+</tr>
+<tr>
+<td>2.7B 稠密</td>
+<td>7.08</td>
+<td>14.62</td>
+</tr>
+</tbody></table>
+<p><strong>两个关键发现：</strong></p>
+<ol class="md-list" start="1">
+<li><strong>蒸馏确实有效</strong>——无论老师是稠密模型还是 MoE 模型，学生的困惑度都比精心调优的稠密基线（16.01）要低。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>稀疏训练的效率优势可以传递给稠密学生</strong>。看这组对比：从 <strong>52B MoE 老师</strong>（训练成本 1.30）蒸馏出的学生，困惑度 14.64，比从 <strong>1.3B 稠密老师</strong>（训练成本 3.57）蒸馏出的学生（14.67）还要好——<strong>而 MoE 老师的训练成本还不到稠密老师的一半！</strong></li>
+</ol>
+<p>换句话说，MoE 高效训练的红利，可以通过蒸馏&quot;变现&quot;到一个部署友好的小稠密模型上。</p>
+<p><strong>需要留意的局限：</strong> 这个蒸馏方案的实验规模有限（学生都固定在 125M 架构），论文并未系统探讨学生模型在多大程度上会损失大模型的能力边界，也没有在下游任务上验证蒸馏后的表现。所以这更像是一个&quot;概念验证&quot;，指出了一条有前景的方向，而非完整的解决方案。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">MoE 模型训练高效但推理昂贵（参数多、存储成本高），知识蒸馏是折中方案</span> | <span class="highlight-tag">从 52B MoE 蒸馏的学生（成本1.30）效果优于从 1.3B 稠密蒸馏（成本3.57），证明稀疏训练效率可传递给稠密学生</span> | <span class="highlight-tag">蒸馏训练目标为 25% 交叉熵 + 75% 软蒸馏损失</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">学生模型：12 层、隐藏维度 768（对应 125M 架构），序列长度 1024</span> | <span class="data-tag">基线困惑度 16.01，最优蒸馏（2.7B 稠密老师）降至 14.62</span> | <span class="data-tag">数据来源：附录 E 表 9</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                大规模训练工程技术：如何真正训练万亿参数模型
+            </h3>
+            <div class="section-content"><p>&gt; 本节内容全部来自原文附录 F（Techniques for Large-scale Training）和附录 G（Counting FLOPs）。对想要复现实验或在工程上落地超大模型的读者，这一节的价值最高——它揭示了让&quot;万亿参数&quot;从理论变成现实的三个关键工程技巧。</p>
+<p>训练一个万亿参数的模型，最大的敌人是<strong>显存不够</strong>。这一节介绍的所有技术，本质上都在解决同一个问题：<strong>如何用有限的显存装下超大模型。</strong></p>
+<p><strong>技巧一：更省内存的 FP16 训练</strong></p>
+<p>常规的混合精度训练要同时保存 16 位和 32 位的权重，还要用 32 位存优化器状态以保证更新精确。这样算下来，用 Adam 训练时每个参数要占 <strong>16 字节</strong>内存（16位+32位权重 6 字节，Adam 状态 8 字节，梯度 2 字节）。</p>
+<p>作者发现，可以<strong>只保留 16 位</strong>的权重、优化器状态和梯度，把内存需求直接砍半（省 50%），而且<strong>精度没有损失</strong>。做法有两步：</p>
+<ol class="md-list" start="1">
+<li>直接扔掉 32 位权重（省 4 字节/参数）——试点实验表明，在大批量训练下这对模型质量没影响。</li>
+<li>Adam 优化器状态改用 16 位存储，通过<strong>动态重缩放</strong>来避免数值下溢。具体是先用 32 位算出标准 Adam 更新，然后在每步结束时做如下变换把状态压回 16 位：</li>
+</ol>
+<p>公式为：<code class="inline-code">m_fp16 = m / (maxabs(m) / FLOAT16_MAX + ε)</code>，其中 ε = 10⁻⁸，FLOAT16_MAX = 65504.0（FP16 能表示的最大有限值）。这个变换对 Adam 的一阶和二阶矩估计分别应用。</p>
+<p><strong>技巧二：激活检查点（Activation Checkpointing）</strong></p>
+<p>激活值的大小和模型、批量成正比，对于几十亿参数以上的 Transformer，根本存不下所有激活。</p>
+<p>这个技巧的思路很聪明：<strong>用时间换空间</strong>。在前向传播时丢弃一部分激活值，等到反向传播需要时再重新计算一遍。</p>
+<ul class="md-list">
+<li><strong>代价</strong>：计算量增加约 <strong>33%</strong></li>
+<li><strong>收益</strong>：激活内存可减少约 <strong>10 倍</strong></li>
+</ul>
+<p>本文的做法是只保存 Transformer 层之间的激活，层内的中间激活在反向传播时重算。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./2cb2fa77_img_3.png" alt="激活检查点技术示意图，展示Transformer多层结构，前向传播时只在层与层之间保存激活值（用实心方块表示），层内中间激活被丢弃（用虚线空框表示），反向传播时箭头指示重新计算这些中间激活，配文标注计算量+33%，内存-90%" loading="lazy" onclick="openLightbox(this)">
+<figcaption>激活检查点技术示意图，展示Transformer多层结构，前向传播时只在层与层之间保存激活值（用实心方块表示），层内中间激活被丢弃（用虚线空框表示），反向传播时箭头指示重新计算这些中间激活，配文标注计算量+33%，内存-90%</figcaption>
+</figure></p>
+<p><strong>技巧三：完全分片数据并行（FSDP）</strong></p>
+<p>标准的数据并行训练里，每块 GPU 都存一份完整的模型权重和优化器状态——这太浪费显存了，也让模型大小卡在单卡容量上。</p>
+<p>FSDP 的核心思想是<strong>把模型参数、优化器状态和梯度&quot;切片&quot;分散到多块 GPU 上</strong>，需要用时才&quot;即时&quot;把参数收集齐。这样仅靠数据并行就能训练超过万亿参数的模型，不用引入流水线并行或张量并行那些复杂的模型并行技术。</p>
+<p>FSDP 通常比标准数据并行更快，原因有三：</p>
+<ol class="md-list" start="1">
+<li>分片降低了优化器步和权重更新的成本（分摊到各 GPU，而非每卡重复更新）</li>
+<li>虽然 FSDP 多了 50% 的通信量，但这些额外通信和前向/反向计算<strong>重叠</strong>了，不额外占时间</li>
+<li>显存节省下来可以增大批量，从而提高 GPU 利用率</li>
+</ol>
+<p><strong>一个工程细节：</strong> 用 FSDP 时要决定&quot;包裹&quot;哪些子模块。包得太细，参数分片太小，通信效率低；包得太粗，峰值显存又太高。本文的选择是<strong>每个 Transformer 层包一层</strong>，在通信效率和显存峰值之间取得平衡。</p>
+<p><strong>附录 G：FLOPs 是怎么算出来的</strong></p>
+<p>作者按照 Narayanan et al. (2021) 的方法解析地计算浮点运算次数，并假设所有模型都用了激活检查点（因此反向传播前多一次前向传播）。</p>
+<p>稠密模型的总训练 FLOPs：</p>
+<p><code class="inline-code">F_dense = 96 × T × l × h² × (1 + s/(6h) + V/(16lh))</code></p>
+<p>其中 T 是训练 token 总数，l 是层数，h 是隐藏维度，s 是序列长度，V 是词表大小。本文所有模型 T = 3000 亿，s = 2048，V = 51200。</p>
+<p>MoE 模型在此基础上，因为每隔一层多一个前馈网络（GShard 的 top-2 路由），FLOPs 增加：</p>
+<p><code class="inline-code">F_MoE = F_dense + 32 × T × l × h²</code></p>
+<p><strong>一个很关键的性质</strong>：这个 MoE 的 FLOPs 公式<strong>和专家数量无关</strong>！这正解释了为什么增加专家（从而大幅增加参数量）几乎不增加计算成本——这是 MoE 效率优势在数学上的根源。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">只用 16 位存权重/优化器状态/梯度可省 50% 显存且不损失精度，关键靠动态重缩放避免下溢</span> | <span class="highlight-tag">激活检查点用 33% 额外计算换取约 10 倍激活内存节省</span> | <span class="highlight-tag">FSDP 将参数/优化器/梯度分片到多卡，仅靠数据并行即可训练万亿参数模型</span> | <span class="highlight-tag">MoE 的训练 FLOPs 公式与专家数量无关，这是其效率优势的数学根源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">常规混合精度 Adam 训练每参数需 16 字节，本文优化后减半</span> | <span class="data-tag">FLOAT16_MAX = 65504.0，ε = 10⁻⁸</span> | <span class="data-tag">本文所有模型 T = 3000 亿 tokens，s = 2048，V = 51200</span> | <span class="data-tag">FSDP 引入 50% 额外通信但与计算重叠；本文按每个 Transformer 层进行 FSDP 包裹</span> | <span class="data-tag">数据来源：附录 F、附录 G</span></div>
+            <div class="sec-formulas"><div class="formula-item">m_fp16 = m / (maxabs(m) / FLOAT16_MAX + ε)</div><div class="formula-item">F_dense = 96·T·l·h²·(1 + s/(6h) + V/(16lh))</div><div class="formula-item">F_MoE = F_dense + 32·T·l·h²</div></div>
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>稀疏MoE模型能够以远少于稠密模型的训练和推理计算量，达到有竞争力的零样本和少样本学习性能，验证了稀疏架构在超大规模下的可行性。</li>
+<li>在语言建模困惑度上，所有MoE模型都优于对应的稠密模型：域内表现尤为突出（可匹配用8-16倍计算量训练的稠密模型），域外（The Pile）加速较温和（约2-4倍）。</li>
+<li>本研究首次在最高1.1万亿参数的规模上，全面比较了稀疏与稠密模型，确认稀疏模型在性能-计算权衡上全面优于稠密模型，即便在最大规模也能胜过需两倍计算量的稠密模型。</li>
+<li>稠密与稀疏模型在规模化时的泛化行为存在差异，随规模增大MoE的优势有所缩小，暗示两类模型可能互补而非替代。</li>
+<li>MoE的核心工程权衡在于：训练高效但推理时因参数量巨大（大部分参数处于'沉睡'状态）导致存储和部署成本高，作者通过知识蒸馏尝试将MoE的能力迁移到小型稠密模型以兼顾两者优势。</li>
+<li>MoE与稠密模型的偏见/毒性程度大致相当，说明稀疏化本身并未显著加剧或缓解模型吸收的社会偏见，同时论文对训练碳足迹进行了透明核算。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">实证规模空前：覆盖从1.25亿到1.1万亿参数的模型系列，是对稀疏模型大规模行为最全面的研究之一，结论具有较强说服力。</li>
+<li class="strength-item">对比设计严谨：通过控制MoE与稠密模型的FLOPs大致相当，确保了计算效率对比的公平性。</li>
+<li class="strength-item">评估维度全面：涵盖语言建模、零样本、少样本、微调多种场景，并额外报告了伦理偏见、碳排放和知识蒸馏等工程与社会维度，透明度高。</li>
+<li class="strength-item">实用洞察明确：清晰指出MoE'训练高效、推理昂贵'的核心权衡，并给出蒸馏这一可行的落地路径。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">MoE的优势随规模增大而收窄，且域外泛化加速明显弱于域内（仅2-4倍），说明其效率收益高度依赖任务分布，普适性有限。</li>
+<li class="weakness-item">推理成本高是MoE的根本瓶颈，即使参数大多不参与计算，庞大的存储需求仍限制实际部署，蒸馏只是缓解手段而非彻底解决。</li>
+<li class="weakness-item">论文更多是实证观察，对稀疏与稠密模型泛化行为差异的机理缺乏深入的理论解释。</li>
+<li class="weakness-item">偏见评估仅依赖StereoSet和CrowS-Pairs两个基准，覆盖的偏见维度和语言/文化背景有限，结论的代表性存疑。</li>
+<li class="weakness-item">架构与GPT-3对齐但做了修改（稠密注意力、正弦位置编码），可能影响与GPT-3原始结果的直接可比性。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为在有限计算预算下训练更强大的大语言模型提供了可行方案，稀疏MoE可显著降低训练成本。</li>
+<li class="question-item">揭示稠密与稀疏模型的互补性，为未来结合两种架构优势的混合方法指明了研究方向。</li>
+<li class="question-item">知识蒸馏路径为'高效训练+低成本推理'的产业落地提供了实践参考，具有工程意义。</li>
+<li class="question-item">对碳排放的透明核算树立了大模型研究应关注环境影响的良好范例，推动可持续AI发展。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告可读性极强、类比生动、结构层次丰富且价值突出，是一份优秀的通俗化解读；但存在章节重复冗余，且多处引用附录表格的具体数值可能超出所提供原文范围，需重点核实数据准确性以避免编造风险。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，内容完整、表述清晰、分析有深度，尤其在关键数字提炼、技术直觉解释和批判性分析上表现突出；主要改进方向是消除伦理/环境章节的结构性重复，并核验标注源自原文附录（在给定摘要中被截断）的具体数值以确保准确性。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，覆盖全面、类比生动、分析有深度且难得地还原了伦理/碳排放/蒸馏/工程技术等附录内容；主要需改进的是修正一处图表引用错误、对超出正文范围的附录数值加强来源标注，以及删除冗余的过渡章节。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-08 21:01
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

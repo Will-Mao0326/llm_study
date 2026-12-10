@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LLM Post-Training 论文阅读地图</title>
+<style>
+:root{--bg:#fbfbfa;--fg:#24292f;--muted:#6b7280;--line:#e5e7eb;--acc:#0969da;
+--code-bg:#1f2430;--code-fg:#d8dee9;--badge:#8250df;--card:#fff}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);
+font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+-webkit-font-smoothing:antialiased}
+#wrap{display:flex;align-items:flex-start}
+/* ---- sidebar ---- */
+#toc{position:sticky;top:0;flex:0 0 310px;height:100vh;overflow-y:auto;
+padding:22px 14px 60px 22px;border-right:1px solid var(--line);background:var(--card)}
+#toc h2{font-size:13px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin:0 0 12px}
+#toc ul{list-style:none;margin:0;padding-left:0}
+#toc ul ul{padding-left:12px;border-left:1px solid var(--line);margin:2px 0 6px}
+#toc li{margin:1px 0}
+#toc a{display:block;padding:3px 8px;border-radius:6px;color:#374151;text-decoration:none;
+font-size:13.5px;line-height:1.5}
+#toc>ul>li>a{font-weight:600;color:#111827;font-size:14px;margin-top:6px}
+#toc a:hover{background:#f1f5f9;color:var(--acc)}
+#toc a.on{background:#e8f0fe;color:var(--acc);font-weight:600}
+/* ---- content ---- */
+main{flex:1 1 auto;max-width:960px;padding:44px 52px 140px;min-width:0}
+h1{font-size:31px;line-height:1.35;margin:0 0 8px;letter-spacing:-.01em}
+h2{font-size:23px;margin:52px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+h3{font-size:18.5px;margin:34px 0 10px}
+h4{font-size:16px;margin:24px 0 8px}
+p{margin:10px 0}
+a{color:var(--acc)}
+blockquote{margin:16px 0;padding:12px 16px;background:#f3f6f9;border-left:4px solid #cbd5e1;
+color:#475569;border-radius:0 6px 6px 0}
+blockquote p{margin:5px 0}
+hr{border:0;border-top:1px solid var(--line);margin:40px 0}
+ul,ol{padding-left:26px;margin:10px 0}
+li{margin:4px 0}
+li>p{margin:4px 0}
+strong{color:#111827}
+code{background:#eef1f4;padding:1.5px 5px;border-radius:4px;font-size:.9em;
+font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;
+overflow-x:auto;line-height:1.6;font-size:13px;margin:14px 0}
+pre code{background:none;color:inherit;padding:0;font-size:13px;white-space:pre}
+/* ---- tables ---- */
+.tw{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 12px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:#f6f8fa;font-weight:650;white-space:nowrap;position:sticky;top:0;z-index:1}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:#fafcff}
+/* ---- badges ---- */
+.sup{display:inline-block;background:#f3e8ff;color:var(--badge);border:1px solid #e9d5ff;
+border-radius:5px;padding:0 5px;font-size:11.5px;font-weight:600;vertical-align:1px;white-space:nowrap}
+.pri{display:inline-block;border-radius:5px;padding:0 6px;font-size:12px;font-weight:700}
+.p0{background:#fee2e2;color:#b91c1c}.p1{background:#fef3c7;color:#92400e}
+.p2{background:#e5e7eb;color:#4b5563}
+.star{color:#d97706}
+/* ---- misc ---- */
+#top{position:fixed;right:22px;bottom:22px;background:var(--card);border:1px solid var(--line);
+border-radius:50%;width:42px;height:42px;display:flex;align-items:center;justify-content:center;
+cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.09);color:var(--muted);font-size:17px;text-decoration:none}
+#top:hover{color:var(--acc)}
+/* ---- newbie guide & glossary ---- */
+.hero-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:16px 0 16px;box-shadow:0 1px 3px rgba(0,0,0,.03)}
+.hero-card .hero-kicker{display:inline-block;font-size:12px;font-weight:700;color:#0550ae;background:#ddf4ff;border:1px solid #b6e3ff;border-radius:999px;padding:2px 10px;margin-bottom:8px}
+.hero-card h2.hero-title{font-size:20px;margin:0 0 8px;padding:0;border:none;line-height:1.4;color:#111827}
+.hero-card .hero-sub{color:#475569;font-size:14.5px;margin:0 0 14px;line-height:1.68}
+.stage-flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;font-size:13px}
+.stage-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-weight:650;background:#fff;border:1px solid #cbd5e1;color:#1f2328}
+.stage-pill span{font-weight:500;color:var(--muted);font-size:12px}
+.stage-arrow{color:#94a3b8;font-weight:700}
+.hero-note{background:#f0f6fc;border:1px solid #b6e3ff;border-radius:8px;padding:11px 14px;font-size:14px;line-height:1.68;color:#1f2328;margin:0 0 14px}
+.hero-note b,.hero-note strong{color:#0550ae}
+.qmap{display:grid;grid-template-columns:repeat(2,1fr);gap:11px;margin:12px 0 14px}
+.qcard{background:#fbfcfd;border:1px solid #dce3ea;border-radius:10px;padding:12px 14px;transition:border-color .15s,box-shadow .15s}
+.qcard:hover{border-color:var(--acc);box-shadow:0 2px 8px rgba(9,105,218,.08)}
+.qcard .qnum{font-size:12px;font-weight:700;color:var(--acc);margin-bottom:3px}
+.qcard .qtitle{font-size:15.5px;font-weight:700;color:#111827;margin-bottom:5px}
+.qcard .qdesc{font-size:13.2px;color:#374151;line-height:1.58;margin-bottom:6px}
+.qcard .qwhy{font-size:12.5px;color:#6b7280;line-height:1.52;margin-bottom:8px;padding-left:8px;border-left:2px solid #cbd5e1}
+.qcard .qlinks{font-size:12.8px;display:flex;flex-wrap:wrap;gap:8px}
+.qcard .qlinks a{font-weight:600;text-decoration:none}
+.qcard .qlinks a:hover{text-decoration:underline}
+.read-tip{background:#dafbe1;border:1px solid #aceebb;border-radius:8px;padding:10px 14px;font-size:13.8px;line-height:1.65;color:#1b4332}
+.read-tip strong{color:#116329}
+details.glossary{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 18px;margin:0 0 18px}
+details.glossary summary{cursor:pointer;font-weight:700;font-size:14.5px;color:#111827;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details.glossary summary::-webkit-details-marker{display:none}
+details.glossary summary::after{content:"点击展开 ▾";font-size:12.5px;font-weight:600;color:var(--acc);white-space:nowrap}
+details.glossary[open] summary::after{content:"收起 ▴"}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #eaeef2;font-size:13.3px;line-height:1.6}
+.gitem{background:#fbfcfd;border:1px solid #eaeef2;border-radius:8px;padding:9px 11px;color:#374151}
+.gitem b{color:#0550ae}
+/* ---- part intro callout ---- */
+.part-intro{margin:10px 0 18px;padding:11px 15px;background:#f5f9ff;border:1px solid #d4e6fb;border-left:4px solid var(--acc);border-radius:0 8px 8px 0;font-size:14.2px;line-height:1.68;color:#334155}
+.part-intro strong{color:#0550ae}
+.part-intro .pi-tag{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:999px;background:#ddf4ff;color:#0550ae;margin-right:6px;vertical-align:1px}
+@media print{#toc,#top{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}.hero-card,.part-intro,.qcard{break-inside:avoid}}
+@media (max-width:1000px){#wrap{display:block}#toc{position:static;height:auto;width:auto;
+border-right:none;border-bottom:1px solid var(--line)}main{padding:24px 18px 80px}}
+@media (max-width:640px){.qmap{grid-template-columns:1fr}.hero-card{padding:16px 15px}}
+</style></head><body>
+<div id="wrap">
+<nav id="toc"><h2>目录</h2><div class="toc">
+<ul>
+<li><a href="#quick-start">0. 新同学先看这里（30秒导读）</a></li>
+<li><a href="#glossary">0.5 后训练黑话速查（1分钟）</a></li>
+<li><a href="#_1">目录</a></li>
+<li><a href="#part-1">Part 1. 一眼看懂主线</a><ul>
+<li><a href="#11">1.1 一句话主线</a></li>
+<li><a href="#12">1.2 七个转折点</a></li>
+<li><a href="#13">1.3 数据视角对照表（最重要的一张表）</a></li>
+</ul>
+</li>
+<li><a href="#part-2-base-model">Part 2. 起点：Base Model 是怎么来的</a><ul>
+<li><a href="#21-ulmfithoward-ruder-2018">2.1 ULMFiT（Howard &amp; Ruder, 2018）</a></li>
+<li><a href="#22-gpt-1radford-et-al-2018">2.2 GPT-1（Radford et al., 2018）</a></li>
+<li><a href="#23-gpt-2radford-et-al-2019">2.3 GPT-2（Radford et al., 2019）</a></li>
+<li><a href="#24-gpt-3brown-et-al-2020">2.4 GPT-3（Brown et al., 2020）</a></li>
+<li><a href="#25-scaling-laws-chinchilla">2.5 Scaling Laws / Chinchilla [补充]</a></li>
+</ul>
+</li>
+<li><a href="#part-3-instruction-tuning-base-model">Part 3. Instruction Tuning：把 Base Model 变成能听话的模型</a><ul>
+<li><a href="#31-t5raffel-et-al-2020">3.1 T5（Raffel et al., 2020）</a></li>
+<li><a href="#32-flanwei-et-al-2021">3.2 FLAN（Wei et al., 2021）</a></li>
+<li><a href="#33-flan-palmchung-et-al-2022">3.3 FLAN-PaLM（Chung et al., 2022）</a></li>
+</ul>
+</li>
+<li><a href="#part-4-sft">Part 4. SFT 数据怎么造：数量、复杂度、质量</a><ul>
+<li><a href="#41-self-instructwang-et-al-2022">4.1 Self-Instruct（Wang et al., 2022）</a></li>
+<li><a href="#42-alpacastanford-2023">4.2 Alpaca（Stanford, 2023）</a></li>
+<li><a href="#43-evol-instruct-wizardlmxu-et-al-2023">4.3 Evol-Instruct / WizardLM（Xu et al., 2023）</a></li>
+<li><a href="#44-limazhou-et-al-2023">4.4 LIMA（Zhou et al., 2023）</a></li>
+<li><a href="#45">4.5 大规模高质量数据集实践 [补充]</a></li>
+</ul>
+</li>
+<li><a href="#part-5-preference-learning-rlhf">Part 5. Preference Learning 的源头（RLHF 前史）</a><ul>
+<li><a href="#51-deep-rl-from-human-preferenceschristiano-et-al-2017">5.1 Deep RL from Human Preferences（Christiano et al., 2017）</a></li>
+<li><a href="#52-fine-tuning-language-models-from-human-preferencesziegler-et-al-2019">5.2 Fine-Tuning Language Models from Human Preferences（Ziegler et al., 2019）</a></li>
+<li><a href="#53-learning-to-summarize-from-human-feedbackstiennon-et-al-2020">5.3 Learning to Summarize from Human Feedback（Stiennon et al., 2020）</a></li>
+</ul>
+</li>
+<li><a href="#part-6-instructgpt">Part 6. InstructGPT：三阶段范式定型</a><ul>
+<li><a href="#61-training-language-models-to-follow-instructions-with-human-feedbackouyang-et-al-2022">6.1 Training language models to follow instructions with human feedback（Ouyang et al., 2022）</a></li>
+</ul>
+</li>
+<li><a href="#part-7-preference-optimization-ppo-dpo">Part 7. Preference Optimization：从 PPO 到 DPO 及其后续</a><ul>
+<li><a href="#71-pposchulman-et-al-2017">7.1 PPO（Schulman et al., 2017）</a></li>
+<li><a href="#72-dporafailov-et-al-2023">7.2 DPO（Rafailov et al., 2023）</a></li>
+<li><a href="#73-dpo">7.3 DPO 之后的偏好优化家族</a></li>
+</ul>
+</li>
+<li><a href="#part-8-ai-feedback">Part 8. AI Feedback：把人类标注换成模型标注</a><ul>
+<li><a href="#81-constitutional-aibai-et-al-2022">8.1 Constitutional AI（Bai et al., 2022）</a></li>
+<li><a href="#82-rlaif-llm-as-a-judge">8.2 RLAIF 与 LLM-as-a-Judge [补充]</a></li>
+</ul>
+</li>
+<li><a href="#part-9-reasoning-rl">Part 9. 可验证奖励与 Reasoning RL</a><ul>
+<li><a href="#91-rlhf-rlvr">9.1 从 RLHF 到 RLVR</a></li>
+<li><a href="#92-lets-verify-step-by-steplightman-et-al-2023">9.2 Let's Verify Step by Step（Lightman et al., 2023）</a></li>
+<li><a href="#93-deepseekmath-grpodeepseek-ai-2024">9.3 DeepSeekMath / GRPO（DeepSeek-AI, 2024）</a></li>
+<li><a href="#94-deepseek-r12025">9.4 DeepSeek-R1（2025）</a></li>
+<li><a href="#95-rlhf-reasoning-rl">9.5 RLHF 与 Reasoning RL 的目标差异</a></li>
+<li><a href="#96-test-time-compute">9.6 Test-time Compute [补充]</a></li>
+<li><a href="#97-survey">9.7 两篇 Survey</a></li>
+</ul>
+</li>
+<li><a href="#part-10">Part 10. 阅读优先级与三轮计划</a><ul>
+<li><a href="#101-10">10.1 第一轮：只读这 10 篇（按此顺序）</a></li>
+<li><a href="#102">10.2 优先级清单</a></li>
+<li><a href="#103">10.3 第二轮：按「数据是怎么变的」重排</a></li>
+<li><a href="#104">10.4 第三轮：只补自己工作用得上的</a></li>
+</ul>
+</li>
+<li><a href="#part-11">Part 11. 知识地图</a></li>
+<li><a href="#part-12">Part 12. 读论文时固定要填的表</a></li>
+<li><a href="#part-13-4">Part 13. 架构邻接知识：给数据策略岗的 4 周补课计划 [补充]</a><ul>
+<li><a href="#131">13.1 补课清单速览（按"是否影响数据结论可信度"分层）</a></li>
+<li><a href="#132-46-tier-0">13.2 四周计划（每周 4–6 小时，Tier 0 先行）</a></li>
+<li><a href="#133">13.3 贯穿全程的三条纪律</a></li>
+</ul>
+</li>
+<li><a href="#part-14">Part 14. 看懂团队周报所需的全景知识与精读清单（按知识簇）[补充]</a><ul>
+<li><a href="#14a">14.A 后训练与数据策略主线</a></li>
+<li><a href="#14b-scalingladder">14.B 预训练结构与机理（🪜ScalingLadder，门槛最高）</a></li>
+<li><a href="#14c-agent-rl">14.C Agent / RL 环境与轨迹</a></li>
+<li><a href="#14d">14.D 检索与深度研究</a></li>
+<li><a href="#14e">14.E 多模基础</a></li>
+<li><a href="#14f">14.F 评测方法论</a></li>
+<li><a href="#14g">14.G 数据 / 训练工程</a></li>
+<li><a href="#14h-4">14.H 精读"书"最短清单（4 本垫底）</a></li>
+<li><a href="#14i">14.I 读法（别一次性啃完全部）</a></li>
+</ul>
+</li>
+<li><a href="#_2">附录. 已有解读镜像索引</a></li>
+</ul>
+</div>
+</nav>
+<main><h1 id="llm-post-training-pretrain-sft-rlhf-rlvr">LLM Post-Training 论文阅读地图（Pretrain → SFT → RLHF → RLVR）</h1>
+
+<section id="quick-start" class="hero-card">
+  <span class="hero-kicker">新同学先看这里 · 30 秒看懂全景</span>
+  <h2 class="hero-title">30 秒看懂大模型后训练（Post-Training）演进主线</h2>
+  <p class="hero-sub">刚接触大模型后训练，别被几十篇论文吓到！把训练一个顶级 AI 想象成<strong>「培养一名全能竞赛学霸」</strong>——整个演进其实只有 <strong>4 大阶段</strong>，而每走到下一步，都是因为<strong>上一步撞上了天花板（信号太弱，或标注太贵）</strong>：</p>
+
+  <div class="stage-flow" aria-label="后训练四阶段演进主线">
+    <span class="stage-pill">① Pretrain <span>通识博览群书</span></span>
+    <span class="stage-arrow">→</span>
+    <span class="stage-pill">② SFT <span>按规矩答人话</span></span>
+    <span class="stage-arrow">→</span>
+    <span class="stage-pill">③ RLHF / DPO <span>对齐人类偏好</span></span>
+    <span class="stage-arrow">→</span>
+    <span class="stage-pill">④ RLVR / Reasoning RL <span>刷题练深度推理</span></span>
+  </div>
+
+  <div class="hero-note">
+    <b>一句话看穿为什么非得一步步演进：</b>
+    <strong>Pretrain</strong> 像通读整座图书馆，满腹经纶但只会「接龙续写」，不懂问答规矩；
+    <strong>SFT</strong> 用「问题 + 示范答案」教它听懂指令、按规矩说人话，但人写完美答案太贵，且模型分不清好坏细微差别；
+    <strong>RLHF / DPO</strong> 改用「两个回答比哪个更好」来对齐人类偏好与价值观（并靠 RLAIF 降本），但主观打分只能教「顺眼、礼貌」，教不出超越人类的硬核推理；
+    于是走到 <strong>RLVR / Reasoning RL</strong>——在数学、代码等有客观对错的领域，直接用自动验证器（单测 / 答案比对）给 0/1 反馈，让模型疯狂刷题、自己悟出长思维链与验算能力！
+  </div>
+
+  <div class="qmap">
+    <div class="qcard">
+      <div class="qnum">阶段 1 · 能力地基</div>
+      <div class="qtitle">Pretrain → Base Model（博览群书）</div>
+      <div class="qdesc">读完海量互联网文本学会世界知识与语言规律，得到强大的「基座模型」。</div>
+      <div class="qwhy">为什么不够？它只懂「顺着上文接着写」，你问它问题，它可能会接着帮你出下一道题，不听指挥。</div>
+      <div class="qlinks"><a href="#part-2-base-model">Part 2 起点 →</a></div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">阶段 2 · 学会听话</div>
+      <div class="qtitle">Instruction Tuning &amp; SFT（按规矩答人话）</div>
+      <div class="qdesc">喂「指令 + 示范回答」，把续写机器驯化成听得懂人话、按格式干活的助手，并攻关如何低成本造高质量数据。</div>
+      <div class="qwhy">为什么不够？靠人写标准答案太贵，而且 SFT 只教「模仿样本」，没教「两个回答里哪个更受人类欢迎、更安全」。</div>
+      <div class="qlinks"><a href="#part-3-instruction-tuning-base-model">Part 3 指令微调 →</a><a href="#part-4-sft">Part 4 SFT造数 →</a></div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">阶段 3 · 偏好对齐</div>
+      <div class="qtitle">RLHF / DPO / RLAIF（学偏好、对齐价值观）</div>
+      <div class="qdesc">从「写答案」升级为「二选一排序」，先用 RM + PPO 定型，再用 DPO 省掉复杂 RL，最后用 AI 按原则批量打分降本。</div>
+      <div class="qwhy">为什么不够？人或 AI 的主观偏好只能把态度调好（有用、无害），很难逼出超越标注者的硬核解题与推理能力。</div>
+      <div class="qlinks"><a href="#part-5-preference-learning-rlhf">Part 5 源头 →</a><a href="#part-6-instructgpt">Part 6 InstructGPT →</a><a href="#part-7-preference-optimization-ppo-dpo">Part 7 DPO →</a><a href="#part-8-ai-feedback">Part 8 AI反馈 →</a></div>
+    </div>
+    <div class="qcard">
+      <div class="qnum">阶段 4 · 拔高智商</div>
+      <div class="qtitle">RLVR / Reasoning RL（刷可验证题练推理）</div>
+      <div class="qdesc">用程序自动校验数学答案或代码单测给 0/1 奖励，配合 GRPO 让模型在试错中自发涌现长思维链、反思与自我纠错。</div>
+      <div class="qwhy">数据视角质变：核心工作不再是「写答案」或「标好坏」，而是「筛选能力边缘的难题 + 写防作弊 Verifier」。</div>
+      <div class="qlinks"><a href="#part-9-reasoning-rl">Part 9 推理RL →</a></div>
+    </div>
+  </div>
+
+  <div class="read-tip">
+    <strong>第一次读最省力的路线：</strong>不要从头到尾硬啃！先花 5 分钟看 <a href="#part-1">Part 1（主线与 1.3 数据对照表）</a> 建全局坐标，再直接跳到 <a href="#part-10">Part 10（阅读优先级与三轮计划）</a>，严格按「第一轮 10 篇 P0」的顺序刷论文，边读边填 <a href="#part-12">Part 12 的七列表</a>；其余 Part 2–9 当作查阅手册，需要懂工程/周报再补 <a href="#part-13-4">Part 13</a> 和 <a href="#part-14">Part 14</a>。
+  </div>
+</section>
+
+<details id="glossary" class="glossary">
+  <summary>新手 1 分钟后训练黑话速查（遇到 Base Model / SFT / RLHF / RM / PPO / DPO / GRPO / RLAIF / RLVR / CoT 不熟就点这里）</summary>
+  <div class="ggrid">
+    <div class="gitem"><b>Base Model（基座模型）</b>：只做完预训练、还没学过对话规矩的原始大模型。肚子里知识很全，但默认只会「续写文本」，不会乖乖当助手。</div>
+    <div class="gitem"><b>Instruction Tuning / SFT（指令微调 / 监督微调）</b>：用大量「指令 + 理想回答」样本做有监督训练，教模型听懂提问、按要求回答，是后训练的第一步。</div>
+    <div class="gitem"><b>RLHF（基于人类反馈的强化学习）</b>：先让人在多个回答里挑出更好的，训出一个打分裁判（RM），再让大模型反复试答、照着高分方向更新策略。</div>
+    <div class="gitem"><b>Reward Model（RM，奖励模型）</b>：学会人类口味的「自动打分裁判」。输入「问题 + 回答」，输出一个分数，用来告诉大模型这个回答合不合胃口。</div>
+    <div class="gitem"><b>PPO / DPO / GRPO（三大核心算法）</b>：<b>PPO</b> 是经典强化学习算法，稳但要同时训/跑四个模型很重；<b>DPO</b> 省掉 RM 和 RL，直接拿好/坏回答对做监督优化；<b>GRPO</b> 省掉 PPO 的 Value 模型，靠同一道题采一组回答互相比较算相对优劣，是推理 RL 主力。</div>
+    <div class="gitem"><b>AI Feedback（RLAIF / LLM-as-a-Judge）</b>：人类标注太贵太慢，改用写清楚的评分原则（Constitution）让强模型充当裁判批量挑好坏回答。</div>
+    <div class="gitem"><b>RLVR（可验证奖励强化学习）</b>：不靠人或模型主观打分，而是用确定性规则（数学标准答案比对、代码跑单元测试）自动给出 0/1 客观奖励的强化学习。</div>
+    <div class="gitem"><b>CoT / Reasoning RL（思维链与推理 RL）</b>：<b>CoT</b>（Chain-of-Thought）指模型输出最终答案前的草稿推导过程；<b>Reasoning RL</b> 靠可验证奖励训练模型自发拉长思考、验算和纠错。</div>
+    <div class="gitem"><b>数据视角（Data-centric）</b>：不只盯着算法公式，而是反过来问「这套方法需要什么形态的数据、标签谁来产、成本瓶颈在哪、配比和过滤怎么做」。</div>
+    <div class="gitem"><b>On-policy vs Off-policy（现采 vs 离线）</b>：<b>On-policy</b> 是训练时用当前模型实时生成回答并打分（贵但贴合当前分布）；<b>Off-policy</b> 是直接复用提前准备好的静态数据集（便宜但容易分布漂移）。</div>
+    <div class="gitem"><b>KL 约束 &amp; 对齐税（Alignment Tax）</b>：<b>KL 约束</b>像牵狗绳，防止 RL 把模型拉偏到胡言乱语；<b>对齐税</b>指为了更听话/更安全，模型在部分通用底座能力上轻微掉点的代价。</div>
+    <div class="gitem"><b>ORM vs PRM（结果奖励 vs 过程奖励）</b>：<b>ORM</b> 只看最终答案对不对给分（便宜）；<b>PRM</b> 给推理的每一步过程打分（定位更细，但标注成本高一个量级）。</div>
+  </div>
+</details>
+
+<blockquote>
+<p>用途：这是一条<strong>主线</strong>，不是论文清单。每篇论文只回答一个问题——「它把后训练往前推了哪一步，以及这一步改变了<strong>数据</strong>的什么」。</p>
+<p>读法：先看 Part 1 的主线与对照表，建立坐标系；再按 Part 10 的顺序精读 10 篇；其余章节当作查阅手册。</p>
+<p>每个条目固定四段：<strong>核心问题 → 关键思想 → 数据视角 → 优先级</strong>。「数据视角」是给数据策略岗看的：这篇论文对应的数据是什么形态、label 谁产生、成本在哪。</p>
+<p>星级口径：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span> 必须逐行精读；<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆ 读方法与结论，跳过推导；<span class="star">★</span><span class="star">★</span><span class="star">★</span> 知道存在与结论即可。</p>
+<p>最后更新：2026-09-08</p>
+</blockquote>
+<hr />
+<h2 id="_1">目录</h2>
+<ul>
+<li><a href="#part-1">Part 1. 一眼看懂主线</a></li>
+<li><a href="#part-2-base-model">Part 2. 起点：Base Model 是怎么来的</a></li>
+<li><a href="#part-3-instruction-tuning-base-model">Part 3. Instruction Tuning：把 Base Model 变成能听话的模型</a></li>
+<li><a href="#part-4-sft">Part 4. SFT 数据怎么造：数量、复杂度、质量</a></li>
+<li><a href="#part-5-preference-learning-rlhf">Part 5. Preference Learning 的源头（RLHF 前史）</a></li>
+<li><a href="#part-6-instructgpt">Part 6. InstructGPT：三阶段范式定型</a></li>
+<li><a href="#part-7-preference-optimization-ppo-dpo">Part 7. Preference Optimization：从 PPO 到 DPO 及其后续</a></li>
+<li><a href="#part-8-ai-feedback">Part 8. AI Feedback：把人类标注换成模型标注</a></li>
+<li><a href="#part-9-reasoning-rl">Part 9. 可验证奖励与 Reasoning RL</a></li>
+<li><a href="#part-10">Part 10. 阅读优先级与三轮计划</a></li>
+<li><a href="#part-11">Part 11. 知识地图</a></li>
+<li><a href="#part-12">Part 12. 读论文时固定要填的表</a></li>
+<li><a href="#part-13-4">Part 13. 架构邻接知识：给数据策略岗的 4 周补课计划</a></li>
+<li><a href="#part-14">Part 14. 看懂团队周报所需的全景知识与精读清单</a></li>
+<li><a href="#_2">附录. 已有解读镜像索引</a></li>
+</ul>
+<hr />
+<h2 id="part-1">Part 1. 一眼看懂主线</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>先把整张地图装进脑子再读细节。</strong>后训练 8 年演进看着花样很多，其实背后只有一根主轴：<strong>监督信号从哪来、能不能更便宜地放大</strong>。第一次看本文，务必把下面 7 个转折点和「1.3 数据视角对照表」吃透——以后看到任何新论文，都能一眼判断它落在表里的哪一行。</div>
+<h3 id="11">1.1 一句话主线</h3>
+<p>预训练 → Fine-tuning → Instruction Tuning → RLHF → Preference Optimization → AI Feedback → Verifiable Reward → Reasoning RL。</p>
+<p>这条线的驱动力只有两个：<strong>监督信号从哪来</strong>，以及<strong>这个信号能不能便宜地放大</strong>。每一次范式切换，本质都是上一代信号太贵或者太弱。</p>
+<h3 id="12">1.2 七个转折点</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>转折</th>
+<th>代表工作</th>
+<th>变的是什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>预训练表示可迁移</td>
+<td>ULMFiT / GPT-1</td>
+<td>下游任务不再从零训练</td>
+</tr>
+<tr>
+<td>2</td>
+<td>规模本身带来能力</td>
+<td>GPT-2 / GPT-3</td>
+<td>task-specific fine-tune 可以被 prompt 替代</td>
+</tr>
+<tr>
+<td>3</td>
+<td>任务统一成文本到文本</td>
+<td>T5</td>
+<td>所有任务共享一种数据格式</td>
+</tr>
+<tr>
+<td>4</td>
+<td>指令化 SFT 带来零样本泛化</td>
+<td>FLAN / FLAN-PaLM</td>
+<td>数据的<strong>任务多样性</strong>成为关键变量</td>
+</tr>
+<tr>
+<td>5</td>
+<td>人类偏好可以当 reward</td>
+<td>Christiano → Ziegler → Stiennon → InstructGPT</td>
+<td>数据从「答案」升级为「比较」</td>
+</tr>
+<tr>
+<td>6</td>
+<td>偏好优化可以不要 RL</td>
+<td>DPO 及后续</td>
+<td>训练成本骤降，偏好数据成为主要瓶颈</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Reward 可以自动验证</td>
+<td>RLVR / GRPO / DeepSeek-R1</td>
+<td>标注岗位从写答案变成写 verifier</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="13">1.3 数据视角对照表（最重要的一张表）</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>数据形态</th>
+<th>label 谁产生</th>
+<th>Reward</th>
+<th>训练目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Pretrain</td>
+<td>Web / Text</td>
+<td>天然文本</td>
+<td>无（next token）</td>
+<td>LM Loss</td>
+</tr>
+<tr>
+<td>SFT</td>
+<td>Instruction–Response</td>
+<td>Human / LLM</td>
+<td>无</td>
+<td>Cross Entropy</td>
+</tr>
+<tr>
+<td>RLHF</td>
+<td>Preference Pair</td>
+<td>Human</td>
+<td>Reward Model</td>
+<td>PPO</td>
+</tr>
+<tr>
+<td>RLAIF</td>
+<td>Preference Pair</td>
+<td>AI（按 constitution 打分）</td>
+<td>Reward Model</td>
+<td>RL</td>
+</tr>
+<tr>
+<td>DPO 系</td>
+<td>Chosen / Rejected</td>
+<td>Human 或 AI</td>
+<td>隐式（在 loss 里）</td>
+<td>DPO / IPO / KTO / ORPO / SimPO Loss</td>
+</tr>
+<tr>
+<td>RLVR</td>
+<td>Problem + Answer</td>
+<td>Verifier（单测、答案比对）</td>
+<td>可验证 0/1</td>
+<td>RL（PPO / GRPO）</td>
+</tr>
+<tr>
+<td>PRM</td>
+<td>Reasoning Steps</td>
+<td>Human / AI / Verifier</td>
+<td>Step Reward</td>
+<td>RL / 重排序</td>
+</tr>
+<tr>
+<td>Reasoning RL</td>
+<td>Problem + Reward 规则</td>
+<td>Verifier</td>
+<td>Outcome + Process</td>
+<td>GRPO / PPO</td>
+</tr>
+</tbody>
+</table></div>
+<p>记住这张表比记论文名字重要。做数据策略时你被问的永远是：<strong>要让 Base Model 在 Coding / Math / Agent / Chat 上涨点，需要什么数据、怎么生产、怎么过滤、怎么配比、用什么算法消费。</strong></p>
+<hr />
+<h2 id="part-2-base-model">Part 2. 起点：Base Model 是怎么来的</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>为什么先看预训练？</strong>不看清起点 <code>Base Model</code> 强在哪、缺在哪，就听不懂后面为什么要花大力气做后训练。这一阶段解决了「告别每个任务从零训练，靠海量文本预训练出通用底座」的问题；但 GPT-3 也暴露了核心痛点——<strong>懂得多 ≠ 会按指令回答</strong>。<strong>数据视角重点看：</strong>无标注文本如何成为底座资产、弱信号质量过滤（WebText）的源头，以及 Chinchilla 如何把数据变成可计算的预算。</div>
+<h3 id="21-ulmfithoward-ruder-2018">2.1 ULMFiT（Howard &amp; Ruder, 2018）</h3>
+<p><em>Universal Language Model Fine-tuning for Text Classification</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/a5c3dd3f_mirror.html">阿墨镜像 ↗</a>（映照 8.9）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：NLP 能不能像 CV 一样有「预训练 + 微调」的通用范式？</li>
+<li><strong>关键思想</strong>：语言模型预训练得到通用表示，再做任务微调；配套判别式学习率、逐层解冻等技巧。链路是 <code>LM Pretraining → General Representation → Task-specific Fine-tuning</code>。</li>
+<li><strong>数据视角</strong>：第一次明确「无标注文本是资产，标注数据只用在最后一小段」。这就是后训练数据量远小于预训练数据量的起点。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span>（知道它确立了范式即可）</li>
+</ul>
+<h3 id="22-gpt-1radford-et-al-2018">2.2 GPT-1（Radford et al., 2018）</h3>
+<p><em>Improving Language Understanding by Generative Pre-Training</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/6b0e670e_mirror.html">阿墨镜像 ↗</a>（映照 8.9）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：生成式预训练 + 监督微调能不能统一多个下游任务？</li>
+<li><strong>关键思想</strong>：Transformer Decoder 做无监督预训练，再用少量有监督数据微调；任务差异靠输入格式改造吸收。</li>
+<li><strong>数据视角</strong>：确立了后训练数据的第一种形态——<strong>任务特定的输入输出对</strong>。要理解的是「为什么预训练表示能迁移」，这是后面所有 SFT 讨论的地基。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="23-gpt-2radford-et-al-2019">2.3 GPT-2（Radford et al., 2019）</h3>
+<p><em>Language Models are Unsupervised Multitask Learners</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/a1d6ee8b_mirror.html">阿墨镜像 ↗</a>（映照 8.4）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：不做任务微调，只靠规模和 prompt，模型能做任务吗？</li>
+<li><strong>关键思想</strong>：规模 ↑ + 数据质量与多样性 ↑ → 能力 ↑；语言模型隐式地在做多任务学习。</li>
+<li><strong>数据视角</strong>：WebText 的构造方式（用 Reddit 外链做质量代理）是「用弱信号筛高质量语料」的早期范例，与今天的质量过滤同源。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="24-gpt-3brown-et-al-2020">2.4 GPT-3（Brown et al., 2020）</h3>
+<p><em>Language Models are Few-Shot Learners</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/c0f3078c_mirror.html">阿墨镜像 ↗</a>（映照 7.4）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：足够大的 Base Model 是否可以少做甚至不做微调？</li>
+<li><strong>关键思想</strong>：In-context Learning / Few-shot。链路从 <code>Pretrain → Fine-tune → Task Model</code> 变成 <code>Pretrain → Huge Base Model → Prompt → Task</code>。</li>
+<li><strong>数据视角</strong>：它和后来的 SFT 形成有趣的对照——GPT-3 说「够大就不用微调」，InstructGPT 说「不微调就不好用」。真正缺的不是能力而是<strong>对齐</strong>，这是理解 SFT 价值的关键反差。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="25-scaling-laws-chinchilla">2.5 Scaling Laws / Chinchilla <span class="sup">补充</span></h3>
+<blockquote>
+<p>解读：<a href="mirrors/c35e9e8b_mirror.html">Scaling Laws 镜像 ↗</a>（映照 8.6） · <a href="mirrors/bb0d0c98_mirror.html">Chinchilla 镜像 ↗</a>（映照 6.8） · <a href="mirrors/chinchilla-compute-optimal-deepdive.html">Chinchilla 深度版（自写） ↗</a></p>
+</blockquote>
+<p>Kaplan et al., 2020；Hoffmann et al., 2022</p>
+<ul>
+<li><strong>核心问题</strong>：算力固定时，参数量和数据量怎么分配？</li>
+<li><strong>数据视角</strong>：Chinchilla 把「数据量」变成一个<strong>可计算的预算问题</strong>，也是后训练谈 scaling（数据加多少、什么时候饱和）的方法论来源。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆（本主线之外，但数据岗必须知道）</li>
+</ul>
+<hr />
+<h2 id="part-3-instruction-tuning-base-model">Part 3. Instruction Tuning：把 Base Model 变成能听话的模型</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>Base Model 光靠写 prompt 哄着干活太不稳定，人们开始把各种任务统一写成「自然语言指令 + 答案」直接微调（SFT），正式把「文本续写器」驯化成「听话助手」。<strong>数据视角重点看：</strong>为什么格式统一（T5）是数据混配的前提，以及 FLAN 证明的黄金法则——<strong>任务多样性比单任务堆数据更值钱</strong>。</div>
+<h3 id="31-t5raffel-et-al-2020">3.1 T5（Raffel et al., 2020）</h3>
+<p><em>Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/6724a83c_mirror.html">阿墨镜像 ↗</a>（映照 7.4）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：能不能把所有 NLP 任务写成同一种形式？</li>
+<li><strong>关键思想</strong>：一切任务都是 Text → Text，靠任务前缀区分，例如 <code>translate English to German: Hello → Hallo</code>、<code>summarize: Article → Summary</code>。</li>
+<li><strong>数据视角</strong>：<strong>格式统一是数据混配的前提</strong>。只有形式一致，才能把几十个任务放进同一个训练集并讨论比例问题。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<h3 id="32-flanwei-et-al-2021">3.2 FLAN（Wei et al., 2021）</h3>
+<p><em>Finetuned Language Models Are Zero-Shot Learners</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/32deea25_mirror.html">阿墨镜像 ↗</a>（映照 8.3）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：把已有 NLP 任务改写成指令后做 SFT，能提升<strong>没见过的任务</strong>上的表现吗？</li>
+<li><strong>关键思想</strong>：多任务指令微调带来 zero-shot 泛化；收益随任务数量增加而增长。</li>
+<li><strong>数据视角</strong>：这是「SFT 数据为什么重要」的第一篇硬证据，也是<strong>任务多样性 &gt; 单任务数据量</strong>这一结论的出处。今天配比讨论里的「任务覆盖度」直接源于此。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="33-flan-palmchung-et-al-2022">3.3 FLAN-PaLM（Chung et al., 2022）</h3>
+<p><em>Scaling Instruction-Finetuned Language Models</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/d78209f2_mirror.html">阿墨镜像 ↗</a>（映照 7.6）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：Instruction Tuning 能随模型和数据规模继续扩展吗？</li>
+<li><strong>关键思想</strong>：模型规模 ↑ + 任务数量 ↑ + 指令数据量 ↑ → 能力持续 ↑；加入 CoT 数据可保住推理能力。</li>
+<li><strong>数据视角</strong>：把 Scaling Law 的思路搬到 SFT 上，是「SFT 数据加到多少才够」这一类问题的参考基线。注意它的增益曲线是<strong>边际递减</strong>的，这正是后来 LIMA 的切入口。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<hr />
+<h2 id="part-4-sft">Part 4. SFT 数据怎么造：数量、复杂度、质量</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>确认指令微调有效后，行业马上撞上第一堵现实墙——<strong>靠人手写几十万条高质量指令太贵、太慢、而且题目普遍太简单</strong>。于是这一批必读论文探索了造数的四条路：自动合成（Self-Instruct）、强模型蒸馏（Alpaca）、主动升难（Evol-Instruct），以及反问「是不是越多越好」（LIMA）。<strong>数据视角重点看：</strong>建立评估 SFT 数据的五维坐标（数量 / 质量 / 多样性 / 难度 / 分布）。</div>
+<p>这一部分是数据策略岗的主战场。</p>
+<h3 id="41-self-instructwang-et-al-2022">4.1 Self-Instruct（Wang et al., 2022）</h3>
+<p><em>Aligning Language Models with Self-Generated Instructions</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/53113b71_mirror.html">阿墨镜像 ↗</a>（映照 8.6）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：指令数据能不能不靠人写？</li>
+<li><strong>关键思想</strong>：少量种子指令 → LLM 生成新指令与回答 → 过滤去重 → 指令数据集 → SFT。</li>
+<li><strong>数据视角</strong>：合成数据的开山之作。真正值得抄的是它的<strong>过滤环节</strong>（与已有指令的 ROUGE 相似度阈值、无效指令剔除）——生成不难，控制分布才难。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="42-alpacastanford-2023">4.2 Alpaca（Stanford, 2023）</h3>
+<ul>
+<li><strong>核心问题</strong>：小规模团队能否用蒸馏数据把开源 Base Model 调成可用助手？</li>
+<li><strong>关键思想</strong>：LLaMA + 用 GPT-3.5 生成的 5.2 万条指令数据做 SFT。</li>
+<li><strong>数据视角</strong>：学术贡献不如 FLAN / InstructGPT，但它是<strong>「教师模型蒸馏」成为默认做法</strong>的历史节点，同时也暴露了蒸馏数据的天花板（风格像、能力不像）。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="43-evol-instruct-wizardlmxu-et-al-2023">4.3 Evol-Instruct / WizardLM（Xu et al., 2023）</h3>
+<p><em>Empowering Large Language Models to Follow Complex Instructions</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/0140db1c_mirror.html">阿墨镜像 ↗</a>（映照 8.4）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：指令数据的<strong>难度</strong>能不能被主动制造？</li>
+<li><strong>关键思想</strong>：不是生成更多指令，而是把简单指令逐步复杂化——加约束、加推理要求、加案例、加反例，形成深度与广度两种演化。</li>
+<li><strong>数据视角</strong>：给了「难度」一个可操作定义。做数据配比时，<code>难度分布</code> 和 <code>任务分布</code> 是两个独立维度，这篇负责前者。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<h3 id="44-limazhou-et-al-2023">4.4 LIMA（Zhou et al., 2023）</h3>
+<p><em>Less Is More for Alignment</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/ca95911c_mirror.html">阿墨镜像 ↗</a>（映照 8.7）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：SFT 数据是不是越多越好？</li>
+<li><strong>关键思想</strong>：约 1000 条精挑的高质量指令–回答就能获得很强的指令跟随能力；提出「对齐主要在学格式与风格，能力来自预训练」的表面对齐假说。</li>
+<li><strong>数据视角</strong>：它把 SFT 数据拆成五个可讨论的轴——<strong>数量 / 质量 / 多样性 / 难度 / 分布</strong>，这是你在实际工作里做取舍的坐标系。注意它的结论边界：对<strong>指令跟随</strong>成立，对需要新增能力（数学、代码、长程推理）不成立。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="45">4.5 大规模高质量数据集实践 <span class="sup">补充</span></h3>
+<p>UltraChat、OpenHermes、Tülu 等不必逐篇精读，但要抽取它们的共同套路：合成对话生成、指令多样性控制、回答质量打分、过滤与去重、难度分层、领域混配。</p>
+<p>后训练的问题已经从「有没有 SFT」变成「<strong>什么 SFT 数据最好</strong>」，这一节就是这个转变的落地形态。</p>
+<ul>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span>（按需查阅）</li>
+</ul>
+<hr />
+<h2 id="part-5-preference-learning-rlhf">Part 5. Preference Learning 的源头（RLHF 前史）</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>只靠 SFT 抄「标准答案」有两个硬伤：一是写完美答案门槛极高，二是模型只学「怎么说像答案」，不知道「两个都像的回答里人类更喜欢哪一个」。于是监督信号发生第一次质变——<strong>从「人写答案」变成「人做二选一比较」</strong>，再训练 Reward Model 替人类打分。<strong>数据视角重点看：</strong>为什么「比较」比「绝对打分」更稳，以及标注质量如何撬动参数量杠杆。</div>
+<h3 id="51-deep-rl-from-human-preferenceschristiano-et-al-2017">5.1 Deep RL from Human Preferences（Christiano et al., 2017）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/9d058d28_mirror.html">阿墨镜像 ↗</a>（映照 8.8）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：Reward Function 难以人工定义时怎么办？</li>
+<li><strong>关键思想</strong>：让人在两个行为轨迹之间选择「哪个更好」，用这些比较训练 Reward Model，再用 RL 优化策略。</li>
+<li><strong>数据视角</strong>：<strong>比较（comparison）比绝对分数更容易标、也更一致</strong>——这是偏好数据这一形态存在的根本原因。标注体系设计的源头。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="52-fine-tuning-language-models-from-human-preferencesziegler-et-al-2019">5.2 Fine-Tuning Language Models from Human Preferences（Ziegler et al., 2019）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/02b59baa_mirror.html">阿墨镜像 ↗</a>（映照 8.6）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：偏好学习能不能用在语言模型上？</li>
+<li><strong>关键思想</strong>：GPT-2 生成多个 response → 人工排序 → Reward Model → PPO；并引入对参考模型的 KL 约束。</li>
+<li><strong>数据视角</strong>：现代 RLHF 的数据流水线在这里成型：<strong>prompt 集合、多采样、排序标注、RM 训练</strong>。KL 约束的存在提醒你，偏好数据只是局部修正信号，不能把模型拉得太远。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="53-learning-to-summarize-from-human-feedbackstiennon-et-al-2020">5.3 Learning to Summarize from Human Feedback（Stiennon et al., 2020）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/f9b0b14b_mirror.html">阿墨镜像 ↗</a>（映照 8.5）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：RLHF 真的比纯 SFT 更好吗？</li>
+<li><strong>关键思想</strong>：在摘要任务上走完 <code>SFT → 偏好标注 → RM → PPO</code>，并做了细致的标注质量管理。</li>
+<li><strong>数据视角</strong>：著名结论是<strong>较小的 RLHF 模型在人类评价上能超过更大的纯监督模型</strong>。对数据岗的含义很直接：训练目标和反馈信号的价值可以折算成参数量，标注投入是有杠杆的。它也是「标注一致性、标注员培训」这类工程细节写得最清楚的一篇。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<hr />
+<h2 id="part-6-instructgpt">Part 6. InstructGPT：三阶段范式定型</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>Part 5 在摘要等单项任务上验证了 RLHF，但怎么把它放大成通用的 ChatGPT 级对话助手？InstructGPT 正式把 <code>SFT → Reward Model → PPO</code> 焊死成工业三阶段范式，成为全篇最核心的分水岭。<strong>数据视角重点看：</strong>两类数据的明确分工——<strong>Demonstration（写示范，贵、定下限）</strong> vs <strong>Comparison（做比较，相对便宜、抬上限）</strong>，以及「对齐税」如何用数据配比缓解。</div>
+<h3 id="61-training-language-models-to-follow-instructions-with-human-feedbackouyang-et-al-2022">6.1 Training language models to follow instructions with human feedback（Ouyang et al., 2022）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/0d747633_mirror.html">阿墨镜像 ↗</a>（映照 6.8）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：怎么把一个大 Base Model 变成真正好用的助手？</li>
+<li><strong>关键思想</strong>：把 SFT + Reward Model + PPO 组合成完整流水线。</li>
+</ul>
+<pre><code>Stage 1  SFT
+GPT-3 → Human Demonstrations → SFT Model
+
+Stage 2  Reward Model
+Prompt → 多个回答 → Human Ranking → Preference Dataset → RM
+
+Stage 3  RLHF
+SFT Model → Generate → RM 打分 → PPO → InstructGPT
+</code></pre>
+<ul>
+<li><strong>数据视角</strong>：这是<strong>两类数据分工的定义性论文</strong>：demonstration 数据（人写答案，贵、教格式与下限）与 comparison 数据（人做比较，相对便宜、抬上限）。另外它给出了对齐税（alignment tax）与配比缓解手段，是「安全/有用性配比」讨论的起点。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<hr />
+<h2 id="part-7-preference-optimization-ppo-dpo">Part 7. Preference Optimization：从 PPO 到 DPO 及其后续</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>InstructGPT 用的 PPO 虽然有效，但训练时要同时维护四个模型（Policy / Ref / RM / Value），显存贵、超参难调、动不动训崩。DPO 证明可以彻底跳过显式 RM 和强化学习，直接用监督式 loss 消费偏好对！<strong>数据视角重点看：</strong>训练门槛大幅降低后，<strong>瓶颈完全移到偏好数据质量本身</strong>（正负样本区分度、是否 on-policy，以及 KTO 如何直接利用线上单侧点赞/点踩）。</div>
+<h3 id="71-pposchulman-et-al-2017">7.1 PPO（Schulman et al., 2017）</h3>
+<p><em>Proximal Policy Optimization Algorithms</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/261485c2_mirror.html">阿墨镜像 ↗</a>（映照 8.7）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：怎么稳定地做策略梯度更新？</li>
+<li><strong>要理解的概念</strong>：Policy、Value、Advantage、Policy Gradient、Clipping、KL Constraint。</li>
+<li><strong>数据视角</strong>：PPO 是 on-policy 的，意味着<strong>数据要在训练中现采</strong>，成本和工程复杂度都高（要同时持有 policy、reference、reward、value 四个模型）。这正是 DPO 后来受欢迎的原因。数学推导可以先跳过，但要知道它为什么是 RLHF 的默认选择。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<h3 id="72-dporafailov-et-al-2023">7.2 DPO（Rafailov et al., 2023）</h3>
+<p><em>Direct Preference Optimization: Your Language Model is Secretly a Reward Model</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/579882e7_mirror.html">阿墨镜像 ↗</a>（映照 8.7）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：能不能不训练显式 Reward Model、不跑 RL，直接用偏好数据优化策略？</li>
+<li><strong>关键思想</strong>：把 RLHF 的最优解析解回代，得到一个可以直接在 chosen/rejected 上做的分类式损失。<code>Preference Data → DPO Loss → Policy</code>。</li>
+<li><strong>数据视角</strong>：训练侧极大简化后，<strong>瓶颈完全移到数据侧</strong>——偏好对的质量、chosen/rejected 的区分度、是否 on-policy 采样，成了效果的主要变量。这是后训练历史上最重要的一次简化。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="73-dpo">7.3 DPO 之后的偏好优化家族</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>方法</th>
+<th>出处</th>
+<th>核心变化</th>
+<th>对数据的要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPO</td>
+<td>Azar et al., 2023</td>
+<td>换目标函数，缓解 DPO 对确定性偏好的过拟合</td>
+<td>成对偏好</td>
+</tr>
+<tr>
+<td>KTO</td>
+<td>Ethayarajh et al., 2024</td>
+<td>借前景理论，不需要成对数据</td>
+<td>单条 good / bad 标签即可</td>
+</tr>
+<tr>
+<td>ORPO</td>
+<td>Hong et al., 2024</td>
+<td>用 odds ratio 把 SFT 与偏好优化合成一个阶段</td>
+<td>SFT 数据 + 偏好信号</td>
+</tr>
+<tr>
+<td>SimPO</td>
+<td>Meng et al., 2024</td>
+<td>去掉参考模型，用长度归一化的奖励</td>
+<td>成对偏好</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>数据视角</strong>：这一族的实用意义在于<strong>放宽了数据形态的约束</strong>。KTO 特别值得注意——线上日志里的点赞/点踩、采纳/未采纳天然是单侧信号，不必强行凑成对。选方法前先看你手上的数据长什么样。</p>
+<ul>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span>（了解差异与适用条件）</li>
+</ul>
+<hr />
+<h2 id="part-8-ai-feedback">Part 8. AI Feedback：把人类标注换成模型标注</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>算法被 DPO 简化后，新瓶颈马上暴露——<strong>找人标偏好数据依然太慢、太贵，且不同标注员标准不统一</strong>。Constitutional AI 与 RLAIF 把评分原则写成显式文本，让强模型当裁判（LLM-as-a-Judge）批量生产偏好标签。<strong>数据视角重点看：</strong>标注标准如何变成可版本化的 Prompt 资产，以及上线前必须校准的裁判偏差（位置偏好、长度偏好、自我偏好）。</div>
+<h3 id="81-constitutional-aibai-et-al-2022">8.1 Constitutional AI（Bai et al., 2022）</h3>
+<p><em>Constitutional AI: Harmlessness from AI Feedback</em></p>
+<blockquote>
+<p>解读：<a href="mirrors/8a3babae_mirror.html">阿墨镜像 ↗</a>（映照 7.3）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：能不能减少人类直接参与偏好标注？</li>
+<li><strong>关键思想</strong>：用一组显式书写的原则（constitution）驱动模型自我批评与修正，再由模型产生偏好标签训练 RM。链路从 <code>Human → Preference → Reward</code> 变成 <code>Principles → AI Critique → AI Preference → Reward</code>。</li>
+<li><strong>数据视角</strong>：把「标注标准」从标注员脑子里的隐性共识变成<strong>可版本管理的文本</strong>。这对规模化偏好数据是决定性的：标准可审计、可迭代、可回归。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="82-rlaif-llm-as-a-judge">8.2 RLAIF 与 LLM-as-a-Judge <span class="sup">补充</span></h3>
+<ul>
+<li><strong>核心问题</strong>：AI 反馈能不能达到人类反馈的水平，代价是什么？</li>
+<li><strong>要关注的点</strong>：judge 模型的位置偏好与长度偏好、自我偏好（偏爱同族模型输出）、与人工标注的一致率、需要保留多少人工抽检。</li>
+<li><strong>数据视角</strong>：今天绝大多数偏好数据是这样产的。你的实际交付物往往是一份<strong>judge 的 prompt 与校准报告</strong>：抽样量、与人工的一致率、偏差修正方式。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<hr />
+<h2 id="part-9-reasoning-rl">Part 9. 可验证奖励与 Reasoning RL</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>解决了上一阶段什么痛点？</strong>无论是人类还是 AI 裁判，本质上都是<strong>主观打分</strong>——能教模型更礼貌顺眼，却很难教出超越标注者的数学/编程硬实力，还容易被模型钻空子讨好（Reward Hacking）。RLVR 把奖励换成<strong>可自动验证的客观对错（单测 / 答案比对）</strong>，配合轻量的 GRPO，让模型靠试错长出长思维链与自我反思！<strong>数据视角重点看：</strong>数据交付物从「标答案」彻底升级为<strong>「筛选能力边缘难题 + 写防作弊 Verifier」</strong>。</div>
+<h3 id="91-rlhf-rlvr">9.1 从 RLHF 到 RLVR</h3>
+<p>数学和代码有一个巨大优势：<strong>答案可以自动验证</strong>。</p>
+<pre><code>数学：2 + 2 = 4        → Verifier：对 → 1，错 → 0
+代码：Code → 单元测试   → Pass → 1，Fail → 0
+</code></pre>
+<p>于是 <code>Human Preference → Reward</code> 逐渐变成 <code>Verifier → Verifiable Reward → RL</code>，即 RLVR。</p>
+<p><strong>数据视角</strong>：这是对数据岗影响最大的一次转变。交付物不再是「标好的答案」，而是<strong>题目 + 可执行的验证器 + 防作弊设计</strong>：答案唯一性、测试覆盖度、超时与资源限制、防止模型 hack 掉 verifier。</p>
+<h3 id="92-lets-verify-step-by-steplightman-et-al-2023">9.2 Let's Verify Step by Step（Lightman et al., 2023）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/b25b819b_mirror.html">阿墨镜像 ↗</a>（映照 8.7）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：只监督最终答案够不够？</li>
+<li><strong>关键思想</strong>：Process Reward Model 对推理的每一步打分，优于只看结果的 Outcome Reward Model。</li>
+<li><strong>数据视角</strong>：ORM 只需要 <code>(题目, 答案)</code>；PRM 需要<strong>步骤级标注</strong>，成本高一个量级。做方案时要能算清这笔账，并知道步骤标注可以部分由 verifier 或蒙特卡洛回滚代替。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>☆</li>
+</ul>
+<h3 id="93-deepseekmath-grpodeepseek-ai-2024">9.3 DeepSeekMath / GRPO（DeepSeek-AI, 2024）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/0d033439_mirror.html">阿墨镜像 ↗</a>（映照 8.4）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：能不能去掉 PPO 里笨重的 Value Model？</li>
+<li><strong>关键思想</strong>：对同一 prompt 采样一组 response，用组内相对奖励（减均值、除标准差）代替 critic 估计的 advantage。<code>Prompt → 多个 Response → Verifier → Group Relative Reward → GRPO</code>。</li>
+<li><strong>数据视角</strong>：组内比较意味着<strong>同一 prompt 的采样数量（group size）成了数据超参</strong>；如果一组内全对或全错，梯度为零，所以<strong>题目难度必须落在模型的能力边缘</strong>。难度分布筛选从此成为硬需求。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="94-deepseek-r12025">9.4 DeepSeek-R1（2025）</h3>
+<blockquote>
+<p>解读：<a href="mirrors/32d6928c_mirror.html">阿墨镜像 ↗</a>（映照 8.6）</p>
+</blockquote>
+<ul>
+<li><strong>核心问题</strong>：模型能否主要靠 reward 学出更强的推理行为？</li>
+<li><strong>关键思想</strong>：链路从 <code>Pretrain → SFT → RLHF → Chat Model</code> 变成 <code>Pretrain → SFT/Cold Start → RL → Reasoning → Self-Improvement</code>；长 CoT、自我检查等行为在 RL 过程中自发涌现。</li>
+<li><strong>数据视角</strong>：后训练的目标从 <strong>Alignment</strong> 推向 <strong>Capability Enhancement</strong>。冷启动数据量少但质量要求极高，主要成本转移到题库建设与 verifier 工程上。</li>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span></li>
+</ul>
+<h3 id="95-rlhf-reasoning-rl">9.5 RLHF 与 Reasoning RL 的目标差异</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th></th>
+<th>RLHF</th>
+<th>RLVR / Reasoning RL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>目标</td>
+<td>更符合人类偏好</td>
+<td>更强的推理能力</td>
+</tr>
+<tr>
+<td>Reward 来源</td>
+<td>人或 AI 的主观偏好</td>
+<td>自动验证（答案、单测、规则）</td>
+</tr>
+<tr>
+<td>典型任务</td>
+<td>通用对话、安全</td>
+<td>数学、代码、科学推理、Agent、Tool Use</td>
+</tr>
+<tr>
+<td>数据瓶颈</td>
+<td>标注成本与一致性</td>
+<td>题目难度分布与 verifier 质量</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="96-test-time-compute">9.6 Test-time Compute <span class="sup">补充</span></h3>
+<p>推理能力的另一条线：把算力花在推理时（多次采样 + 打分重排、self-consistency、更长的思维链）。它与 PRM 强相关——<strong>打分器既能用于训练，也能用于推理时挑选</strong>。</p>
+<ul>
+<li><strong>优先级</strong>：<span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>（结论层面理解）</li>
+</ul>
+<h3 id="97-survey">9.7 两篇 Survey</h3>
+<ul>
+<li><em>A Survey of Post-Training Scaling in Large Language Models</em>（ACL 2025）：按 SFT / RLxF / Test-time Compute 三条线整理 scaling，适合当阶段性总览。</li>
+<li><em>Reinforcement Learning for LLM Post-Training: A Survey</em>：覆盖 PPO / RLHF / DPO / RLVR / GRPO / Online RL / Offline Preference Learning，并尝试用统一的 policy-gradient 视角理解这些方法。</li>
+</ul>
+<p>Survey 是<strong>地图</strong>，不能替代上面经典论文的精读。</p>
+<hr />
+<h2 id="part-10">Part 10. 阅读优先级与三轮计划</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>怎么把 20 多篇论文真正读完而不劝退？</strong>新同学最常踩的坑是一上来就啃最新论文（如 DeepSeek-R1），结果只看到零散技巧、看不懂因果。这里把阅读拆成<strong>三轮节奏</strong>：第一轮严格按时间顺序只精读 10 篇 P0 搭主线骨架，第二轮按数据形态串起工具箱，第三轮按当前工作痛点按需深挖。</div>
+<h3 id="101-10">10.1 第一轮：只读这 10 篇（按此顺序）</h3>
+<p><code>GPT-1 → GPT-3 → FLAN → Christiano 2017 → Ziegler 2019 → Stiennon 2020 → InstructGPT → DPO → DeepSeekMath → DeepSeek-R1</code></p>
+<p>不要从 DeepSeek-R1 开始。按顺序读，你会看到一条完整的演进；跳读则只会看到一堆孤立技巧。</p>
+<h3 id="102">10.2 优先级清单</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>优先级</th>
+<th>论文</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="pri p0">P0</span></td>
+<td>GPT-1、GPT-3、FLAN、Christiano 2017、Ziegler 2019、Stiennon 2020、InstructGPT、DPO、DeepSeekMath、DeepSeek-R1</td>
+<td>主线骨架，缺一篇就断链</td>
+</tr>
+<tr>
+<td><span class="pri p1">P1</span></td>
+<td>Self-Instruct、Evol-Instruct、LIMA、Constitutional AI、FLAN-PaLM、Let's Verify Step by Step</td>
+<td>数据策略岗的直接工具箱</td>
+</tr>
+<tr>
+<td><span class="pri p2">P2</span></td>
+<td>IPO、KTO、ORPO、SimPO、PPO 推导、PRM/ORM 细节、RLVR 扩展、两篇 Survey</td>
+<td>方法扩展，按需查阅</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="103">10.3 第二轮：按「数据是怎么变的」重排</h3>
+<ul>
+<li><strong>理解 Base Model</strong>：GPT-1 → GPT-2 → GPT-3 → Scaling Laws → Chinchilla。问题：Base Model 是怎么来的？</li>
+<li><strong>理解 SFT</strong>：T5 → FLAN → FLAN-PaLM → Self-Instruct → Alpaca → Evol-Instruct → LIMA。问题：什么数据能把 Base Model 变成 Instruction Model？</li>
+<li><strong>理解 Preference Learning</strong>：Christiano 2017 → Ziegler 2019 → Stiennon 2020 → InstructGPT。问题：偏好数据比 SFT 数据多了哪一层信息？</li>
+<li><strong>理解 Preference Optimization</strong>：RLHF → DPO → IPO → KTO → ORPO → SimPO。问题：怎么用偏好对更新模型？</li>
+<li><strong>理解 AI Feedback</strong>：RLHF → RLAIF → Constitutional AI → Synthetic Preference → LLM-as-a-Judge。问题：怎么把昂贵的人类标注变成可规模化的生产？</li>
+<li><strong>理解 Reasoning RL</strong>：Process Reward → RLVR → GRPO → DeepSeekMath → DeepSeek-R1。问题：怎么从「人类偏好 reward」走到「可验证 reward」？</li>
+</ul>
+<h3 id="104">10.4 第三轮：只补自己工作用得上的</h3>
+<p>按当前任务反查：要做合成数据就深挖 Part 4；要做偏好数据就深挖 Part 5、Part 8；要做代码/数学题库与判分就深挖 Part 9。</p>
+<hr />
+<h2 id="part-11">Part 11. 知识地图</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>一棵树看清全部概念的血缘关系。</strong>从 <code>Base Model</code> 出发，SFT 与偏好学习如何汇流成对齐助手，又如何分叉出 RLAIF（低成本偏好）与 RLVR（可验证推理）并走向 Test-time Compute——读论文觉得概念串台时，随时翻回这张图定位。</div>
+<pre><code>                         LLM
+                          │
+                     Pre-training
+                          │
+                          ▼
+                      Base Model
+                          │
+             ┌────────────┴────────────┐
+             │                         │
+             ▼                         ▼
+            SFT                  Preference Learning
+             │                         │
+             │                 ┌───────┴────────┐
+             │                 │                │
+             │                RLHF             DPO
+             │                 │                │
+             │                 ▼                ▼
+             │              PPO/RM        Preference Loss
+             │                 │                │
+             └────────┬────────┴────────────────┘
+                      ▼
+                Instruction /
+                 Aligned Model
+                      │
+              ┌───────┴────────┐
+              │                │
+              ▼                ▼
+           RLAIF             RLVR
+              │                │
+              │          ┌─────┴─────┐
+              │          │           │
+              │        PPO/GRPO    Verifier
+              │          │
+              └────┬─────┘
+                   ▼
+             Reasoning Model
+                   │
+                   ▼
+             Test-time Compute
+                   │
+                   ▼
+             Stronger Reasoning
+</code></pre>
+<hr />
+<h2 id="part-12">Part 12. 读论文时固定要填的表</h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>避免「读时频频点头、合上书全忘光」的落地工具。</strong>读后训练论文切忌抄公式，每篇强迫自己用这 7 列总结出「数据形态、信号来源、训练目标、到底改变了什么」，同时牢记表下三个最容易混淆的工程与策略边界。</div>
+<p>每读一篇，只填这七列，读完主线你就有了一张自己的对照表：</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>论文</th>
+<th>阶段</th>
+<th>数据形态</th>
+<th>label 谁产生</th>
+<th>Reward</th>
+<th>训练目标</th>
+<th>这篇改变了什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>填表时注意三个容易糊的边界：</p>
+<ol>
+<li><strong>Selection 与 Mixture 不是一回事</strong>：前者是样本粒度的留/弃，后者是源与领域的权重。</li>
+<li><strong>数据工程与数据策略不是一回事</strong>：前者回答「能不能跑通、跑多快」，后者回答「为什么是这个阈值、这个配比」。</li>
+<li><strong>数据集名字是 case study，不是 problem</strong>：UltraChat / Tülu 是别人的一次解法，不是研究问题本身。</li>
+</ol>
+<p>最终你要能回答的是：</p>
+<blockquote>
+<p>如果要让一个 Base Model 在 Coding / Math / Agent / General Chat 上提升，我需要什么数据？这些数据怎么生产、过滤、配比、评估，然后用什么训练算法消费它们？</p>
+</blockquote>
+<hr />
+<h2 id="part-13-4">Part 13. 架构邻接知识：给数据策略岗的 4 周补课计划 <span class="sup">补充</span></h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>为什么做后训练与数据策略还要补一点模型架构课？</strong>因为在真实项目里，实验掉点或 loss 异常未必都是数据背锅——如果不懂 loss mask、tokenizer、packing、RoPE 和 MoE，很容易把<strong>上游工程或架构 bug 误当成数据问题</strong>。按 Tier 0 → Tier 2 分层补 4 周，就能建立基本的归因免疫力。</div>
+<blockquote>
+<p>目的不是"会设计架构"，而是<strong>"看得懂图、听得懂讨论、能判断某个结构/训练细节有没有污染我的数据结论"</strong>。
+判断标准只有一句：<em>这个结构/训练细节，会不会让我把"其实是模型/工程的问题"误当成"数据的问题"？</em>
+配套材料：本地同目录《<a href="LLM-Data-Strategy-Problem-Map.html">LLM 数据策略问题地图</a>》（A6 数据顺序、A11 架构×数据耦合面、Chinchilla/DoReMi/DCLM/OLMES 已有解读）；团队周报《20260917》里的 ScalingLadder / Nolima 专项 / RMSNorm 内科 / midtrain packing 等 case。</p>
+</blockquote>
+<h3 id="131">13.1 补课清单速览（按"是否影响数据结论可信度"分层）</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>层级</th>
+<th>知识块</th>
+<th>为什么数据策略岗要懂</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Tier 0</strong>（不懂结论可能是错的）</td>
+<td>自回归 + loss mask</td>
+<td>loss 只算 answer、mask 比例决定有效信号；对应"悬空 tool call 裁剪""lossmask 比例波动"</td>
+</tr>
+<tr>
+<td></td>
+<td>Tokenizer 与 token 口径</td>
+<td>fertility 差异 → "30% 文档 ≠ 30% token"，配比按 token 算</td>
+</tr>
+<tr>
+<td></td>
+<td>packing / dataloader</td>
+<td>best-fit 按长度排序会造成 loss 波浪——上游 bug 伪装成数据问题</td>
+</tr>
+<tr>
+<td></td>
+<td>scaling law + 桶效率</td>
+<td>Bucket Efficiency Scaling 的理论底；Chinchilla 仅对 dense 成立</td>
+</tr>
+<tr>
+<td><strong>Tier 1</strong>（能诊断上游、能对话）</td>
+<td>注意力 + 长文扩展</td>
+<td>RoPE 外推 / attention sink / 稀疏注意力 / 多跳检索为什么难（Nolima）</td>
+</tr>
+<tr>
+<td></td>
+<td>MoE 基础</td>
+<td>专家数/激活/负载均衡；MoE 改写数据预算（Chinchilla 不适用，见 A11）</td>
+</tr>
+<tr>
+<td></td>
+<td>归一化 + 优化器"内科"</td>
+<td>RMSNorm 坍缩、AdamW vs Muon 的内部指标含义</td>
+</tr>
+<tr>
+<td></td>
+<td>训练阶段版图</td>
+<td>pretrain → midtrain → post 各阶段的数据量级、目的、是否 mask</td>
+</tr>
+<tr>
+<td><strong>Tier 2</strong>（知道存在、按需查）</td>
+<td>评估实现机理</td>
+<td>BPB、centered accuracy、CF vs MCF、噪声地板（&lt;1pp 不可解释）</td>
+</tr>
+<tr>
+<td></td>
+<td>训练工程</td>
+<td>FSDP/并行、WebDataset/多模 dataloader、packing IO</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="132-46-tier-0">13.2 四周计划（每周 4–6 小时，Tier 0 先行）</h3>
+<p>每周固定五段：<strong>补哪块 → 组里材料 → 经典论文/书 → 怎么补 → 验收（能答上就算过）</strong>。</p>
+<h4 id="week-1-loss-mask-tokenizer">Week 1 · 训练基本盘：自回归 + loss mask + tokenizer</h4>
+<ul>
+<li><strong>组里材料</strong>：<code>hierarchical_long/pipeline/assemble.py</code>（<code>Conversation.loss_mask</code> 如何让 assistant=True/user=False）+ <code>runner.py</code>；配《数据策略问题地图》Part 1–2 建全局观。</li>
+<li><strong>经典论文/书</strong>：精读 Vaswani 2017《Attention Is All You Need》（只看结构图与 QKV）；工具书《动手学深度学习》(D2L, 李沐) 注意力/语言模型两章；扫读 Jay Alammar《The Illustrated Transformer》。</li>
+<li><strong>动手代码（都有公开仓库，这是 Week 1 的重点）</strong>：<ul>
+<li><code>karpathy/nn-zero-to-hero</code>（课程主仓库，Lecture 7 建 GPT、Lecture 8 建 Tokenizer 的 notebook）→ https://github.com/karpathy/nn-zero-to-hero</li>
+<li><code>karpathy/ng-video-lecture</code>（Lecture 7 的最小 GPT 代码 <code>bigram.py</code>/<code>gpt.py</code>，可对着视频逐行）→ https://github.com/karpathy/ng-video-lecture</li>
+<li><code>karpathy/nanoGPT</code>（GPT-2 复现，<code>train.py</code>/<code>model.py</code> 各约 300 行）→ https://github.com/karpathy/nanoGPT ⚠️ <strong>2025-11 官方已标注 deprecated</strong>，学习仍好用；新项目建议用其后继 <code>karpathy/nanochat</code>（https://github.com/karpathy/nanochat）</li>
+<li><code>karpathy/build-nanogpt</code>（「Let's reproduce GPT-2」逐 commit 复现）→ https://github.com/karpathy/build-nanogpt</li>
+<li><code>karpathy/minbpe</code>（GPT Tokenizer 讲座配套，BPE 最小实现，含 <code>exercise.md</code>/<code>lecture.md</code>）→ https://github.com/karpathy/minbpe</li>
+<li><code>rsennrich/subword-nmt</code>（Sennrich 2016 原始 BPE，<code>--bytes</code> 支持字节级）→ https://github.com/rsennrich/subword-nmt</li>
+</ul>
+</li>
+<li><strong>怎么补</strong>：跑 <code>nanoGPT</code>（或更小的 <code>ng-video-lecture</code>）的 forward + 训练循环，亲手打印一次 loss mask；再跑 <code>minbpe</code> 理解分词与 token 口径。论文只读结论。</li>
+<li><strong>验收</strong>：能解释"全文只进首轮、后续 QA 不重复携带原文，loss 却只算答案"；能说清 fertility 如何让"30% 文档 ≠ 30% token"。</li>
+</ul>
+<h4 id="week-2-packingdataloader-scaling-law">Week 2 · 数据进训练的通路：packing/dataloader + scaling law + 阶段版图</h4>
+<ul>
+<li><strong>组里材料</strong>：周报里 <strong>midtrain loss 波峰浪谷 → best-fit packing 按长度排序</strong>那段；雷逸舒 <strong>Bucket Efficiency Scaling</strong> 节；问题地图 Chinchilla / DoReMi / RegMix / QuaDMix 四篇。</li>
+<li><strong>经典论文/书</strong>：精读 Hoffmann 2022《Chinchilla》+ Kaplan 2020《Scaling Laws》（只抓"参数-数据最优比"与"预算怎么分"）；精读 Xie 2023《DoReMi》；扫读 Krell 2021《Efficient Sequence Packing without Cross-contamination》。</li>
+<li><strong>怎么补</strong>：复述"固定 token 预算下减配低效桶/回填高效桶为何提效"；把 packing loss 波浪画成"现象→反查→根因"定位链。</li>
+<li><strong>验收</strong>：给一条"加数学数据、中文掉点"的现象，能列出"配比？packing？评估口径？"的排查顺序。</li>
+</ul>
+<h4 id="week-3-rope-attention-sink-nolima">Week 3 · 长文与注意力：RoPE 外推 + attention sink + 稀疏注意力 + 多跳/Nolima</h4>
+<ul>
+<li><strong>组里材料</strong>：<strong>Nolima 专项排查</strong>、<strong>长文 Ladder</strong>、gated-attn 的 attention-mass 分桶分析；问题地图 A6。</li>
+<li><strong>经典论文/书</strong>：精读 Su 2021《RoFormer/RoPE》+ Chen 2023《Position Interpolation》/ Peng 2023《YaRN》；精读 Xiao 2023《StreamingLLM》（attention sink）；扫读 Longformer / BigBird / DeepSeek《Native Sparse Attention》；背景读 NoLiMa 论文（地图长文评测批已有）。</li>
+<li><strong>怎么补</strong>：用"同一份长文数据训 Llama 涨、训目标自研模型不涨"的结论，练"把不涨归因到模型/训练侧而非数据侧"。</li>
+<li><strong>验收</strong>：能解释"为什么去字面的 Nolima 检索最难"；长文不涨时能判断"先怀疑数据还是先怀疑 RoPE/sink"。</li>
+</ul>
+<h4 id="week-4-moe">Week 4 · MoE + 归一化/优化器"内科" + 评估机理</h4>
+<ul>
+<li><strong>组里材料</strong>：<strong>RMSNorm 内科可视化</strong>、ScalingLadder 的 LoopLM/稀疏节；问题地图 <strong>A11 架构×数据耦合面</strong>（本就为"架构作数据邻接知识"写）。</li>
+<li><strong>经典论文/书</strong>：精读 Fedus 2021《Switch Transformer》+ Zoph 2022《ST-MoE》（专家数/激活/负载均衡，MoE 改写数据预算）；扫读 Zhang &amp; Sennrich 2019《RMSNorm》、Xiong 2020《Pre-LN vs Post-LN》、Muon（Keller Jordan 2024）；评估机理复用地图里 DCLM(Li 2024) / OLMES(Gu 2024)。</li>
+<li><strong>怎么补</strong>：对着 RMSNorm 内科图读出"哪些 token 坍缩、Muon 为何更干净"；给 A11 五个耦合点各配一个"如何改变我的数据决策"的例子。</li>
+<li><strong>验收</strong>：能答"为什么 MoE 下不能直接套 Chinchilla 配 token"；能判断一份 &lt;1pp 的评测差异是不是噪声、值不值得改数据。</li>
+</ul>
+<h3 id="133">13.3 贯穿全程的三条纪律</h3>
+<ol>
+<li><strong>每个概念只问一句</strong>：它会不会让我把"其实是模型/工程的问题"误判成"数据的问题"？能答上就够，不追推导/复现。</li>
+<li><strong>优先读组里 case，再读经典</strong>：经典给框架，组里 case 给"定位手感"，后者更值钱。</li>
+<li><strong>每周产出一页小结</strong>（现象 → 机理 → 对我的数据决策的影响），四周攒成你自己的"架构邻接知识卡"。</li>
+</ol>
+<h2 id="part-14">Part 14. 看懂团队周报所需的全景知识与精读清单（按知识簇）<span class="sup">补充</span></h2>
+<div class="part-intro"><span class="pi-tag">本节导语</span><strong>把论文地图直接对接到日常业务周报。</strong>大团队周报往往同时滚动后训练数据、预训练结构、Agent 轨迹、深度检索、多模态、评测体系和训练工程 7 条线。本节按知识簇给出「最小够用」精读清单与 4 本垫底书——不用一次啃完，拿周报当考卷，哪块看不懂再按簇补课。</div>
+<blockquote>
+<p>目标：<strong>读懂团队周报（如《20260923》）里的全部内容</strong>——文本评估 / 数据优化 / ScalingLadder / 多模 / Visual Coding / 创意写作。
+判断"看懂"的标准始终是：<em>能判断某个现象的问题出在数据、模型还是工程</em>，不要求会复现。
+与前面的关系：<strong>Part 10 是后训练主线、Part 13 是架构邻接</strong>，两者已覆盖簇 A、B 的大部分精读；本部分把<strong>其余簇（Agent/RL、检索、多模、评测、工程）补齐</strong>，凑成"看懂全组周报"的全景。
+每簇固定三段：<strong>覆盖周报哪些内容 → 精读论文 → 书/课</strong>。</p>
+</blockquote>
+<h3 id="14a">14.A 后训练与数据策略主线</h3>
+<ul>
+<li><strong>覆盖</strong>：agent 评估、NL2Repo / Vibe Coding / ProgramBench 轨迹、标签体系、稀缺桶 Repeat、后训练数据优化。</li>
+<li><strong>精读论文</strong>：直接用本文件 <a href="#part-10">Part 10</a> 的十篇；数据侧用《<a href="LLM-Data-Strategy-Problem-Map.html">LLM 数据策略问题地图</a>》的 FineWeb / DCLM / Chinchilla / DoReMi / QuaDMix / SemDeDup。</li>
+<li><strong>书/课</strong>：Karpathy《Neural Networks: Zero to Hero》。</li>
+</ul>
+<h3 id="14b-scalingladder">14.B 预训练结构与机理（🪜ScalingLadder，门槛最高）</h3>
+<ul>
+<li><strong>覆盖</strong>：LoopLM、mHC、Head-wise Gated Attention、稀疏注意力长文、RMSNorm 内科、Nolima、长文扩展。</li>
+<li><strong>精读论文</strong>：<ul>
+<li>结构基础：Vaswani 2017；RMSNorm(Zhang &amp; Sennrich 2019)；Pre-LN(Xiong 2020)</li>
+<li>长文：RoPE(Su 2021) → Position Interpolation(Chen 2023) → YaRN(Peng 2023)；attention sink / StreamingLLM(Xiao 2023)；Longformer / BigBird、DeepSeek NSA(2025)</li>
+<li>MoE：Switch Transformer(Fedus 2021)、ST-MoE(Zoph 2022)、DeepSeekMoE(2024)</li>
+<li>循环/递归深度：Universal Transformers(Dehghani 2018)、Mixture-of-Recursions(2507.10524)、Ouro Looped LM(2510.25741)（后两篇本文件附录已有解读）</li>
+<li>超参 / scaling：Kaplan 2020、Chinchilla(Hoffmann 2022)、muP / Tensor Programs V(Yang 2022)、Lourie 2510.02721（周报引用）</li>
+<li>优化器：Adam(Kingma 2014)、Muon(Keller Jordan 2024)；检索缺陷：NoLiMa(2025)</li>
+</ul>
+</li>
+<li><strong>书</strong>：《动手学深度学习》(D2L)。详细补课节奏见 <a href="#part-13-4">Part 13</a>。</li>
+</ul>
+<h3 id="14c-agent-rl">14.C Agent / RL 环境与轨迹</h3>
+<ul>
+<li><strong>覆盖</strong>：DeltaTrace RSI、GUI / Long-Horizon CUA / phone agent、game-dev / Open Design harness、悬空 tool call。</li>
+<li><strong>精读论文</strong>：ReAct(Yao 2022)、Reflexion(Shinn 2023)、Toolformer(Schick 2023)、STaR(Zelikman 2022)、Self-Refine(Madaan 2023)；环境：SWE-bench(Jimenez 2023)、OSWorld(2024)、WindowsAgentArena(2024)；RL：PPO(Schulman 2017)、GRPO(DeepSeekMath 2024)。</li>
+<li><strong>书/课</strong>：Sutton &amp; Barto《Reinforcement Learning: An Introduction》；OpenAI《Spinning Up in Deep RL》。</li>
+</ul>
+<h3 id="14d">14.D 检索与深度研究</h3>
+<ul>
+<li><strong>覆盖</strong>：deep search / deep research、multi-model deep search。</li>
+<li><strong>精读论文</strong>：RAG(Lewis 2020)、Self-RAG(Asai 2023)、WebGPT(Nakano 2021)、Search-o1(2025)；多模检索读 mRAG 综述。</li>
+</ul>
+<h3 id="14e">14.E 多模基础</h3>
+<ul>
+<li><strong>覆盖</strong>：多模评估、多模标签体系、多模理科蒸馏（思维链压缩）。</li>
+<li><strong>精读论文</strong>：CLIP(Radford 2021)、ViT(Dosovitskiy 2020)、Flamingo(Alayrac 2022)、LLaVA(Liu 2023)、Qwen-VL(2023)。</li>
+</ul>
+<h3 id="14f">14.F 评测方法论</h3>
+<ul>
+<li><strong>覆盖</strong>：Webdev Arena（Bradley-Terry / Elo）、in-house benchmark、美学 Rubric、人机一致性。</li>
+<li><strong>精读论文</strong>：Chatbot Arena / Bradley-Terry(Chiang 2024)、MT-Bench &amp; LLM-as-judge(Zheng 2023)、DCLM(Li 2024)、OLMES(Gu 2024)。</li>
+</ul>
+<h3 id="14g">14.G 数据 / 训练工程</h3>
+<ul>
+<li><strong>覆盖</strong>：数据流管线接入、packing、Compaction 格式、tokenizer、评测追踪框架重构。</li>
+<li><strong>精读 / 资料</strong>：Megatron-LM(Shoeybi 2019)、ZeRO(Rajbhandari 2019)、FlashAttention(Dao 2022)、Efficient Sequence Packing(Krell 2021)；tokenizer 用 minbpe + Sennrich 2016（见 <a href="#part-13-4">Part 13</a> Week 1）。</li>
+</ul>
+<h3 id="14h-4">14.H 精读"书"最短清单（4 本垫底）</h3>
+<ol>
+<li><strong>《动手学深度学习》(D2L, 李沐)</strong> — 深度学习与 Transformer 基础，按需查。</li>
+<li><strong>Sutton &amp; Barto《Reinforcement Learning: An Introduction》</strong> — RLVR / PPO / GRPO / RSI 的地基。</li>
+<li><strong>Jurafsky &amp; Martin《Speech and Language Processing》(3rd, 免费草稿)</strong> — NLP / 语言模型基础。</li>
+<li><strong>Karpathy《Neural Networks: Zero to Hero》(视频 + 代码)</strong> — 从零手搓 GPT 与 tokenizer。</li>
+</ol>
+<h3 id="14i">14.I 读法（别一次性啃完全部）</h3>
+<ol>
+<li><strong>先读主线</strong>：本文件 Part 10 十篇 + 《数据策略问题地图》，直接吃掉周报里"评估 / 数据 / 配比 / RLVR"约一半内容。</li>
+<li><strong>再按需选一簇深挖</strong>：做数据策略 A→G→B；想懂结构 B；做 agent C。</li>
+<li><strong>拿周报当考卷</strong>：每读完一簇，回周报对应小节自测能否读懂图与结论——<strong>看懂 = 能判断问题出在数据、模型还是工程</strong>。</li>
+</ol>
+<h2 id="_2">附录. 已有解读镜像索引</h2>
+<p>已跑完的解读页，主线部分已就地挂在各小节标题下（以 <code>&gt; 解读：</code> 开头的那一行），共 21 个小节 / 23 条链接，覆盖 §2.1–§9.4。括号里的「映照 x.x」是解读质量评分，满分 10；低于 7.5 的（GPT-3 7.4、T5 7.4、InstructGPT 6.8、Constitutional AI 7.3、Chinchilla 6.8）可以少花时间在解读页上，直接读原文。</p>
+<p>索引来源：<a href="mirrors/llm-posttraining-reading-map-index.html">LLM Post-Training 阅读地图 · 解读总索引 ↗</a>。该页头部写「共 27 篇」，实际条目 26 条，其中 23 条落在本主线内。</p>
+<p><strong>尚无解读镜像的小节</strong>：§4.2 Alpaca、§4.5 数据集实践、§7.3 偏好优化家族（IPO/KTO/ORPO/SimPO）、§9.1 RLVR 概念、§9.5–§9.7（目标差异 / Test-time Compute / Survey）。</p>
+<p><strong>不在本主线内</strong>（架构与参数扩展路线，属于预训练侧，与后训练正交，放这里备查）</p>
+<ul>
+<li>Artetxe et al. — <em>Efficient Large Scale LM with Mixtures of Experts</em>（MoE，宽度扩展，arXiv:2112.10684）→ <a href="mirrors/2cb2fa77_mirror.html">解读镜像 ↗</a>（映照 8.7）</li>
+<li>MoR — <em>Mixture-of-Recursions</em>（深度复用，arXiv:2507.10524）→ <a href="mirrors/926c4417_mirror.html">解读镜像 ↗</a>（映照 8.3）</li>
+<li>Ouro — <em>Looped Language Models</em>（循环 Transformer，arXiv:2510.25741）→ <a href="mirrors/6346673e_mirror.html">解读镜像 ↗</a>（映照 8.4）</li>
+</ul>
+<p>这三篇改变的是 Base Model 的容量与算力分配方式，落在本文 <a href="#part-2-base-model">§2</a> 之前；它们不改变任何一种后训练数据形态，所以没有并入主线各章。</p>
+<p>所有论文解读镜像与深度版均已本地化保存至 <code>mirrors/</code> 目录，支持直接离线或通过 GitHub Pages 浏览。</p></main>
+</div>
+<a id="top" href="#" title="回到顶部">&#8593;</a>
+<script>
+const links=[...document.querySelectorAll('#toc a')];
+const heads=links.map(a=>document.getElementById(a.hash.slice(1))).filter(Boolean);
+const onScroll=()=>{let cur=null;for(const h of heads){if(h.getBoundingClientRect().top<120)cur=h;}
+links.forEach(a=>a.classList.toggle('on',cur&&a.hash==='#'+cur.id));};
+document.addEventListener('scroll',onScroll,{passive:true});onScroll();
+</script>
+</body></html>

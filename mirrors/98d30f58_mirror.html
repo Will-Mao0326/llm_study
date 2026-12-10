@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 穿针引线：大语言模型能否在近百万级token的'草堆'中追踪信息线索？</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 穿针引线：大语言模型能否在近百万级token的'草堆'中追踪信息线索？">
+<meta property="og:description" content="作者用一套精心设计的合成检索任务评测了17个前沿大模型在近百万token上下文中追踪单/多条信息线索的能力，发现模型出人意料地'线程安全'（能同时追多条线索而不掉链子），但真正能可靠使用的'有效上下文'远小于官方宣称的上限，并揭示了不同分词器token计数不可直接比较这一常被忽视的问题。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者用一套精心设计的合成检索任务评测了17个前沿大模型在近百万token上下文中追踪单/多条信息线索的能力，发现模型出人意料地'线程安全'（能同时追多条线索而不掉链子），但真正能可靠使用的'有效上下文'远小于官方宣称的上限，并揭示了不同分词器token计数不可直接比较这一常被忽视的问题。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">穿针引线：大语言模型能否在近百万级token的'草堆'中追踪信息线索？</div>
+  <div class="hero-meta">Jonathan Roberts (剑桥大学), Kai Han (香港大学), Samuel Albanie | ICLR 2025 会议论文 (arXiv:2411.05000v2)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/大语言模型评测基准）</span>
+    <span class="tag">长上下文</span> <span class="tag">大语言模型</span> <span class="tag">检索评测</span> <span class="tag">needle threading</span> <span class="tag">分词器</span> <span class="tag">有效上下文</span>
+  </div>
+  <div class="hero-sentence">作者用一套精心设计的合成检索任务评测了17个前沿大模型在近百万token上下文中追踪单/多条信息线索的能力，发现模型出人意料地'线程安全'（能同时追多条线索而不掉链子），但真正能可靠使用的'有效上下文'远小于官方宣称的上限，并揭示了不同分词器token计数不可直接比较这一常被忽视的问题。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2411.05000" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 10 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：模型能装下多少书，不等于能读懂多少书
+            </h3>
+            <div class="section-content"><p>近几年大模型的上下文窗口（一次能处理的最大token数）增长得非常快。为了让读者对这个数字有直观感受，作者做了一个有趣的对比：经典小说《白鲸记》用 LLaMA 3.1 分词器测量大约是 30 万 token，而 Gemini 1.5 Pro 宣称能处理 200 万 token——<strong>换句话说，Gemini 1.5 Pro 的上下文窗口足够装下将近 5 本《白鲸记》</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>如上图所示，作者把主流大模型的上下文长度和经典文学作品放在同一把尺子上比较。大多数书籍、甚至整套书系列的 token 数，都比最长的模型上下文窗口要小。这说明模型在&#x27;容量&#x27;上已经足够惊人。</p>
+<p>但问题来了：<strong>能装下，不代表能用好。</strong> 直觉上，你可以把一整柜子文件塞进一个房间，但真要你从中快速找出散落在几十份文件里的关键信息，就完全是另一回事了。现实世界里的很多任务正是这样——法律文书检索、学术研究、理解税务框架、破案解谜，这些决策所依赖的信息往往散落在大量互不相关、格式各异的文档中，中间还夹杂着大量无关内容。长上下文模型看起来天生适合这类复杂的信息检索与推理任务。</p>
+<p>然而，模型上下文能力的发展速度，已经远远超过了我们对&#x27;它到底用得好不好&#x27;的理解。作者明确指出现有评测基准存在<strong>三个不足</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>性能饱和</strong>：很多基准基于经典的&#x27;大海捞针&#x27;（needle in a haystack）测试，任务太简单，前沿模型轻松拿到满分或接近满分，几乎没有区分度，学不到有用的东西。</li>
+<li><strong>上下文长度受限</strong>：大多数长上下文基准只测到 10 万 token 以下，比前沿模型的实际上限低了整整一个数量级。</li>
+<li><strong>缺乏细粒度结论</strong>：由于使用真实文档或把多个任务糅合成一个总分，除了&#x27;上下文越长表现越差&#x27;这个宏观趋势外，很难分离出具体的规律。</li>
+</ol>
+<p>正因为如此，作者认为有必要设计一套足够有挑战性、能逼近前沿模型极限的实验。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">上下文窗口的'容量'和'有效使用能力'是两回事——能装下不代表能读懂</span> | <span class="highlight-tag">现有长上下文基准存在性能饱和、长度受限、结论粗糙三大不足</span> | <span class="highlight-tag">作者的实验最长测到 900k（Gemini 1.5）token，远超一般基准的 10 万级别</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">《白鲸记》约 30 万 token（LLaMA 3.1 分词器测量）</span> | <span class="data-tag">Gemini 1.5 Pro 宣称上下文窗口 200 万 token，可装下约 5 本《白鲸记》</span> | <span class="data-tag">多数现有基准只测到 <100k token，比前沿模型上限低一个数量级</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点：五项明确的贡献
+            </h3>
+            <div class="section-content"><p>作者在论文中清晰地列出了五点核心贡献，方便读者快速抓住这项工作的价值所在：</p>
+<ol class="md-list" start="1">
+<li><strong>提出全新的&#x27;穿线&#x27;（threading）与&#x27;多线程&#x27;（multi-threading）检索任务</strong>，并在 17 个主流大模型上进行评测。这两个任务需要模型沿着一条由多个相互链接的信息片段组成的&#x27;线索&#x27;一路追踪到终点，比传统的单步检索难得多。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>对于简单的针检索任务，发现上下文越长性能越差</strong>；但令人意外的是，同时检索多根&#x27;针&#x27;（增加针的数量）对较强模型的影响相对有限。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>发现前沿大模型出人意料地&#x27;线程安全&#x27;（thread-safe）</strong>——它们追踪线索的表现，几乎不受同时进行的其他并发查询影响。这个&#x27;线程安全&#x27;的说法借用自计算机编程中的概念（指多个任务同时执行时不会互相干扰）。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>对比了不同模型的分词器，揭示了 token 计数存在显著差异</strong>。这个发现具有普遍的方法论意义：大家习惯用 token 数来比较模型，但这个比较其实并不公平。</li>
+</ol>
+<ol class="md-list" start="5">
+<li><strong>提出一个任务专属、可配置、与模型无关的&#x27;有效上下文长度&#x27;指标</strong>，用来衡量模型真正能可靠工作的上下文大小。</li>
+</ol>
+<p>本质上，这篇论文既是一套新的、更难的评测基准，也提供了两个具有普遍参考价值的方法论洞见（分词器差异和有效上下文指标）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">首次系统性地提出'穿线'和'多线程'这类多步链式检索任务</span> | <span class="highlight-tag">'线程安全'是最反直觉的发现：同时追多条线索几乎不掉链子</span> | <span class="highlight-tag">两个方法论贡献：分词器不可直接比较、有效上下文长度指标</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">共评测 17 个前沿大模型</span> | <span class="data-tag">涵盖 GPT-4、Gemini 1.0/1.5、Claude 3/3.5、Reka、Jamba 1.5、Mistral、LLaMA 3.1 等系列</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                任务设计与实验方法：用随机UUID搭建可控的'草堆'
+            </h3>
+            <div class="section-content"><p>作者选择用<strong>合成数据</strong>而非真实文档来做实验，这背后有三个考量：(1) 避免昂贵的问答标注工作；(2) 保证数据高质量、无噪声；(3) 能够精细控制序列长度等参数，从而直接调节任务难度。这种抽象设定几乎剥离了所有自然语言语义，让研究者能够把结论更紧密地和上下文窗口本身的参数联系起来。</p>
+<p>具体做法是：用序列化成字符串的 JSON 对象，里面装满随机 UUID 组成的键值对。每个 UUID 是一个唯一的 32 字符、128 位的字符串。整个 JSON 对象就是所谓的&#x27;草堆&#x27;（haystack），而要找的信息就是藏在里面的&#x27;针&#x27;（needle）。</p>
+<p>作者设计了一系列由易到难的任务，下图给出了每个任务的示意图：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p><strong>从简单到复杂，这些任务依次是：</strong></p>
+<ul class="md-list">
+<li><strong>单针（Single Needle）</strong>：最简单的入门任务，给一个指定的键，让模型返回对应的值。针被放在固定的深度位置上。</li>
+</ul>
+<ul class="md-list">
+<li><strong>多针（Multiple Needles）</strong>：一次要找 2 到 25 个键对应的值。有两种放置方式——&#x27;随机放置&#x27;（键随机采样）和&#x27;聚集放置&#x27;（先随机选一个键，后续的键都挨着它放）。聚集放置的灵感来自现实观察：查询相关的线索信息在真实应用中往往扎堆出现。</li>
+</ul>
+<ul class="md-list">
+<li><strong>条件针（Conditional Needles）</strong>：不再给具体的键，而是给一个条件——比如&#x27;找出所有键里含有特殊字符 * 或 &amp; 的对应值&#x27;。这更接近现实中&#x27;按某种规则筛选&#x27;的场景。</li>
+</ul>
+<ul class="md-list">
+<li><strong>穿线（Threading）</strong>：这是本文的核心创新。作者把一部分键值对改造成一条&#x27;链&#x27;——第一个键的值恰好等于第二个键，第二个键的值又等于第三个键……如此串成一条线索。给出起始键，模型要一路追踪到链条末端的最终值。线索最长可达 25 步，且有三种方向：<strong>向前</strong>（链条在草堆中位置越来越靠后）、<strong>向后</strong>（位置越来越靠前）、<strong>随机</strong>（任意方向）。</li>
+</ul>
+<ul class="md-list">
+<li><strong>多线程（Multi-Threading）</strong>：草堆里同时藏着多条线索，模型要同时追踪并给出每条线索的终值。</li>
+</ul>
+<ul class="md-list">
+<li><strong>分支穿线（Branched Threading）</strong>：在链条的每一步都设置多个分叉（分支因子 b 决定分叉数），只有一条是真正的延续，模型要找出最长那条线索的终值。</li>
+</ul>
+<p><strong>实验设置要点：</strong> 作者评测了 17 个模型（以闭源模型为主，也纳入部分开源模型作对比），全部采用零样本（zero-shot）设定。为了尽量保证结果可复现，使用贪心解码、固定随机种子、温度设为 0，让生成尽可能确定。草堆分为从 1k 到 630k token 共 12 种不同长度（以 LLaMA 3.1 token 计），大多数实验重复 5 次取平均（个别因 API 速率限制只能跑 1 次）。评测时用一个强模型（Gemini 1.5 Flash）先把输出解析成规范格式，再与标准答案做精确匹配。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用随机 UUID 键值对构建'草堆'，剥离语义以精确控制难度</span> | <span class="highlight-tag">六种任务由易到难：单针→多针→条件针→穿线→多线程→分支穿线</span> | <span class="highlight-tag">'穿线'是核心创新：把键值对串成链条，考验多步链式追踪能力</span> | <span class="highlight-tag">全部零样本、温度设0、贪心解码，最大化可复现性</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每个 UUID 是 32 字符、128 位的唯一字符串</span> | <span class="data-tag">草堆长度覆盖 1k 到 630k token 共 12 档</span> | <span class="data-tag">多针/条件针任务的针数量为 [1,2,3,4,5,10,15,20,25]</span> | <span class="data-tag">穿线长度最多 25 步，多数实验重复 5 次取平均</span></div>
+            <div class="sec-formulas"><div class="formula-item">贪心解码：w_{n+1} = argmax_{w∈V} P(w | w_1, w_2, ..., w_n)</div><div class="formula-item">草堆定义：H = {(K_i, V_i) | i ∈ {1,2,...,m}}</div><div class="formula-item">穿线构造：迭代替换 K_{jk} ← V_{j(k-1)}，形成链条</div></div>
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                关键实验结果：从简单到复杂的性能全景
+            </h3>
+            <div class="section-content"><p>下面按任务难度从低到高，系统梳理各任务的核心发现。总体而言有两条贯穿始终的主线：<strong>上下文越长，表现越差；任务越需要多步追踪，性能下滑越剧烈。</strong></p>
+<h4 class="md-h3">单针任务：简单，但长上下文仍会拖垮它</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig4.png" alt="Figure 4 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>在短上下文下，模型都能很好地完成这个简单任务。但大多数模型在长上下文下检索准确率会下降。这说明<strong>虽然模型能对上限长度的输入做推理，但大多数模型都有一个更小的&#x27;有效&#x27;上限，超过它就难以准确提取信息</strong>。GPT-4o 和 Jamba-1.5 Large 是显著例外，全程保持满分。从热力图还能看出，多数模型在上下文的中间位置准确率最低——这印证了 Liu 等人（2024）著名的&#x27;迷失在中间&#x27;（lost in the middle）现象。</p>
+<h4 class="md-h3">多针任务：难度更高，下滑更陡</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig5.png" alt="Figure 5 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>把任务升级为一次找多个键的值后，宏观趋势和单针类似（上下文越长越差），但因为难度更高，<strong>性能下滑更陡峭，好几个模型在接近上下文上限时准确率跌到 20% 以下</strong>。这意味着这个任务的有效上下文比单针任务更短。GPT-4o 依然接近满分。一个重要发现是：对于较强的模型，<strong>上下文长度对性能的影响远大于针的数量</strong>——换句话说，多找几根针不太要紧，草堆多大才是关键。针的放置位置（随机还是聚集）对多针检索几乎没有影响。</p>
+<h4 class="md-h3">条件针任务：聚集放置更好找</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig6.png" alt="Figure 6 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>条件针任务和多针结构相似，但整体趋势更严峻——短上下文处初始下滑更陡，长上下文处趋于平缓，导致总分更低。这里出现了一个清晰的规律：<strong>当相关键值对聚集在一起时，检索准确率明显高于随机分散放置的情况</strong>。而且在随机放置时，针的数量增加会明显拖累性能。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig7.png" alt="Figure 7 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>上图对比了多针（左）和条件针（右）的整体准确率随上下文长度的变化。</p>
+<h4 class="md-h3">穿线任务：真正的硬骨头，方向还很重要</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig9.png" alt="Figure 9 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>现在进入本文的核心——多步推理式检索。穿线任务的平均准确率显著低于前面的单步任务，反映了沿着链条一路追踪的额外难度。对许多模型（如 Gemini 1.5 Flash、Claude 3 Haiku）来说，长上下文下的准确率会跌到接近零。热力图揭示了两个清晰规律：</p>
+<ol class="md-list" start="1">
+<li><strong>性能同时随上下文长度和线索长度增加而下降</strong>——链越长、草堆越大，越难追踪。</li>
+<li><strong>线索的方向很重要</strong>。除了 Claude 3.5 Sonnet 是例外，所有模型在<strong>向前</strong>移动的线索上表现都明显好于<strong>向后</strong>移动的线索。直觉上，这可能和模型从左到右处理文本、更擅长顺着阅读方向追踪有关。</li>
+</ol>
+<h4 class="md-h3">多线程任务：最反直觉的&#x27;线程安全&#x27;发现</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig10.png" alt="Figure 10 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>多线程任务在穿线基础上增加了需要同时追踪的线索数量。有趣的是，2 条线索和 5 条线索的热力图没有明显差别，这说明<strong>在实验范围内，模型是&#x27;线程安全&#x27;的——同时追踪更多条线索并不会显著拖累性能</strong>。上图进一步说明这一点：Claude 3.5 Sonnet 一直追到 25 条线索都没有性能下降，GPT-4o 和 Gemini 1.5 Pro 只是缓慢下滑。这是全文最令人意外的发现——<strong>模型可以&#x27;一心多用&#x27;追多条线索，真正的瓶颈在于线索本身的长度和草堆的大小，而不是并发的数量</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig8.png" alt="Figure 8 (论文原图, 第7页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第7页)</figcaption>
+</figure></p>
+<p>上图给出穿线（左）和多线程（右）的整体准确率。</p>
+<h4 class="md-h3">综合排名：没有绝对赢家</h4>
+<p>作者把五个核心任务（单针、多针、条件针、穿线、多线程）的分数做等权平均，得到综合排名（论文表 1）。结果显示<strong>最佳模型取决于上下文大小</strong>：最短上下文下 GPT-4o 最好；从 2.5k 到 32k 区间 Claude 3.5 Sonnet 领先；而在更长的上下文下 Gemini 1.5 Pro 更胜一筹。总体而言，<strong>闭源模型全面优于开源模型</strong>。</p>
+<p>从表 1 的具体数据可以看到性能随上下文急剧衰减的趋势：以 Gemini 1.5 Flash 为例，在 1.2k 时综合准确率为 80.7%，到 630k 时降至 19.7%；GPT-4o 在 1.2k 时为 93.2%，128k 时降至 60.9%；Claude 3.5 Sonnet 在 1.2k 时高达 91.5%，但到 128k 已跌至 50.6%。（注：多数模型受 API 限制无法测到最长档，表中以&#x27;-&#x27;表示）</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两条贯穿主线：上下文越长越差，任务越需多步追踪下滑越剧烈</span> | <span class="highlight-tag">多数模型在上下文中间位置最易出错（'迷失在中间'现象再次得到印证）</span> | <span class="highlight-tag">对强模型而言，上下文长度的影响远大于针的数量</span> | <span class="highlight-tag">条件针任务中，聚集放置比随机放置更容易检索</span> | <span class="highlight-tag">穿线任务中，向前的线索普遍比向后的线索好追（Claude 3.5 Sonnet 例外）</span> | <span class="highlight-tag">最反直觉的发现：模型'线程安全'，同时追多条线索几乎不掉链子</span> | <span class="highlight-tag">没有绝对最强模型——最佳选择取决于上下文长度，闭源整体优于开源</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-4o 综合准确率：1.2k 时 93.2%，128k 时 60.9%</span> | <span class="data-tag">Claude 3.5 Sonnet：1.2k 时 91.5%，128k 时 50.6%</span> | <span class="data-tag">Gemini 1.5 Flash：1.2k 时 80.7%，630k 时 19.7%</span> | <span class="data-tag">Gemini 1.5 Pro：1.2k 时 87.7%，128k 时 65.2%</span> | <span class="data-tag">多针任务中部分模型接近上限时准确率跌破 20%</span> | <span class="data-tag">Claude 3.5 Sonnet 追踪到 25 条线索仍无性能下降</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                两大方法论发现：分词器差异与有效上下文长度
+            </h3>
+            <div class="section-content"><p>除了任务表现本身，作者还提炼出两个具有普遍方法论意义的发现——它们提醒整个领域该如何更公平地衡量和比较长上下文能力。</p>
+<h4 class="md-h3">发现一：不同分词器的 token 计数不能直接比较</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig3.png" alt="Figure 3 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>上下文上限通常用 token 数来报告，人们也习惯把它当作一个统一的、与模型无关的指标来比较不同模型。但作者的初步实验发现，不同分词器之间存在<strong>显著差异</strong>。</p>
+<p>具体来说：<strong>同样一对 UUID 键值，GPT-4o 大约用 50 个 token 来表示，而 Gemini 1.5 用 75 个 token</strong>。这个差距在长上下文下会被放大——<strong>Gemini 1.5 Flash 宣称的 100 万 token 上限，换算成 GPT-4o 的 token 大约只相当于 70 万</strong>。</p>
+<p>这个发现的意义在于：<strong>当你看到两个模型都宣称支持&#x27;100 万 token&#x27;时，它们实际能容纳的文本量可能相差很大</strong>。就像用不同的尺子量身高，一个用厘米一个用英寸，直接比数字毫无意义。正因如此，作者在后续的有效上下文指标中，特意改用与模型无关的&#x27;字符数&#x27;而非 token 数作为基准。</p>
+<h4 class="md-h3">发现二：有效上下文长度——模型真正能用的窗口有多大？</h4>
+<p>长上下文下性能普遍下降，意味着模型充分利用整个窗口的能力会随窗口增大而变弱。换句话说，<strong>存在一个上下文大小，超过它模型就无法有效地推理和检索了</strong>。作者据此提出一个&#x27;有效上下文长度&#x27;指标。</p>
+<p>做法是：对每个任务，沿着两个关键实验变量画一个密集的网格，插值出每个点的平均准确率，然后找出一条对应于<strong>阈值准确率（本文取 75%）</strong>的等高线。这条等高线就是&#x27;有效边界&#x27;（effective frontier），超过它检索就不再可靠。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig11.png" alt="Figure 11 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>上图展示了单针（左）和多针（右）任务的&#x27;有效上下文边界&#x27;等高线图。</p>
+<p>关键结论非常醒目：<strong>大多数模型的有效上下文长度远小于其宣称的上限</strong>。论文表 2 给出了具体数字（以千字符计，括号内为占宣称上限的比例）：</p>
+<ul class="md-list">
+<li><strong>Gemini 1.5 Pro</strong>：宣称上限约 247 万字符，但单针任务的有效上下文只有 31.5 万字符（<strong>仅 13%</strong>），条件针任务更低至 9%，穿线和多线程任务甚至是 <strong>0%</strong>。</li>
+<li><strong>Gemini 1.5 Flash</strong>：单针有效上下文 13.2 万字符（11%），条件针仅 4%。</li>
+<li><strong>Reka Core / Reka Flash</strong>：单针任务有效上下文仅 2%。</li>
+<li><strong>LLaMA 3.1 8b</strong>：单针任务有效上下文仅 7%。</li>
+</ul>
+<p>少数模型在特定任务上表现优异：GPT-4o、Jamba 1.5 Large、Claude 3 Sonnet 在单针和多针任务上能达到 100% 的有效比例。但<strong>几乎所有模型在穿线和多线程任务上的有效上下文都接近于 0%（5 步链条时）</strong>——这再次印证了多步链式追踪是长上下文的真正难关。</p>
+<p>本质上，这个指标戳破了&#x27;宣称的上下文上限&#x27;这个营销数字：<strong>它告诉你模型能吞下多少，却没告诉你它能真正消化多少。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同一对 UUID，GPT-4o 用约 50 个 token，Gemini 1.5 用 75 个——分词粒度差异显著</span> | <span class="highlight-tag">Gemini 1.5 Flash 宣称的 100 万 token ≈ GPT-4o 的 70 万 token，直接比较不公平</span> | <span class="highlight-tag">有效上下文指标以 75% 准确率等高线为'有效边界'，用字符数而非 token 数衡量</span> | <span class="highlight-tag">多数模型的有效上下文远小于宣称上限，穿线/多线程任务上普遍接近 0%</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-4o 每对 UUID 约 50 token，Gemini 1.5 约 75 token</span> | <span class="data-tag">Gemini 1.5 Flash 报告的 1M token ≈ 700k GPT-4o token</span> | <span class="data-tag">Gemini 1.5 Pro 单针有效上下文 315k 字符（占上限 13%）</span> | <span class="data-tag">Gemini 1.5 Flash 单针有效上下文 132k 字符（11%），条件针仅 4%</span> | <span class="data-tag">Reka Core/Flash 单针有效上下文仅 2%</span> | <span class="data-tag">GPT-4o、Jamba 1.5 Large、Claude 3 Sonnet 单针/多针可达 100% 有效比例</span> | <span class="data-tag">几乎所有模型在 5 步穿线/多线程任务上有效上下文为 0%</span></div>
+            <div class="sec-formulas"><div class="formula-item">有效上下文 = 在插值准确率网格上，准确率降至阈值（75%）处的等高线所对应的最大上下文规模</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                自然语言消融实验：用《罗马帝国衰亡史》检验真实相关性
+            </h3>
+            <div class="section-content"><p>合成的 UUID 实验虽然可控，但难免让人质疑：这些抽象结论在真实文本中还成立吗？为回答这个问题，作者做了一组自然语言消融实验，作为更贴近真实应用的类比。</p>
+<p><strong>做法：</strong> 作者从爱德华·吉本的《罗马帝国衰亡史》中取出句子，作为 UUID 键值对的替代物。他们用 o1-preview 模型生成了一批看似合理但纯属虚构的罗马事件（即原文中没有的事件），再用这些事件构造出一条条由相互链接的句子组成的&#x27;线索&#x27;，形如&#x27;……事件A随后发生了事件B。&#x27;、&#x27;……事件B随后发生了事件C。&#x27;，并把这些句子插入原文替换掉部分内容。然后在 1k 到 630k token 的草堆上评测穿线任务，线索长度 2 到 25 步。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig12.png" alt="Figure 12 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p><strong>穿线任务的结论在自然文本中基本成立。</strong> 和抽象设定一样，追踪自然语言文本中的线索对模型来说依然很难，长上下文下同样表现更差。值得注意的是，<strong>向前移动线索的偏好在自然文本设定下更加明显——几乎没有一条向后移动的线索能被正确检索出来</strong>。这可能是因为自然语言本身就有强烈的时间/因果方向性，进一步强化了模型顺着阅读方向追踪的倾向。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig13.png" alt="Figure 13 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p><strong>但多线程任务的结论出现了微妙的分歧。</strong> 这里必须格外注意——与穿线任务不同，多线程任务在自然语言设定下的表现与合成设定<strong>并不一致</strong>。作者明确指出：&quot;这个多线程任务在自然语言设定下对模型来说困难得多&quot;。而且当需要检索的多条线索全部向前或全部随机方向时，任务也变得很有挑战性。</p>
+<p><strong>因此，多线程的结论是&#x27;微妙的&#x27;（nuanced）：合成设定下表现强劲，自然文本设定下则明显更弱。</strong> 这提醒我们不能把合成实验里那个漂亮的&#x27;线程安全&#x27;结论直接照搬到真实场景——在真实文本这种更复杂、更有语义干扰的环境里，模型同时追多条线索的能力会打折扣。这正是消融实验的价值：它既验证了大部分结论的稳健性，也诚实地暴露了合成设定可能高估某些能力的风险。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用《罗马帝国衰亡史》+虚构罗马事件构造自然语言线索，检验真实相关性</span> | <span class="highlight-tag">穿线任务结论在自然文本中基本成立，且向前偏好更明显——向后线索几乎全错</span> | <span class="highlight-tag">多线程任务结论出现分歧：合成设定强、自然文本设定明显更困难，结论是'微妙的'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自然语言实验草堆范围 1k 到 630k token，线索长度 2-25 步</span> | <span class="data-tag">多线程自然文本实验：每点为 5 次重复的平均，20k token 草堆中追踪长度为 3 的随机方向线索</span> | <span class="data-tag">自然文本设定下几乎无向后线索被正确检索</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论、局限与影响：宣称的容量之外，我们还需要知道什么
+            </h3>
+            <div class="section-content"><p>作者在 17 个模型上系统评测了从单针到多线程的全套检索任务，所有实验都在&#x27;干扰文本与相关文本同分布&#x27;的草堆上进行。通过合成构造草堆，他们能精细控制各个独立变量，从而分解出影响性能的关键因素。最终提炼出以下核心 takeaways：</p>
+<ol class="md-list" start="1">
+<li><strong>在长上下文下，前沿大模型的检索精度会向上下文中间位置下降</strong>（&#x27;迷失在中间&#x27;）。</li>
+<li><strong>聚集放置针</strong>：在检索特定针时几乎没影响，但在检索所有满足条件的针时能明显提升性能。</li>
+<li><strong>多数模型在向前追踪线索时准确率更高</strong>，向后线索明显更难。</li>
+<li><strong>模型展现出同时追踪多条线索的熟练能力</strong>（在合成设定下&#x27;线程安全&#x27;）。</li>
+</ol>
+<p>在揭示了分词器之间的显著差异、并观察到长草堆上性能变差之后，作者提出了一个基于等高线、任务专属、与分词方式无关的<strong>有效上下文长度指标</strong>——它定义了在给定任务设定下，模型还能有效工作的最大上下文规模。</p>
+<p><strong>这项工作的意义：</strong> 相比大多数只给出粗糙宏观趋势的长上下文基准，本文走得更远，能够分解出具体变量的影响。对使用者而言，最重要的实践启示是——<strong>不要被模型宣称的百万级 token 上限迷惑</strong>。真正决定它在你的任务上表现如何的，是那个小得多的&#x27;有效上下文&#x27;，而且这个有效值在多步推理任务上可能急剧缩水到接近于零。</p>
+<p><strong>局限性：</strong></p>
+<ul class="md-list">
+<li>实验以合成的 UUID 键值对为主，抽象设定虽然可控，却剥离了大部分自然语言语义；自然语言消融实验已经显示某些结论（如多线程）在真实文本中会变化。</li>
+<li>受 API 速率限制，部分模型无法测到其宣称的最长上下文，也有实验只能重复 1 次，结果的统计稳健性受限。</li>
+<li>评测的模型是特定时间点的版本，模型迭代很快，具体数字会随版本变化。</li>
+<li>使用零样本、简单提示、不做思维链引导——如果换成更精细的提示策略或推理引导，结果可能不同。</li>
+</ul>
+<p><strong>后续方向：</strong> 作者公开了代码和长上下文实验数据，希望推动社区对长上下文理解能力的进一步研究。一个自然的延伸是：探索能提升&#x27;有效上下文&#x27;的架构或训练方法，缩小&#x27;宣称容量&#x27;与&#x27;实际可用容量&#x27;之间的差距。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四条核心 takeaways：迷失在中间、聚集有条件下有益、向前线索更易、合成设定下线程安全</span> | <span class="highlight-tag">实践启示：别被百万级 token 上限迷惑，真正重要的是小得多的'有效上下文'</span> | <span class="highlight-tag">有效上下文在多步推理任务上可能急剧缩水到接近零</span> | <span class="highlight-tag">作者公开代码与数据，推动长上下文研究</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">共评测 17 个 LLM，草堆最长测到 630k token（约 900k Gemini token）</span> | <span class="data-tag">部分模型受 API 限制无法测到宣称上限，个别实验仅重复 1 次</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                完整实验数据：从满分到崩盘的真实图景
+            </h3>
+            <div class="section-content"><p>前面我们讲了任务设计和主要趋势，现在让我们直接翻开论文附录里的完整数据表，看看这些模型在不同上下文长度下究竟表现如何。这些数字比任何总结都更能说明问题。</p>
+<h4 class="md-h3">单针任务：简单检索几乎人人满分</h4>
+<p>先看最简单的<strong>单针（Single Needle）</strong>任务——就是在一个大字典里找出一个指定钥匙对应的值。这基本上是所有任务里最容易的。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig17.png" alt="Figure 17 (论文原图, 第17页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 17 (论文原图, 第17页)</figcaption>
+</figure></p>
+<p>从Table 3的数据可以看到，在短上下文（1.2k到20k token）下，几乎所有模型都是<strong>100%满分</strong>。真正的分水岭出现在长上下文区间：</p>
+<ul class="md-list">
+<li><strong>Gemini 1.5 Pro</strong>：在250k时降到76.4%，500k时只剩45.5%，到630k只有30.9%。</li>
+<li><strong>Gemini 1.5 Flash</strong>：500k处骤降到34.5%。</li>
+<li>一个有趣的异常：<strong>Mistral Nemo</strong>在20k处突然从100%崩到12.7%，说明它的实际可用长度非常有限。</li>
+</ul>
+<p>换句话说，<strong>即便是最简单的检索任务，模型一旦逼近其宣称的上下文上限，准确率就会断崖式下跌</strong>。</p>
+<h4 class="md-h3">多针任务：同时找多个值，压力陡增</h4>
+<p><strong>多针（Multiple Needles）</strong>要求同时检索多个键值对。Table 4显示，这里模型之间的差距被拉大了：</p>
+<ul class="md-list">
+<li><strong>GPT-4o</strong>表现最稳，在128k处还能保持99.8%。</li>
+<li><strong>Jamba 1.5 Mini</strong>则明显吃力，1.2k处就只有71.9%，128k处跌到13.5%。</li>
+<li><strong>LLaMA 3.1 405b</strong>出现一个反常现象：在1.2k处只有16.7%，反而在10k处升到98.6%——这提示某些模型在极短上下文里可能有格式或解析上的问题。</li>
+</ul>
+<h4 class="md-h3">条件针任务：加了&#x27;筛选&#x27;条件后更难</h4>
+<p><strong>条件针（Conditional Needles）</strong>要求模型只提取那些键中包含某个特定字符的值——多了一步筛选判断。Table 5显示性能进一步分化：</p>
+<ul class="md-list">
+<li><strong>Claude 3 Sonnet</strong>的表现尤其能说明问题：短上下文接近满分，但到20k就跌到16.1%，64k直接归零。</li>
+<li><strong>GPT-4o</strong>依然稳健，128k处保持82.3%。</li>
+</ul>
+<h4 class="md-h3">穿线与多线程：难度的天花板</h4>
+<p>最能体现模型极限的是<strong>穿线（Threading）</strong>任务——要求模型沿着一条&#x27;钥匙→值（又是另一把钥匙）→值……&#x27;的链条一路追到底。这本质上是要求模型做多跳推理。</p>
+<p>Table 6的数据非常有代表性（1.2k处的成绩）：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>1.2k准确率</th>
+</tr></thead><tbody>
+<tr>
+<td>Claude 3.5 Sonnet</td>
+<td>78.3%</td>
+</tr>
+<tr>
+<td>GPT-4o</td>
+<td>75.0%</td>
+</tr>
+<tr>
+<td>LLaMA 3.1 405b</td>
+<td>75.0%</td>
+</tr>
+<tr>
+<td>Mistral Large</td>
+<td>68.9%</td>
+</tr>
+<tr>
+<td>Gemini 1.5 Pro</td>
+<td>57.8%</td>
+</tr>
+</tbody></table>
+<p>注意，<strong>这已经是最短、最容易的上下文条件了</strong>，最好的模型也只有约78%。随着上下文变长，成绩迅速滑落——Gemini 1.5 Pro到128k只剩23.3%，而弱一些的模型在32k左右就几乎全军覆没。</p>
+<p><strong>多线程（Multi-threading）</strong>任务要求同时追踪多条链条。Table 7显示了一个乍看矛盾的现象：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_fig18.png" alt="Figure 18 (论文原图, 第18页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 18 (论文原图, 第18页)</figcaption>
+</figure></p>
+<p>多线程的整体准确率甚至常常<strong>高于</strong>单线程穿线（例如Claude 3.5 Sonnet在1.2k处多线程90.1% vs 单线程78.3%）。这引出了本文最有意思的发现之一——<strong>线程安全性</strong>：模型可以并行追踪多条信息链而几乎不互相干扰。这就像一个熟练的调度员能同时盯着好几条流水线而不出错。</p>
+<p>从Figure 18可以直观看到，当并行追踪的线程数N从2增加到5时，性能并没有明显退化。这是一个反直觉但很实用的好消息。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">简单的单针检索也会在逼近上下文上限时断崖式下跌，Gemini 1.5 Pro在630k处只剩30.9%</span> | <span class="highlight-tag">任务复杂度越高（单针→多针→条件针→穿线），性能滑坡越快、越早</span> | <span class="highlight-tag">穿线任务即使在最短上下文下，最强模型也只有约78%准确率</span> | <span class="highlight-tag">前沿模型具有'线程安全'特性：并行追踪多条链条几乎不互相干扰</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Table 3：Gemini 1.5 Pro单针任务250k=76.4%、500k=45.5%、630k=30.9%</span> | <span class="data-tag">Table 6：穿线任务1.2k处，Claude 3.5 Sonnet=78.3%、GPT-4o=75.0%、LLaMA 3.1 405b=75.0%、Gemini 1.5 Pro=57.8%</span> | <span class="data-tag">Table 7：多线程1.2k处，Claude 3.5 Sonnet=90.1%、GPT-4o=90.9%、LLaMA 3.1 405b=91.6%</span> | <span class="data-tag">Mistral Nemo单针任务20k处从100%骤降至12.7%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                自然语言消融实验：合成结论在真实文本中还成立吗？
+            </h3>
+            <div class="section-content"><p>有人可能会质疑：你们用的都是一堆随机的UUID字符串（那种<code class="inline-code">9a159850-2f26-...</code>的乱码），这跟真实世界里读一本书、查一份文档差得太远了吧？合成任务上的结论，换成真实的自然语言还成立吗？</p>
+<p>这是个非常合理的担忧。为了回应它，作者做了一个<strong>自然语言消融实验</strong>——把穿线任务嵌入到真实文本中，具体用的是吉本的《罗马帝国衰亡史》这类长篇著作，让模型在真实的叙述文字里追踪信息链。</p>
+<h4 class="md-h3">方向性：往前走比往回找更容易</h4>
+<p>实验发现了一个清晰而有趣的规律：<strong>模型更擅长追踪&#x27;向前推进&#x27;的线程，而不是&#x27;向后回溯&#x27;的线程</strong>。</p>
+<p>直觉上这很好理解。语言模型是从左到右读文本的，当一条线索的下一环出现在当前位置的<strong>后面</strong>（更靠近文末），模型顺着阅读方向就能自然接上；但如果下一环藏在<strong>前面</strong>（已经读过的地方），模型就得&#x27;往回翻&#x27;，这对它来说明显更吃力。</p>
+<h4 class="md-h3">多线程在自然文本里：结论变得微妙</h4>
+<p>这里必须特别强调一个<strong>容易被误读的点</strong>。在合成的UUID设定下，我们前面看到多线程几乎不损害性能（线程安全）。但<strong>当把同样的多线程任务放进真实自然语言文本中时，情况变得明显更困难</strong>。</p>
+<p>换句话说，本文关于多线程的结论是<strong>微妙的（nuanced）</strong>，不能一概而论：</p>
+<ul class="md-list">
+<li>在<strong>合成设定</strong>下，模型能很好地并行追踪多条链条（线程安全）；</li>
+<li>但在<strong>自然语言设定</strong>下，这个多线程任务被证明<strong>要难得多</strong>。</li>
+</ul>
+<p>作者原文明确指出，自然文本里的多线程&#x27;proved much more challenging&#x27;。这提醒我们：合成基准上漂亮的&#x27;线程安全&#x27;结论，在真实应用场景中未必能完整保留。这恰恰是消融实验的价值所在——它既验证了方向性偏好这类结论的稳健性，也诚实地揭示了合成与真实之间的差距。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./98d30f58_img_0.png" alt="一张对比示意图，左侧展示大模型在合成UUID字典中平行追踪多条清晰彩色链条且互不干扰，右侧展示同样的多条链条隐藏在密集的历史书籍文字段落中，链条变得模糊交错难以分辨，直观表现合成设定简单而自然语言设定困难的对比" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧展示大模型在合成UUID字典中平行追踪多条清晰彩色链条且互不干扰，右侧展示同样的多条链条隐藏在密集的历史书籍文字段落中，链条变得模糊交错难以分辨，直观表现合成设定简单而自然语言设定困难的对比</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">自然语言消融用真实长篇文本（如《罗马帝国衰亡史》）验证合成结论</span> | <span class="highlight-tag">模型明显更擅长追踪'向前推进'的线程，回溯型线程更困难</span> | <span class="highlight-tag">关键修正：多线程在自然语言设定下比合成设定困难得多，结论是'微妙的'而非简单成立</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">自然文本单线程实验显示对前向线程的明显偏好（Figure 12）</span> | <span class="data-tag">自然文本多线程实验（Figure 13）表现明显弱于合成设定</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                结论、局限与研究意义
+            </h3>
+            <div class="section-content"><p>读完全文，我们可以把核心结论浓缩成几句话，同时也要清醒地看到这项研究的边界。</p>
+<h4 class="md-h3">三个核心takeaway</h4>
+<p><strong>第一，宣称的上下文长度 ≠ 实际可用长度。</strong> 很多模型标榜支持几十万甚至上百万token，但本文的实验反复证明：一旦真的把上下文填到接近上限，即便最简单的检索任务准确率也会崩。所以在实际部署时，不能盲目相信厂商标注的数字。</p>
+<p><strong>第二，任务复杂度是性能的关键杀手。</strong> 从单针到多针、条件针，再到穿线、多线程，每增加一层推理或筛选，性能就提前、加速滑坡。真实应用中若需要模型做多跳推理，务必谨慎评估。</p>
+<p><strong>第三，线程安全是个好消息，但别过度乐观。</strong> 前沿模型确实能在合成任务中并行追踪多条链条不打架，但这个能力在自然语言里会大打折扣。</p>
+<h4 class="md-h3">局限性：作者的诚实自省</h4>
+<p>作者在论文里坦率列出了几条局限：</p>
+<p><strong>1. 全部使用合成数据。</strong> 合成数据的好处很实在——完全可控、自动生成完美的标准答案。但坏处是它<strong>捕捉不到领域特定的行为差异</strong>。模型在某些真实数据分布上可能表现更好或更差，而纯合成任务看不出来。</p>
+<p><strong>2. 实验重复次数受成本限制。</strong> 这是一个非常现实的约束。对于最贵的模型（如Gemini 1.5 Pro、Claude 3.5 Sonnet），<strong>在一个任务上跑单次完整实验就可能花费数百美元</strong>（原文附录G明确提到&#x27;could cost hundreds of dollars&#x27;）。因此对这些昂贵模型，作者无法做大量重复，统计强度受限。</p>
+<p>从附录的重复次数表（Table 8-12）可以看到这种不均衡：便宜的Gemini 1.5 Flash基本每个设置都跑了5次重复，而昂贵或受限的模型（如LLaMA 3.1、Reka Core、多线程下的GPT-4o）很多设置只跑了1次。</p>
+<p><strong>3. API限制的三重掣肘。</strong> 除了成本，作者还受制于：</p>
+<ul class="md-list">
+<li><strong>上下文限制</strong>：有些模型（如Mistral）通过API只能提供有限的输入长度，无法测到接近其真实上限；</li>
+<li><strong>延迟</strong>：某些模型（如LLaMA 3.1）因服务器吞吐低或速率限制严格，无法大量重复实验。</li>
+</ul>
+<h4 class="md-h3">研究意义</h4>
+<p>尽管有这些局限，本文的价值依然突出。它提供了一套<strong>可控、可复现、有明确标准答案</strong>的长上下文评测方法，填补了此前基准的空白。更重要的是，它用扎实的数据戳破了&#x27;长上下文&#x27;的部分泡沫，为学界和工业界提供了一个更现实的能力坐标系——<strong>下次看到某个模型宣称支持百万token时，我们会多问一句：那有效的部分到底有多长？</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">宣称的上下文长度远大于实际可用的'有效上下文'</span> | <span class="highlight-tag">任务复杂度每增加一层，性能就提前且加速滑坡</span> | <span class="highlight-tag">线程安全在合成任务成立，但在自然语言中会大打折扣</span> | <span class="highlight-tag">全合成数据、成本导致重复次数受限、API限制是三大局限</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">最贵模型单次完整实验成本可达数百美元（原文附录G）</span> | <span class="data-tag">重复次数不均衡：Gemini 1.5 Flash多为5次，LLaMA 3.1及多线程GPT-4o多为1次（Table 8-12）</span> | <span class="data-tag">Mistral等模型因API上下文限制无法测到接近真实上限</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>宣称的上下文长度不等于实际可用长度：即便是最简单的单针检索任务，当输入填充到接近模型宣称的上限时，多数模型的准确率也会明显下滑，存在一个远小于官方数字的'有效上下文长度'。</li>
+<li>提出了全新的'穿线'（threading）与'多线程'（multi-threading）检索任务，要求模型沿着由多个相互链接的信息片段组成的线索一路追踪到终点，比传统单步针检索难度大得多。</li>
+<li>任务复杂度是性能的关键杀手：从单针到多线程，随着需要的多步追踪增多，性能下滑越剧烈；上下文越长、任务越复杂，退化越显著。</li>
+<li>揭示了'迷失在中间'现象：在长上下文下，前沿大模型的检索精度会向上下文中间位置下降。</li>
+<li>不同分词器的token计数不能直接比较，用token数作为跨模型统一指标会造成不公平——同一段文本在不同分词器下的token数存在显著差异（如《白鲸记》约30万token）。</li>
+<li>采用随机UUID键值对的合成数据构造可控'草堆'，剥离自然语言语义，从而将结论紧密联系到上下文窗口本身的参数，并通过《罗马帝国衰亡史》的自然语言消融实验验证合成结论在真实文本中依然成立。</li>
+<li>聚集放置针在检索特定针时几乎无影响，但在需要检索所有满足条件的针时会产生影响，说明放置分布与任务类型交互影响性能。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">评测规模大且系统：覆盖17个前沿大模型，任务从单针到多线程由简到繁，形成了完整的性能全景。</li>
+<li class="strength-item">合成数据设计巧妙，可精细控制序列长度等独立变量，能够分解出影响性能的关键因素，避免了昂贵标注和噪声干扰。</li>
+<li class="strength-item">方法论贡献突出：明确指出分词器差异导致token计数不可直接比较，以及'有效上下文'远小于宣称容量，对整个领域的公平评测具有普遍指导意义。</li>
+<li class="strength-item">同时进行自然语言消融实验（吉本《罗马帝国衰亡史》），增强了合成实验结论的外部有效性和现实说服力。</li>
+<li class="strength-item">提供完整的附录数据表，透明呈现从满分到崩盘的真实结果，便于复现和二次分析。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">合成的UUID任务几乎剥离了自然语言语义，虽然可控，但与真实文档理解（涉及语义推理、消歧、上下文关联）差距较大，检索能力不等于长文本理解能力。</li>
+<li class="weakness-item">实验均在'干扰文本与相关文本同分布'的草堆上进行，未充分考察分布不匹配、噪声混杂等更贴近真实部署的复杂场景。</li>
+<li class="weakness-item">任务本质仍偏向信息检索/追踪，未评测长上下文下的生成、总结、推理综合能力，结论的适用范围有限。</li>
+<li class="weakness-item">模型迭代极快，17个前沿模型的评测结果时效性有限，且部分闭源模型的内部机制无法解释性能差异的成因。</li>
+<li class="weakness-item">自然语言消融使用了虚构的罗马事件，验证虽有意义，但样本和文本类型相对单一，泛化到其他领域文本的证据仍不充分。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为实际部署提供警示：不能盲目相信厂商标注的上下文长度数字，应基于'有效上下文长度'评估模型能力。</li>
+<li class="question-item">呼吁行业建立更公平的长上下文评测标准，避免直接以token数跨模型比较，需考虑分词器差异。</li>
+<li class="question-item">为长上下文模型的架构改进指明方向：需重点解决'迷失在中间'及多步追踪时的性能退化问题。</li>
+<li class="question-item">穿线/多线程任务提供了一套可复用、可控的评测范式，有助于后续研究更细粒度地诊断模型的长上下文检索缺陷。</li>
+<li class="question-item">提醒下游应用（如RAG、长文档问答）设计者：在填充接近上限的上下文时需谨慎，可能需要分段或重排策略以缓解性能崩溃。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告结构清晰、语言通俗、完整性强，但存在两节任务描述冗余、核心指标（有效上下文长度）讲解不足、以及部分附录数字缺乏可核实出处的问题，需补充核心贡献并修正准确性风险。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.4 分</span>
+            <span class="iter-summary">报告清晰度和可读性优秀，类比生动、结构框架合理，但存在section_4与section_5严重内容重复的结构缺陷，以及有效上下文阈值（75%误作90%）、自然语言多线程结论等多处准确性问题，需在合并冗余章节和核查关键数据后方可定稿。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告内容完整、表述清晰、比喻生动且抓住了论文核心价值，但存在三组严重的章节重复导致结构冗余，且部分超出原文片段的精确数字有杜撰风险，合并重复章节并核实数据后可达优秀水平。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:52
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

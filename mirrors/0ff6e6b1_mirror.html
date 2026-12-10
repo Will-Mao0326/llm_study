@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | LongBench Pro：一个更真实、更全面的双语长上下文评测基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | LongBench Pro：一个更真实、更全面的双语长上下文评测基准">
+<meta property="og:description" content="作者构建了一个完全基于真实文档、覆盖英中双语和11大类任务的长上下文评测基准LongBench Pro，用人机协作方式高效产出1500道高质量难题，并对46个主流大模型做了系统评测，发现长上下文优化比堆参数更有效、模型的有效上下文远短于宣称长度、&quot;思考&quot;能力必须靠原生训练才管用。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者构建了一个完全基于真实文档、覆盖英中双语和11大类任务的长上下文评测基准LongBench Pro，用人机协作方式高效产出1500道高质量难题，并对46个主流大模型做了系统评测，发现长上下文优化比堆参数更有效、模型的有效上下文远短于宣称长度、&quot;思考&quot;能力必须靠原生训练才管用。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">LongBench Pro：一个更真实、更全面的双语长上下文评测基准</div>
+  <div class="hero-meta">Ziyang Chen, Xing Wu, Junlong Jia, Chaochen Gao, Qi Fu, Debing Zhang, Songlin Hu（中科院信工所、中国科学院大学、北京航空航天大学、小红书） | arXiv:2601.02872v1 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP基准评测）</span>
+    <span class="tag">长上下文</span> <span class="tag">大模型评测</span> <span class="tag">基准构建</span> <span class="tag">人机协作</span> <span class="tag">双语NLP</span>
+  </div>
+  <div class="hero-sentence">作者构建了一个完全基于真实文档、覆盖英中双语和11大类任务的长上下文评测基准LongBench Pro，用人机协作方式高效产出1500道高质量难题，并对46个主流大模型做了系统评测，发现长上下文优化比堆参数更有效、模型的有效上下文远短于宣称长度、"思考"能力必须靠原生训练才管用。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2601.02872" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 13 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：为什么现有基准不够用了
+            </h3>
+            <div class="section-content"><p>先说个大背景。这几年大模型的&quot;上下文窗口&quot;越拉越长，从几千个token一路涨到上百万token。这意味着模型理论上可以一口气读完一整个代码仓库、一份厚厚的法律文书、或者一大摞学术论文。<strong>能读进去这么多字，是模型的一大核心能力。</strong></p>
+<p>但问题来了：我们怎么知道模型是真的&quot;读懂&quot;了，还是只是&quot;读进去了&quot;？这就需要评测基准（benchmark）来当&quot;考卷&quot;。而作者发现，现有的考卷已经跟不上模型进化的速度了。</p>
+<p>现有的长上下文基准大体分两类，各有各的毛病：</p>
+<p><strong>第一类是合成基准</strong>（比如RULER、HELMET）。它们的做法是人工造题，比如在一大段无关文字里藏一根&quot;针&quot;（一句关键信息），然后问模型能不能找到。好处是能大规模、可控地生成，坏处是<strong>太假了</strong>——真实世界里读文档遇到的复杂情况，远比&quot;大海捞针&quot;复杂得多。</p>
+<p><strong>第二类是人工标注基准</strong>（比如LongBench v2）。它们用真实文档、真实任务，真实性没问题。但坏处是<strong>贵得吓人</strong>——当文档长到几十万token时，让专家一字一句读完再出题，成本和脑力消耗都高到难以规模化。而且像LongBench v2这样虽然用了纯自然文档，却只支持单一评测指标、只有英文单语言，维度还是太单一。</p>
+<p>换句话说，现有基准陷入了一个两难：<strong>要真实就贵得没法量产，要能量产就假得没法反映真实能力。</strong> 这个矛盾正是本文要解决的核心问题。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>上面这张图展示了当前最先进的长上下文模型在LongBench Pro上的表现。可以直观看到，即便是顶尖模型也远未&quot;满分&quot;，说明这个基准确实留出了足够的挑战空间。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">模型的上下文长度已扩展到百万token级别，评测基准的进化速度明显跟不上</span> | <span class="highlight-tag">合成基准太假（无法反映真实复杂度），人工标注基准太贵（无法规模化到极端长度）</span> | <span class="highlight-tag">现有真实文档基准（如LongBench v2）还存在指标单一、仅单语言的局限</span> | <span class="highlight-tag">核心矛盾：真实性与可扩展性难以兼得</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">上下文长度从几千token扩展到百万级别</span> | <span class="data-tag">LongBench v2为纯自然文档，但仅单一指标、仅英文单语言</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                LongBench Pro 的核心贡献与创新
+            </h3>
+            <div class="section-content"><p>面对上述难题，作者拿出了LongBench Pro。它的价值可以浓缩成三个字：<strong>真、全、省</strong>。</p>
+<p><strong>贡献一：一个真实且全面的双语基准。</strong> LongBench Pro包含1500道题，全部来自真实、自然存在的长文档（新闻、医学、科学、文学、法律、教育等各领域）。它覆盖英文和中文双语，有11个主类任务、25个子类任务，输入长度从8k一直到256k token。作者特别强调，它&quot;涵盖了现有所有基准所评估的全部长上下文能力维度&quot;。</p>
+<p><strong>贡献二：一套人机协作构建流程。</strong> 这是本文方法论上最大的创新。简单说就是：<strong>让模型来出题打草稿，让人类专家来把关验收。</strong> 模型负责大规模生成候选题目和参考答案，人类负责严格审核对错、过滤劣质样本、校准难度。这样既保住了质量（专家把关），又降低了成本（模型分担了最耗时的起草工作），突破了&quot;成本-质量&quot;的两难。</p>
+<p><strong>贡献三：对46个主流模型的系统分析。</strong> 作者用这个基准把当前几乎所有主流长上下文模型都测了一遍，得出了三个很有价值的发现（后面章节会详述）。</p>
+<p>那LongBench Pro跟现有基准到底差在哪？下面这张表做了对比：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>从原文的Table 1对比来看，关键差异在于<strong>多维度分类的细粒度</strong>。原文用三档符号区分：空白表示没有该维度分类，实心表示有细粒度分类，半实心表示有但粒度较粗。在&quot;上下文需求（Ctx-Req）&quot;、&quot;长度（Length）&quot;、&quot;难度（Difficulty）&quot;这三个维度上，<strong>LongBench Pro是表中唯一在三个维度都达到细粒度标准的基准</strong>（Ctx-Req≥2类、Length&gt;3档、Difficulty&gt;2档）。同时它是唯一一个&quot;完全自然文档 + 双语 + 11个任务 + 多样化指标&quot;全部兼备的基准。</p>
+<p>换句话说，别的基准往往只在某一两个方面做得细，而LongBench Pro在真实性、语言覆盖、任务数量、指标多样性、维度细粒度上全面领先。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三大贡献：真实全面的双语基准、人机协作构建流程、46个模型的系统分析</span> | <span class="highlight-tag">LongBench Pro是Table 1中唯一在Ctx-Req/Length/Difficulty三维都达到细粒度标准的基准</span> | <span class="highlight-tag">人机协作的核心思想：模型出题打草稿，人类专家把关验收，突破成本-质量两难</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">1500道题，英中双语，11个主类任务、25个子类任务</span> | <span class="data-tag">输入长度从8k到256k token</span> | <span class="data-tag">评测了46个主流长上下文模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                任务框架与分类体系：基准的骨架
+            </h3>
+            <div class="section-content"><p>一个好的考卷，题型设计是骨架。LongBench Pro用了一套<strong>两级任务分类体系</strong>，加上一个独立的&quot;上下文需求&quot;维度，来系统地刻画模型的长上下文能力。</p>
+<p><strong>第一层：11个主类任务。</strong> 作者把过去各种长上下文基准里的任务形式整合归纳成11大类，分别是：</p>
+<ul class="md-list">
+<li>T1 检索与排序</li>
+<li>T2 时序与结构重建</li>
+<li>T3 基于证据的问答</li>
+<li>T4 摘要与综合</li>
+<li>T5 归因与引用对齐</li>
+<li>T6 聚合与聚类</li>
+<li>T7 一致性与合规检查</li>
+<li>T8 结构化与数值推理</li>
+<li>T9 版本与代码差异分析</li>
+<li>T10 规则归纳与上下文学习</li>
+<li>T11 对话记忆与长程追踪</li>
+</ul>
+<p><strong>第二层：25个子类任务。</strong> 每个主类下面再细分。细分的关键依据就是下面这个独立维度——</p>
+<p><strong>上下文需求（Context Requirement）。</strong> 这是一个跟任务类型&quot;正交&quot;（互相独立）的维度，用来衡量模型解题时需要&quot;多全局地&quot;依赖整篇文档：</p>
+<ul class="md-list">
+<li><strong>Full（全局依赖）</strong>：解题需要把散落在文档多个遥远位置的证据整合起来，考验的是&quot;整合与推理&quot;能力。就像读完一整本小说才能回答&quot;主角性格如何变化&quot;。</li>
+<li><strong>Partial（局部依赖）</strong>：解题主要靠某个局部片段，考验的是&quot;定位与检索&quot;能力。就像翻到某一页找一个具体数字。</li>
+</ul>
+<p>把11个主类和这两种上下文需求交叉组合，就得到了25个子类任务。每个子类还配有专门的评测指标（下表列出）。</p>
+<p>以下是原文Table 2的任务定义（节选核心内容）：</p>
+<table class="md-table"><thead><tr>
+<th>任务</th>
+<th>上下文需求</th>
+<th>指标</th>
+</tr></thead><tbody>
+<tr>
+<td>T1.1 全局连贯检索</td>
+<td>Full</td>
+<td>NDCG@k</td>
+</tr>
+<tr>
+<td>T1.2 关键片段检索</td>
+<td>Partial</td>
+<td>NDCG@k</td>
+</tr>
+<tr>
+<td>T2.1 全局时间线重建</td>
+<td>Full</td>
+<td>Pairwise Accuracy</td>
+</tr>
+<tr>
+<td>T3.1 多文档整合问答</td>
+<td>Full</td>
+<td>Accuracy</td>
+</tr>
+<tr>
+<td>T3.2 单跳事实问答</td>
+<td>Partial</td>
+<td>Accuracy</td>
+</tr>
+<tr>
+<td>T4.1 全局覆盖约束摘要</td>
+<td>Full</td>
+<td>SemSim, ROUGE-L</td>
+</tr>
+<tr>
+<td>T5.1 全句引用对齐</td>
+<td>Full</td>
+<td>F1</td>
+</tr>
+<tr>
+<td>T6.1 大规模文档聚类</td>
+<td>Full</td>
+<td>SubEM</td>
+</tr>
+<tr>
+<td>T7.1 全局冲突不一致定位</td>
+<td>Full</td>
+<td>F1</td>
+</tr>
+<tr>
+<td>T8.1 结构化多源一致性验证</td>
+<td>Full</td>
+<td>SubEM</td>
+</tr>
+<tr>
+<td>T9.1 依赖感知多版本影响分析</td>
+<td>Full</td>
+<td>F1</td>
+</tr>
+<tr>
+<td>T10.1 大规模上下文规则归纳</td>
+<td>Full</td>
+<td>SubEM</td>
+</tr>
+<tr>
+<td>T11.1 长程实体与承诺追踪</td>
+<td>Full</td>
+<td>Accuracy</td>
+</tr>
+</tbody></table>
+<p>（完整的25个子类和详细定义见原文Table 2及附录A）</p>
+<p>可以看到，不同任务用了不同的评测指标：检索排序用NDCG@k，排序类任务用成对准确率，选择题用准确率，可能有多个答案成分的任务用F1（惩罚多余成分），单一标准答案的任务用SubEM，摘要则结合语义相似度和ROUGE-L。这种&quot;因材施评&quot;的设计，比单一指标能更细致地刻画模型的不同能力。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">两级任务分类：11个主类任务 + 25个子类任务</span> | <span class="highlight-tag">上下文需求是独立维度：Full（全局整合推理）vs Partial（局部检索定位）</span> | <span class="highlight-tag">11个主类 × 上下文需求 = 25个子类任务</span> | <span class="highlight-tag">每个子类配专门指标，实现'因材施评'的细粒度测量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">11个主类任务：检索排序、时序重建、证据问答、摘要综合、归因引用、聚合聚类、一致性检查、结构数值推理、版本代码差异、规则归纳、对话记忆</span> | <span class="data-tag">指标包括NDCG@k、Pairwise Accuracy、Accuracy、F1、SubEM、SemSim+ROUGE-L</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                人机协作构建流程：本文核心方法论
+            </h3>
+            <div class="section-content"><p>现在讲本文最核心的方法论创新——<strong>如何又快又好地造出1500道高质量的长上下文难题</strong>。整个流程分五步，下面这张图完整展示了流程：</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig3.png" alt="Figure 3 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p><strong>第一步：文档收集。</strong> 从公开互联网收集真实的长文档，横跨新闻、医学、科学、文学、法律、教育等领域，也涵盖报告、表格、代码、对话、列表、JSON等各种格式。作者刻意做了平衡：单文档和多文档各占一部分，英中双语各占一半，六个长度档位（8k/16k/32k/64k/128k/256k）均匀分布。长度用Qwen分词器测量，只要落在目标值±20%以内就归入对应档位。所有文档都经过人工合规审查，排除涉及隐私、版权或其他不合规的内容。</p>
+<p><strong>第二步：人机协作生成样本。</strong> 这是精髓所在。给定一篇长文档，作者调用五个前沿大模型（Gemini-2.5-Pro、GPT-5、Claude-4-Sonnet、DeepSeek-V3.2、Qwen3-235B-Thinking）来起草候选样本，每个候选包含三样东西：(i)问题、(ii)参考答案、(iii)设计思路和解题过程。第三样东西非常关键——它把模型&quot;为什么这么出题、怎么解出来的&quot;都写清楚，<strong>大大降低了后续人工验证的成本</strong>。</p>
+<p>然后人类标注员上场当&quot;严格的批评家&quot;，重点做四件事：</p>
+<ol class="md-list" start="1">
+<li>根据设计思路，核对任务类型和上下文需求是否对齐；</li>
+<li>根据解题过程，验证答案是否正确；</li>
+<li>用五个模型的作答表现来估计难度（<strong>只要至少有一个模型答错，就算是有挑战性的题</strong>）；</li>
+<li>选出符合标准、或稍加修改就能符合标准的最佳样本；如果都不行，就换下一篇文档。</li>
+</ol>
+<p>这样一来，模型负责规模化起草，人类负责严格验证，既弥补了人类在超长文本上的认知局限，又抑制了模型的幻觉。每道被采纳的样本还会经过一位长上下文专家复审，不合格的必须反复修改直到达标。</p>
+<p><strong>第三步：问题标准化。</strong> 受思维链提示（CoT）的启发——让模型&quot;边想边答&quot;能提升表现——作者为每道题都做了两套标准化提示模板：一套&quot;非思考&quot;提示（要求模型直接作答），一套&quot;思考&quot;提示（要求模型先一步步推理再给答案）。两套模板除了这个区别外完全一致，都要求模型把答案逐行列出，跟在标识符&quot;[Answer]&quot;后面，方便自动提取和评测。</p>
+<p><strong>第四步：答案审查。</strong> 作者观察到一个规律：<strong>人类更擅长判断答案对错，模型更擅长生成多样的候选答案。</strong> 于是取长补短：先收集五个先进模型对每道题的预测，然后让标注员先审查原答案的每个成分以保证&quot;精度&quot;（不含错误），再对照模型预测来提升&quot;召回&quot;（不漏答案）。每道题由两名标注员独立验证，两人都没发现问题的直接入库；只要有一人发现疑点，就再请一位长上下文专家评估是否需要重构。</p>
+<p><strong>第五步：难度分级。</strong> 这里作者做了一个很聪明的设计——<strong>难度不由人主观打分，而是根据模型的实际表现来定</strong>。这样更贴合当代大模型评测的实际需求。具体做法是：先按整体表现把模型排序、分成高/中/低三个梯队，每个梯队里挑五个表现最好且架构多样的代表模型（减少对单一模型的敏感性）。然后根据三组模型的作答情况，把样本分成四个难度档，四档与三梯队的对应关系如下：</p>
+<ul class="md-list">
+<li><strong>Extreme（极难）</strong>：最多只有一个高梯队模型能答对（摘要任务上得分超过0.65算对）；</li>
+<li><strong>Hard（难）</strong>：排除Extreme后，最多只有一个中梯队模型能答对；</li>
+<li><strong>Moderate（中等）</strong>：再排除Hard后，最多只有一个低梯队模型能答对；</li>
+<li><strong>Easy（简单）</strong>：剩下的都归到这一档。</li>
+</ul>
+<p>简单理解就是：<strong>越是连强模型都做不出的题，难度越高。</strong> 这种&quot;以模型能力为标尺&quot;的分级方式，能随着模型进步而自然演化，为跨难度分析提供了统一、可扩展的框架。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">五步流程：文档收集 → 人机协作生成 → 问题标准化 → 答案审查 → 难度分级</span> | <span class="highlight-tag">模型起草时附带'设计思路+解题过程'，大幅降低人工验证成本</span> | <span class="highlight-tag">关键分工：人类擅长判对错（保精度），模型擅长生成候选（保召回）</span> | <span class="highlight-tag">难度以模型表现为标尺（而非人工主观打分），可随模型进步自然演化</span> | <span class="highlight-tag">每道题两名标注员独立验证 + 专家复审的多重把关</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">五个起草模型：Gemini-2.5-Pro、GPT-5、Claude-4-Sonnet、DeepSeek-V3.2、Qwen3-235B-A22B-Thinking-2507</span> | <span class="data-tag">六个长度档位：8k/16k/32k/64k/128k/256k，落在目标±20%内即归档</span> | <span class="data-tag">难度四档：Extreme/Hard/Moderate/Easy，对应高/中/低模型梯队</span> | <span class="data-tag">Extreme定义：最多一个高梯队模型能答对；摘要任务得分>0.65算对</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                数据统计与质量验证
+            </h3>
+            <div class="section-content"><p>造完题，接下来要证明这份考卷&quot;规模够、够平衡、质量高&quot;。</p>
+<p><strong>平衡设计。</strong> LongBench Pro的样本数是精心算出来的：25个子类任务 × 2种语言 × 6个长度档位，每种组合5道题，正好 25×2×6×5 = <strong>1500道题</strong>。这种&quot;每格填满&quot;的设计保证了各个维度的均匀分布，避免某些任务或语言被过度代表。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig4.png" alt="Figure 4 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>上图展示了样本在文本类型、语言、上下文需求、长度、难度以及各任务上的分布情况。可以看到整体设计相当均衡。</p>
+<p><strong>质量审计。</strong> 光说平衡还不够，得证明题目和答案都靠谱。作者的做法是：<strong>跨子类任务、语言、长度均匀抽取300个样本</strong>做质量审计，检查两件事：</p>
+<ol class="md-list" start="1">
+<li>属性正确性——语言、长度、子类任务、上下文需求这些标签是否都标对了；</li>
+<li>答案正确性——答案是否完全正确。</li>
+</ol>
+<p>审计结果相当漂亮：<strong>300个样本中，属性正确率达到99.3%，答案正确率达到97.3%</strong>。而且那些有问题的样本也只是轻微偏差，对整体得分的影响仅有0.96分。这组数据有力地证明了基准样本的高质量。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">1500道题 = 25子类 × 2语言 × 6长度档 × 每格5题，实现全维度平衡</span> | <span class="highlight-tag">跨任务/语言/长度均匀抽取300样本做质量审计</span> | <span class="highlight-tag">属性正确率99.3%，答案正确率97.3%，问题样本对整体得分影响仅0.96</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">样本总数：1500道</span> | <span class="data-tag">属性正确率：99.3%</span> | <span class="data-tag">答案正确率：97.3%</span> | <span class="data-tag">问题样本对总分影响：仅0.96</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                评测设置与实验设计
+            </h3>
+            <div class="section-content"><p>有了考卷，接下来看怎么组织这场&quot;大考&quot;，让46个模型的成绩可比、可复现。</p>
+<p><strong>评测指标。</strong> 前面提过，LongBench Pro是&quot;因材施评&quot;。这里再明确一下映射关系：检索排序（T1）用NDCG@k；排序类任务（T2、T6.3）用基于排序一致性的成对准确率；多选题（T3、T11）用准确率；可能有多个从原文提取成分的任务（T5、T6.2、T7、T9）用F1来惩罚多余成分；有单一标准答案但不直接抄原文的任务（T6.1、T8、T10）用SubEM；摘要任务（T4）则结合语义相似度和ROUGE-L。</p>
+<p>摘要任务的评分公式稍微特别一点。每个摘要样本配有三份参考摘要，先分别算生成摘要与每份参考的指标，取最大值（跟最匹配的那份参考对齐），最终加权得分为：</p>
+<p>所有指标取值范围都是[0,1]，最后报告全部样本的平均分并乘以100。</p>
+<p><strong>被测模型。</strong> 作者选了46个长上下文模型，刻意覆盖了各种维度：透明度上有闭源（如GPT-5）也有开源（如GPT-OSS-120B）；思考模式上有思考型（如DeepSeek-R1）、混合思考型（如DeepSeek-V3.2）、非思考型（如DeepSeek-V3-0324）；规模上从3B小模型到1T巨型模型；架构上有稠密（dense）也有专家混合（MoE）；上下文长度上从128k到1M都有。目的就是全方位覆盖当前主流模型。</p>
+<p><strong>推理设置。</strong> 这部分细节很重要，直接关系结果可信度：</p>
+<ul class="md-list">
+<li>每个模型用默认推理参数跑三次，同时报告&quot;一般表现&quot;（多次的平均分）和&quot;上限表现&quot;（Best-of-N取最高分，Pass@N取至少一次完全答对的概率）；</li>
+<li>没有默认参数的模型，温度设为1.0；</li>
+<li>对于纯思考模型，用&quot;非思考提示&quot;但报告其思考分——<strong>这个设置乍看有点反直觉：明明是思考模型，却喂它非思考提示。</strong> 原因在于这类模型的思考能力已内化在训练里，不需要靠提示词额外触发，用统一的非思考提示反而更公平；</li>
+<li>混合思考模型则分别在&quot;关闭思考&quot;和&quot;开启思考&quot;两种状态下报告分数；</li>
+<li>非思考（instruct）模型则分别用非思考提示和思考提示，报告对应的两个分数；</li>
+<li>输出长度上：支持256k的思考模型输出设为32k（留足推理空间），其他模型设为8k；非思考分的输出统一设为1k；</li>
+<li>当样本长度超过模型上下文窗口时，<strong>从中间截断</strong>到合适长度（截断后长度=模型上下文长度减去输出长度）。</li>
+</ul>
+<p>默认情况下，报告的都是思考分。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指标因任务而异：NDCG@k/成对准确率/准确率/F1/SubEM/SemSim+ROUGE-L</span> | <span class="highlight-tag">46个模型覆盖闭源开源、三种思考模式、3B到1T规模、dense/MoE架构、128k到1M上下文</span> | <span class="highlight-tag">每个模型跑三次，同时报告平均表现和上限表现（Best-of-N、Pass@N）</span> | <span class="highlight-tag">略反直觉的设置：纯思考模型用非思考提示但报告思考分，因为思考能力已内化</span> | <span class="highlight-tag">样本超长时从中间截断（呼应'Lost in the Middle'现象）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">被测模型：46个</span> | <span class="data-tag">每模型跑三次推理</span> | <span class="data-tag">无默认参数模型温度设为1.0</span> | <span class="data-tag">输出长度：256k思考模型32k，其他8k，非思考分统一1k</span> | <span class="data-tag">摘要评分权重：SemSim和ROUGE-L各占0.5</span></div>
+            <div class="sec-formulas"><div class="formula-item">Score_summary = 0.5·max_i SemSim(S_gen, S_ref_i) + 0.5·max_i ROUGE-L(S_gen, S_ref_i)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                核心实验发现：七个关键洞察
+            </h3>
+            <div class="section-content"><p>这是全文最有价值的部分。46个模型跑下来，作者从Table 3的总体表现和各维度分析中提炼出七个关键洞察。先看整体格局：<strong>前三名是Gemini-2.5-Pro（73.42）、GPT-5（72.61）、Claude-4-Sonnet（69.87）</strong>，全是闭源模型。开源阵营里最强的是DeepSeek-V3.2（67.82）和Qwen3-235B-A22B-Thinking-2507（66.97），<strong>已经把与最强闭源模型的差距缩小到6分以内</strong>。</p>
+<p><strong>洞察1：长上下文优化胜过单纯堆参数。</strong> 需要说清楚，作者并非否定&quot;规模定律&quot;——模型变大确实还是有用（Qwen3从4B到32B，分数从40.82涨到51.12）。但<strong>边际收益在递减</strong>，而且专门做长上下文优化的效果远超堆参数。例如经过长上下文优化的Qwen3-4B-Instruct-2507（256k）拿到45.68分，超过了更大的Qwen3-8B（44.34）；Qwen3-30B-A3B-Instruct-2507（256k）更是拿到54.52，超过参数多几倍的Qwen3-32B（51.12）。<strong>这标志着从&quot;规模优先&quot;到&quot;上下文优化优先&quot;的范式转变。</strong></p>
+<p><strong>洞察2：宣称上下文长度 ≠ 有效上下文长度。</strong> 有些模型嘴上说得好听，实际不行。最典型的是MiniMax-Text-01，宣称支持高达4M上下文，但总分只有45.00，甚至落后于大多数只有128k窗口的模型。<strong>能&quot;塞进去&quot;很长的文本，不等于能有效利用这些信息去关联、整合、推理。</strong> 宣称长度反映的是&quot;输入容量&quot;，有效长度才反映真正的理解处理能力，两者之间可能有巨大鸿沟。</p>
+<p><strong>洞察3：中英文长上下文能力分布不均。</strong> 不同系列的模型有明显的语言偏好：GPT、Claude、Mistral、Llama系列在英文长文本上更强，而GLM、Kimi、MiniMax系列在中文上更强。这说明当前大模型在长上下文处理上的&quot;语言对齐&quot;仍不充分。不过好消息是，<strong>随着模型规模和整体能力提升，语言间的差距在逐渐缩小</strong>——像DeepSeek-V3.2和Qwen3-235B-Thinking这样的强模型，跨语言表现就更稳定均衡。</p>
+<p><strong>洞察4：极难样本才暴露真实差距。</strong> 在Easy样本上，开源和闭源模型几乎打平（GPT-5拿85.23，DeepSeek-V3.2拿85.02）。但一到Extreme样本，差距瞬间拉大：Gemini-2.5-Pro 50.77、GPT-5 48.37、DeepSeek-V3.2 44.27。而且&quot;思考&quot;带来的收益在难度上也呈现明显的边际递减——Claude-4-Sonnet开启思考后，Easy样本从68.42飙到83.78（+15.36），但Extreme样本只从42.92到47.05（+4.13）。<strong>极难样本考验的是长上下文记忆、整合、推理的综合能力，当前模型还有很大提升空间。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig8.png" alt="Figure 8 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 8 (论文原图, 第11页)</figcaption>
+</figure></p>
+<p><strong>洞察5：&quot;思考&quot;范式成为长上下文性能的关键突破口。</strong> 几乎所有模型开启思考后都有提升：Gemini-2.5-Flash从55.92涨到67.41；Qwen3-235B-Instruct从52.51涨到63.77。值得注意的是，开启思考的Qwen3-4B（40.82）甚至超过了不思考的Qwen3-32B（40.28），<strong>用思考弥合了模型规模的差距</strong>。原因在于长上下文任务涉及大量跨段落的连接，简单的非思考模式很容易漏掉，而思考能显著改善信息的检索与聚合。</p>
+<p><strong>洞察6：&quot;原生思考&quot;和&quot;提示思考&quot;有天壤之别。</strong> 但并非所有模型都能从思考中获益。思考型和混合思考型模型已经把思考过程&quot;内化&quot;了，开启思考收益巨大：Claude-4-Sonnet提升13.80（56.07→69.87），DeepSeek-V3.2提升16.15（51.67→67.82）。相比之下，传统instruct模型即便被强行要求思考，收益也很有限，有些小模型甚至因为思考而<strong>性能倒退</strong>：Llama-3.1-405B只提升0.59，Gemma-3-12B反而下降0.24，Llama-3.1-8B下降1.03。<strong>这说明思考不是简单的提示词工程，而是一种根本性的后训练范式转变。原生思考能力才是关键。</strong></p>
+<p><strong>洞察7：混合思考模型呈现帕累托最优。</strong> 混合思考模型在&quot;只会快答的instruct模型&quot;和&quot;只会深思的思考模型&quot;之间取得了最佳平衡：关闭思考时能保持高效稳健的基础能力，开启思考时又能逼近甚至超越纯思考模型。例如Gemini-2.5-Flash在思考模式下接近Gemini-2.5-Pro，DeepSeek-V3.2显著超越思考模式下的DeepSeek-R1。<strong>能根据需求动态在快答和深思之间切换的混合思考，很可能成为未来长上下文模型最具竞争力的范式。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">前三名均为闭源：Gemini-2.5-Pro(73.42)、GPT-5(72.61)、Claude-4-Sonnet(69.87)</span> | <span class="highlight-tag">开源最强DeepSeek-V3.2(67.82)已把差距缩小到6分内</span> | <span class="highlight-tag">长上下文优化胜过堆参数：Qwen3-30B优化版(54.52)超过更大的Qwen3-32B(51.12)</span> | <span class="highlight-tag">宣称4M的MiniMax-Text-01实测仅45分，落后于128k模型——宣称长度≠有效长度</span> | <span class="highlight-tag">极难样本才暴露真实差距，思考收益在Extreme上大幅递减</span> | <span class="highlight-tag">原生思考才管用：思考型模型收益巨大，传统instruct模型甚至倒退</span> | <span class="highlight-tag">混合思考模型呈帕累托最优，可能定义未来范式</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Extreme样本最强模型：Gemini-2.5-Pro 50.77，GPT-5 48.37，DeepSeek-V3.2 44.27</span> | <span class="data-tag">Claude思考收益：Easy +15.36，Extreme仅+4.13</span> | <span class="data-tag">原生思考收益：Claude-4-Sonnet +13.80，DeepSeek-V3.2 +16.15</span> | <span class="data-tag">提示思考的倒退：Gemma-3-12B -0.24，Llama-3.1-8B -1.03</span> | <span class="data-tag">Qwen3-4B思考(40.82)超过Qwen3-32B不思考(40.28)</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                多维度深入分析：上限、长度、任务、上下文需求
+            </h3>
+            <div class="section-content"><p>除了总体成绩单，作者还从多个维度做了深入切片分析，进一步验证基准的价值和暴露模型的短板。</p>
+<p><strong>上限表现分析（Best-of-N 与 Pass@N）。</strong> 为了排除生成随机性带来的分数波动，作者报告了主流模型的Best-of-N（跑N次取最高分）走势。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig5.png" alt="Figure 5 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>所有模型都呈现清晰的单调上升。<strong>Gemini-2.5-Pro和GPT-5表现出很强的稳定性</strong>——它们单次表现已经很高，多跑几次的边际收益快速收敛。相比之下，像Qwen3-235B-Thinking这样的模型潜力巨大：增加N能显著纠正它初始推理的偏差，让它有机会跃升到顶尖梯队。<strong>这其实揭示了一个稳定性瓶颈：有些模型不是不会做，而是不够稳定。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig6.png" alt="Figure 6 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>由于LongBench Pro采用细粒度评分（部分正确也给部分分），这能细致区分模型，但没法完全反映题目的&quot;内在难度&quot;。于是作者又报告了Pass@N（至少一次完全答对的概率）。在N=3的情况下，LongBench Pro仍保持两个重要特性：一是<strong>可区分性</strong>——各梯队间仍有明显差距，说明它考的是真正的深度理解而非靠概率蒙对的小技巧；二是<strong>难度</strong>——即便最强的Gemini-2.5-Pro，在Extreme样本上的Pass@3也只有10.68，说明基准还留有大量提升空间，足以支撑对更强模型的评测。</p>
+<p><strong>长度维度分析。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig7.png" alt="Figure 7 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第11页)</figcaption>
+</figure></p>
+<p>大多数模型随着样本变长，性能呈下降趋势——长度仍是影响长上下文表现的重要因素。但Gemini-2.5-Pro打破了这个规律，展现出惊人的&quot;长度不敏感性&quot;：它在256k的分数（71.77）跟8k的分数（74.50）几乎一样。这说明<strong>在256k范围内，单纯靠增加长度来压测最先进模型已经趋于饱和</strong>。当前瓶颈不在于模型能不能&quot;读&quot;完256k，而在于能不能处理长程依赖和复杂逻辑关系。长上下文评测的重点，正从&quot;能读多少&quot;转向&quot;能读多深&quot;。</p>
+<p><strong>任务维度分析。</strong> 从Figure 8可以看到三个明显的能力短板：</p>
+<ol class="md-list" start="1">
+<li><strong>检索能力强，聚合能力弱。</strong> 大多数模型在基础检索（T1）和序列重建（T2）上得分超过80，但在需要复杂整合的语义聚合（T6，平均57.72）上骤降。会&quot;大海捞针&quot;，但不擅长把散落的信息&quot;聚起来&quot;。</li>
+<li><strong>正向推理弱于反向推理。</strong> 模型在证据检索（T5，平均63.47）上不错，但在需要从细节推导结果的问答（T3）和摘要（T4）上偏弱（均低于55）。从&quot;结果找证据&quot;比从&quot;证据推结果&quot;更拿手。</li>
+<li><strong>逻辑推理和一致性维护是高级瓶颈。</strong> 逻辑推理（T8–T10）大多中等偏下（约60），而一致性维护（T7、T11）普遍偏低（低于49），暴露了模型在超长序列中维持全局状态的固有局限。</li>
+</ol>
+<p><strong>上下文需求维度分析。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig9.png" alt="Figure 9 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 9 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p>结果呈现清晰而普遍的分层：<strong>所有模型在Partial任务（强调局部检索）上都明显强于Full任务（强调全局整合推理）</strong>。当问题从依赖单个局部片段，变成需要整合全文多个片段时，模型性能会下降7.32到10.84分。这再次印证：当前模型&quot;局部检索&quot;已相当成熟，但&quot;跨片段关联 + 全局推理&quot;仍有明显短板。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Best-of-N揭示稳定性瓶颈：有些模型（如Qwen3-235B-Thinking）不是不会做，而是不够稳定</span> | <span class="highlight-tag">即便最强的Gemini-2.5-Pro在Extreme样本Pass@3也只有10.68，基准留有大量提升空间</span> | <span class="highlight-tag">长度压测趋于饱和：Gemini-2.5-Pro在256k(71.77)与8k(74.50)几乎持平</span> | <span class="highlight-tag">任务短板：检索强聚合弱、反向推理强正向弱、一致性维护是最大瓶颈</span> | <span class="highlight-tag">所有模型Partial任务都强于Full任务，Full任务性能下降7.32-10.84分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Gemini-2.5-Pro极难样本Pass@3仅10.68</span> | <span class="data-tag">Gemini-2.5-Pro长度表现：256k得71.77，8k得74.50</span> | <span class="data-tag">检索类T1/T2平均超80，语义聚合T6平均57.72</span> | <span class="data-tag">证据检索T5平均63.47，问答摘要T3/T4低于55</span> | <span class="data-tag">逻辑推理T8-T10约60，一致性维护T7/T11低于49</span> | <span class="data-tag">Full任务相比Partial下降7.32-10.84分</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                构建策略对比与总结展望
+            </h3>
+            <div class="section-content"><p>最后，作者要回答一个关键问题：<strong>我们提出的人机协作构建策略，真的比纯人工或纯模型好吗？</strong> 这一步验证让整个研究形成闭环。</p>
+<p><strong>构建策略对比实验。</strong> 作者按子类任务、长度、语言均匀抽取50篇文档，用三种策略分别造题对比：纯人工（human-only）、纯模型（model-only）、人机协作（ours）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig10.png" alt="Figure 10 (论文原图, 第12页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第12页)</figcaption>
+</figure></p>
+<p><strong>先看效率（时间成本）。</strong> 上图(a)显示：纯人工策略的耗时随样本长度<strong>指数级暴涨</strong>（文档越长，人读得越吃力）；纯模型策略始终很低；而人机协作策略介于两者之间，随长度增长缓慢。这清楚地说明了模型参与带来的巨大效率提升。</p>
+<p><strong>再看质量。</strong> 作者设计了一个五维质量评估框架，每个样本由三位专家在三个层面打分（0到1）。结果是：</p>
+<ul class="md-list">
+<li><strong>人机协作（我们的方法）平均质量分最高：0.9609 ± 0.0415</strong></li>
+<li>纯人工：0.9484 ± 0.0450</li>
+<li>纯模型：0.8964 ± 0.0536</li>
+</ul>
+<p>三位专家间的Fleiss&#x27; Kappa为0.76，表示高度一致，结果可信。</p>
+<p>从上图(b)的各维度细分可以看出为什么人机协作能赢：</p>
+<ul class="md-list">
+<li>在任务对齐、上下文需求对齐、真实性上，三种策略都得分很高（得益于清晰的任务定义和完全真实的文本）；</li>
+<li>在<strong>难度</strong>上，纯模型策略偏低，因为缺少人工筛选；</li>
+<li>在<strong>答案正确性</strong>上，纯人工容易遗漏答案成分（召回不足，得分最低），纯模型容易产生幻觉错误答案（略低）；</li>
+<li><strong>人机协作恰好弥补了两者的弱点，答案正确性最高。</strong></li>
+</ul>
+<p>换句话说，这个实验用数据证明了：<strong>人机协作既比纯人工快得多，又比纯模型质量高，成功突破了&quot;成本-质量&quot;的两难。</strong></p>
+<p><strong>总结与展望。</strong> 本文的贡献可以再次概括为：提出了真实全面的双语基准LongBench Pro，验证了人机协作构建策略，并对46个模型做了跨任务、跨长度、跨上下文需求、跨难度、跨语言的系统分析。</p>
+<p>作者也坦承一个局限：随着任务长度和复杂度继续增长，即便是人机协作，也会面临&quot;验证准确性&quot;和&quot;生产效率&quot;之间的张力——文档太长太复杂时，连专家审核都变得困难。为此，作者正在探索一个叫&quot;批评之批评（Critique-of-Critique）&quot;的递归验证方案（思路上与DeepSeekMath-V2的元验证设计相通），核心想法是<strong>把验证任务递归拆解成人类标注员能轻松处理的更简单子问题</strong>。作者表示已取得初步成果，期待未来分享更多发现。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">人机协作平均质量分最高(0.9609)，优于纯人工(0.9484)和纯模型(0.8964)</span> | <span class="highlight-tag">纯人工耗时随长度指数暴涨，人机协作随长度缓慢增长，效率优势明显</span> | <span class="highlight-tag">人机协作弥补了两者弱点：纯人工召回不足、纯模型幻觉，协作后答案正确性最高</span> | <span class="highlight-tag">未来方向：'批评之批评'递归验证方案，把验证拆解为更易处理的子问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">对比抽样：50篇文档，按任务/长度/语言均匀选取</span> | <span class="data-tag">质量分：人机协作0.9609±0.0415，纯人工0.9484±0.0450，纯模型0.8964±0.0536</span> | <span class="data-tag">专家一致性Fleiss' Kappa = 0.76（高度一致）</span> | <span class="data-tag">质量评估：三位专家、五维框架、评分0-1</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                任务体系的落地：25个二级任务长什么样
+            </h3>
+            <div class="section-content"><p>前面我们讲过 LongBench Pro 的11个一级任务和它们下面的二级任务。现在我们把镜头拉近，看看这些任务在真实题目里到底长什么样。这部分内容全部来自论文附录A的<strong>任务定义（Task Definitions）</strong>，每个任务都配了标准的输入输出格式和真实例子。</p>
+<p><strong>先记住一个统一的输出约定。</strong> 所有题目都要求模型先输出一个 <code class="inline-code">[Answer]</code> 标识符，然后逐行输出答案，不能有任何多余内容。为什么要这么严格？因为这套基准是<strong>自动评测</strong>的。如果模型答案里夹带一堆解释性文字，程序就没法准确抽取答案。就像考试要求你把答案写在答题卡的指定框里，超出框的一律不算。</p>
+<p>下面我们挑几个有代表性的任务讲一讲，让你直观感受这些题目的难度。</p>
+<p><strong>T1 检索与排序（Retrieval &amp; Ranking）。</strong> 比如让模型「检索所有获得50票以上的评论，按票数升序输出评论者ID」。这类任务的评测指标是 NDCG@k（一种排序质量指标）。它分两档：T1.1 要求读完全文再重组（Full），T1.2 只需在指定段落里定位片段（Partial）。</p>
+<p><strong>T3 证据锚定问答（Evidence-Grounded QA）。</strong> 这是最经典的阅读理解题，但难度不低。原文有一道题问：从马车上乘客的对话中，能推断出 Alan Torrington 先生<strong>不具备</strong>哪个特征？四个选项写得都很像真的，只有一个是错的。这种题考的是<strong>跨段落的多跳推理</strong>——你得把散落在不同地方的线索拼起来才能排除干扰项。</p>
+<p><strong>T5 归因与引文对齐（Attribution &amp; Citation Alignment）。</strong> 给你一句总结，让你找出原文里哪几个段落（Part）完整支撑了这句话。比如关于乔布斯和 Andy Hertzfeld 冲突的那道题，模型要精确定位到 Part 1、Part 12、Part 15。评测指标是 F1，既看你找得准不准，也看你有没有漏。</p>
+<p><strong>T8 结构化与数值推理（Structured &amp; Numeric Reasoning）。</strong> 这类题把长文本和数学计算结合起来。比如给两张表格，用公式「销售额 = 单价 × 数量 + 5% 税」验证两表合并后有没有对不上的地方，如果有就输出对应的发票ID。<strong>换句话说，模型不仅要读懂长文档，还得在里面做精确算术。</strong></p>
+<p><strong>T11 对话记忆与长程追踪（Dialogue Memory &amp; Long-Horizon Tracking）。</strong> 这个最考验「记性」。原文有一道题，给了一大段用户和模型关于某本书的对话，然后问：下面哪个选项最符合对话内容？五个选项分别讲《Ship of Theseus》《Piranesi》《The Lobster》等不同作品，模型必须记住整段对话到底在聊哪本书才能选对。</p>
+<p>上面这张图展示了不同任务上各模型的表现差异。<strong>直觉上，你会发现越是需要精确记忆和多跳推理的任务，模型掉分越厉害。</strong></p>
+<p>值得一提的是，每个二级任务都明确标注了它属于 <strong>Full（需通读全文）还是 Partial（只需局部）</strong>，以及用什么指标评测（准确率、F1、NDCG、成对准确率 Pairwise Accuracy、子串匹配 SubEM，或者摘要任务专用的 <code class="inline-code">0.5*语义相似度 + 0.5*ROUGE-L</code>）。这种细致的设计，保证了每类能力都被单独测量，而不是笼统地给一个「长文本能力」分数。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">所有任务统一要求先输出 [Answer] 标识符再逐行给答案，以支持自动评测</span> | <span class="highlight-tag">每个二级任务都明确标注 Full/Partial 的上下文需求和专属评测指标</span> | <span class="highlight-tag">任务难度体现在跨段落多跳推理、精确数值计算和长程记忆追踪上</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">共11个一级任务，细分为25个二级任务</span> | <span class="data-tag">评测指标包括 NDCG@k、F1、Accuracy、Pairwise Accuracy、SubEM 以及摘要专用的 0.5*SemSim+0.5*ROUGE-L</span></div>
+            <div class="sec-formulas"><div class="formula-item">摘要任务得分 = 0.5 × max(语义相似度) + 0.5 × max(ROUGE-L)</div></div>
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                标注规范全公开：一道好题是怎样炼成的
+            </h3>
+            <div class="section-content"><p>前面我们提过 LongBench Pro 用了「人机协作」来出题。但具体怎么协作？标注员到底按什么规则干活？论文附录B把整套<strong>标注规范（Annotation Guidelines）</strong>完整公开了。这是本文非常扎实、也很少见的一点——大多数基准论文只讲结果，不肯把「厨房」打开给你看。下面我们把这套流程拆开讲清楚。</p>
+<p><strong>第一步：多模型出题（Multi-model Generation）。</strong> 对每一篇长文档，标注员会用五个顶尖模型分别生成三道题，包括题目、答案、设计思路和解题过程。这五个模型是：Gemini-2.5-Pro、GPT-5、Claude-Sonnet-4、DeepSeek-V3.2、Qwen3-235B-A22B-Thinking-2507。<strong>为什么要用五个不同的模型？</strong> 因为单个模型的思路有局限，多个模型「集思广益」能覆盖更丰富的题型和考点。</p>
+<p><strong>第二步：人工批判（Human Critique）。</strong> 标注员对模型产出的题目逐一审查，决定是采纳、修改还是丢弃。注意这里的关键词是「批判」——模型只是助手，最终判断权在人手里。</p>
+<p><strong>第三步：专家二审（Secondary Review）。</strong> 长文本专家做最后一道把关，不合格的打回重改。</p>
+<p>这套流程里，有三个设计细节特别值得说。</p>
+<p><strong>细节一：三重验证（Task A/B/C）。</strong> 每道题都要过三关：</p>
+<ul class="md-list">
+<li><strong>Task A 任务合规性</strong>——题目是否符合任务定义？是否只依赖文档内容、没用外部知识？有没有夹带主观判断或无法验证的推断？</li>
+<li><strong>Task B 答案正确性</strong>——推理步骤是否有文档依据？逻辑是否自洽？答案能否从文档中验证？有没有幻觉（编造信息）？</li>
+<li><strong>Task C 挑战难度</strong>——把题目喂给上述五个模型，<strong>只要有至少一个模型答错，这道题才算「有挑战性」</strong>；如果五个全答对，就说明太简单，直接丢弃（除非题目特别有价值）。</li>
+</ul>
+<p>这个 Task C 的设计很聪明。它相当于用「模型群体的错误率」来筛掉送分题，保证留下来的都是能真正区分能力的硬骨头。</p>
+<p><strong>细节二：精度与召回的分工哲学。</strong> 在答案审核（附录B.4）里，作者明确写道：<strong>人类擅长判断每个答案组件对不对，负责「精度」；模型擅长生成多样的候选答案，负责「召回」。</strong> 直觉上就是——人负责「把关不出错」，模型负责「提醒别漏答案」。两个标注员独立审核，只要有一人存疑就交给专家定夺。这种「人机各司其职」的分工，正是本文方法论的精髓。</p>
+<p><strong>细节三：思考版与非思考版双提示。</strong> 每道题都要写两套提示词（附录B.3）：<strong>非思考提示</strong>（直接给答案）和<strong>思考提示</strong>（先输出思考过程再给答案）。两者结构一样，只在「输出要求」和「输出示例」上有细微差别。这样设计是为了公平地评测「会不会思考」对模型的影响。</p>
+<p><strong>质量打分标准。</strong> 附录B.5还给出了五个评分维度，每个维度打 0、0.5 或 1 分，由三位专家独立评分后取平均：</p>
+<ul class="md-list">
+<li><strong>任务对齐度</strong>——题目是否匹配25个二级任务的设计意图；</li>
+<li><strong>上下文需求对齐度</strong>——Full/Partial 的依赖程度是否准确；</li>
+<li><strong>难度</strong>——基于五个模型的答对率来估计，<strong>答对率 0%–20%（至多一个模型对）给1分，40%–60% 给0.5分，80%–100%（四五个模型都对）给0分</strong>；</li>
+<li><strong>真实性</strong>——题目是否自然、符合真实用户的提问风格；</li>
+<li><strong>答案正确性</strong>——参考答案是否与文档一致。</li>
+</ul>
+<p>把这五个维度合起来看，你就能理解论文之前提到的「难度梯队」是怎么来的：<strong>难度分数本质上是模型答对率的反向映射——越少模型能答对，题目越难。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">用五个顶尖模型（Gemini-2.5-Pro、GPT-5、Claude-Sonnet-4、DeepSeek-V3.2、Qwen3-235B-Thinking）联合出题</span> | <span class="highlight-tag">三重验证 Task A/B/C：合规性、答案正确性、挑战难度</span> | <span class="highlight-tag">精度靠人、召回靠模型的分工哲学</span> | <span class="highlight-tag">难度分数由五个模型的答对率反向映射得出</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">每篇文档由五个模型各生成三道题</span> | <span class="data-tag">Task C 判定标准：至少一个模型答错才算有挑战性</span> | <span class="data-tag">难度评分：答对率 0-20% 给1分，40-60% 给0.5分，80-100% 给0分</span> | <span class="data-tag">五个质量维度由三位专家独立评分取平均，每维度取值 0/0.5/1</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                标注团队、推理参数与截断长度：可复现的细节
+            </h3>
+            <div class="section-content"><p>一个基准值不值得信任，很大程度上看它有没有把「幕后细节」讲清楚。LongBench Pro 在附录C/D/E里公开了三块很关键的实操信息：谁在标注、模型用什么参数跑、以及一个非常有意思的「截断长度」问题。</p>
+<p><strong>谁在标注这个基准？（附录C）</strong> 论文明确说明，LongBench Pro 一共动用了 <strong>63名标注员</strong>，其中 <strong>51名普通标注员 + 12名长文本专家</strong>。这12名专家都有至少一年的标注经验，并接受了两个月的长上下文专项培训。年龄主要在 23 到 32 岁之间，性别比例均衡，专业背景多样。超过一半的标注员有一年以上标注经验，大多数持有本科学历，约25%拥有研究生学历。<strong>报酬是每小时50元人民币。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./0ff6e6b1_fig11.png" alt="Figure 11 (论文原图, 第27页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第27页)</figcaption>
+</figure></p>
+<p>上面这张图完整展示了标注员在角色、年龄、性别、专业、经验和学历六个维度上的分布。<strong>把这些信息公开出来，本身就是对数据质量的一种承诺</strong>——你可以看到，这不是随便找几个人凑数，而是有专家把关的正规团队。</p>
+<p><strong>46个模型是怎么跑起来的？（附录D）</strong> 论文用一整张大表（Table 5）列出了所有模型的推理参数，包括模型类型（Instruct 纯指令 / Thinking 思考 / Mixed 混合）、声称的输入输出上下文长度、实际截断长度、输出长度和温度。这些参数都取自各模型的官方开源文档。<strong>换句话说，作者没有自己乱调参数，而是严格按照每个模型「厂家推荐」的设置来跑，保证评测公平。</strong></p>
+<p>从表里能看到一些有意思的对比。比如温度设置差异很大：Ministral 系列低到 0.1，DeepSeek-V3-0324 是 0.3，而 Gemini、GPT-5、GLM-4.6 等则用 1.0。声称的上下文长度也天差地别，从 Gemma 的 128k 到 MiniMax-Text-01 惊人的 4M。</p>
+<p><strong>最值得玩味的：截断长度的坑（附录E）。</strong> 这部分揭示了一个很实际的问题——<strong>模型声称的上下文长度，往往不等于它真正好用的长度。</strong></p>
+<p>先说一个现象。有些「思考型」模型的实际输出很长，经常超过默认的 8k 限制。比如 MiniMax-M2，在 4500 次推理中，有 <strong>538 次的输出长度远超 8k</strong>。如果强行把输出限制在 8k，就会造成大量评测失败。所以作者给 DeepSeek-V3.2、GLM-4.6、MiniMax-M2 这三个模型把截断长度统一设到 120k，让它们有充足的「思考空间」（思考输出可达 32k）。</p>
+<p>更有意思的是 GLM-4.6 的案例。它<strong>声称能处理 198k 的上下文</strong>，但作者做了一个对照实验：</p>
+<table class="md-table"><thead><tr>
+<th>截断长度</th>
+<th>8k</th>
+<th>16k</th>
+<th>32k</th>
+<th>64k</th>
+<th>128k</th>
+<th>256k</th>
+</tr></thead><tbody>
+<tr>
+<td>190k</td>
+<td>53.74</td>
+<td>50.76</td>
+<td>51.93</td>
+<td>45.60</td>
+<td>37.73</td>
+<td><strong>2.55</strong></td>
+</tr>
+<tr>
+<td>120k</td>
+<td>53.98</td>
+<td>49.88</td>
+<td>52.26</td>
+<td>46.18</td>
+<td>38.68</td>
+<td><strong>34.14</strong></td>
+</tr>
+</tbody></table>
+<p>看最后一列（256k 样本）：当截断长度设为 190k 时，模型的得分<strong>从 34.14 暴跌到 2.55</strong>！因为 256k 样本的长度已经逼近 190k，模型的输出开始变得极不稳定。<strong>这说明 GLM-4.6 的「有效上下文长度」远远达不到它声称的 198k。</strong> 这也是作者把它的截断长度设为 120k 的原因——为了避开这个不稳定区间，得到更可靠的评测结果。</p>
+<p>这个小实验背后有个大教训：<strong>很多模型的上下文长度是「营销数字」，实际能稳定发挥的长度要短得多。</strong> 一个负责任的基准，必须把这种落差揭示出来，而不是盲目相信厂商标注。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">63名标注员（51名普通 + 12名专家），专家均受过两个月长上下文专项培训</span> | <span class="highlight-tag">所有模型严格按官方文档推荐参数运行，保证评测公平</span> | <span class="highlight-tag">GLM-4.6 声称支持198k，但256k样本上截断190k时得分从34.14暴跌到2.55，暴露有效上下文远短于声称长度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">63名标注员，报酬每小时50元人民币，约25%拥有研究生学历</span> | <span class="data-tag">MiniMax-M2 有538/4500次推理输出超过8k</span> | <span class="data-tag">DeepSeek-V3.2、GLM-4.6、MiniMax-M2 截断长度设为120k，思考输出32k</span> | <span class="data-tag">GLM-4.6 在256k样本上：190k截断得2.55分，120k截断得34.14分</span> | <span class="data-tag">声称上下文长度范围从128k到MiniMax-Text-01的4M</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                总结与展望：这个基准告诉了我们什么
+            </h3>
+            <div class="section-content"><p>把整篇论文串起来看，LongBench Pro 的价值可以浓缩成三句话。</p>
+<p><strong>第一，它证明了「真实文档 + 人机协作」是可行且必要的。</strong> 过去很多长文本基准要么用合成文本（大海捞针那种），要么用单一指标、单一语言。LongBench Pro 坚持用真实的双语文档，配上25个细分任务和多维度评测指标，还把整套标注规范、参数设置全部公开。<strong>这种透明度本身就是对领域的一大贡献</strong>——别人可以复现、可以质疑、可以在此基础上改进。</p>
+<p><strong>第二，它揭示了当前长文本模型的真实水平远没有宣传的那么好。</strong> 无论是模型在长样本上的普遍掉分，还是 GLM-4.6 那个「声称198k、实际远不到」的案例，都在提醒我们：<strong>上下文窗口的「标称长度」和「有效长度」之间存在巨大鸿沟。</strong> 一个好的基准，就是要把这层窗户纸捅破。</p>
+<p>上面这张图对比了不同的样本构建策略。它验证了本文人机协作方法的有效性——<strong>相比纯人工或纯模型生成，人机协作在保证质量的同时大幅降低了成本。</strong> 这一点对整个领域都有借鉴意义：未来构建高质量评测数据，人机协作很可能会成为标准范式。</p>
+<p><strong>第三，它为未来指明了方向。</strong> 从论文的核心发现来看，几个趋势很清晰：</p>
+<ul class="md-list">
+<li><strong>推理能力（思考）比单纯堆参数更能提升长文本表现</strong>，这意味着后续研究应该更关注如何让模型「想清楚」，而不只是「记得住」；</li>
+<li><strong>模型在真正需要通读全文（Full）的任务上仍然吃力</strong>，说明长程整合能力是下一个需要攻克的堡垒；</li>
+<li><strong>标称长度与有效长度的落差</strong>，呼唤更诚实的能力披露标准。</li>
+</ul>
+<p>回到最开始那张图——先进长上下文模型在 LongBench Pro 上的表现。你会发现，即便是最顶尖的模型，离「完美」也还有相当距离。<strong>这恰恰是一个好基准的意义：它不是用来给模型颁奖的，而是用来指出它们还差在哪里。</strong> 只有当评测足够难、足够真实、足够透明，模型的进步才有明确的靶子可以瞄准。</p>
+<p>对于研究者，LongBench Pro 提供了一个可信的「体检中心」；对于开发者，它给出了选型的客观参考；对于整个领域，它示范了一套值得推广的、负责任的基准构建方法论。这，就是这篇论文最持久的价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">真实双语文档 + 人机协作 + 全流程透明公开，是本文的核心贡献</span> | <span class="highlight-tag">揭示模型标称上下文长度与有效长度之间的巨大鸿沟</span> | <span class="highlight-tag">推理能力比堆参数更能提升长文本表现，Full 类任务仍是最难攻克的堡垒</span> | <span class="highlight-tag">人机协作在保证质量的同时降低成本，有望成为未来数据构建的标准范式</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">基准覆盖11个一级任务、25个二级任务、双语真实文档</span> | <span class="data-tag">对46个主流模型进行了系统评测</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>LongBench Pro提出了一个基于真实自然长文档构建的双语（中英）长上下文评测基准，包含1500道题，覆盖新闻、医学、科学、文学、法律、教育等多领域，输入长度从8k跨越至256k token，弥补了现有基准脱离真实场景、难度滞后于模型能力的缺陷。</li>
+<li>该基准的核心方法论创新是'人机协作'五步构建流程（文档收集、任务设计、初稿生成、人工校验、质量验证），在效率和质量上都优于纯人工或纯模型的单一策略，实现了'真、全、省'的目标。</li>
+<li>任务框架采用两级分类体系（11个一级主类任务、25个二级子类任务）外加独立的'上下文需求'维度，系统刻画长上下文能力，并采用'因材施评'的差异化指标（NDCG@k、成对准确率、准确率、F1等）保证评测科学性。</li>
+<li>样本设计经过精心平衡：25子类 × 2语言 × 6长度档 × 5题 = 1500道，确保任务、语言、长度各维度均匀分布，避免过度代表偏差。</li>
+<li>对46个主流大模型进行系统评估，前三名均为闭源模型（Gemini-2.5-Pro 73.42、GPT-5 72.61、Claude-4-Sonnet 69.87），开源最强为DeepSeek-V3.2（67.82），揭示了闭源与开源之间的能力差距。</li>
+<li>通过Best-of-N/Pass@N分析发现模型分数随采样次数单调上升，且Gemini-2.5-Pro和GPT-5展现出更强的稳定性，说明基准既能揭示上限也能考察一致性。</li>
+<li>所有任务采用统一的`[Answer]`输出约定和逐行答案格式，保证了评测的可比性、可复现性和自动化解析的便利。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">数据来源于真实自然长文档，显著提升了评测的生态效度，相比合成或人工拼接的上下文更贴近实际应用场景。</li>
+<li class="strength-item">双语覆盖和多领域、多格式（报告、表格、代码、对话、JSON等）设计增强了基准的全面性和跨语言评估能力。</li>
+<li class="strength-item">人机协作构建策略经过对照实验验证（对比纯人工、纯模型），在时间成本和质量上都有据可循，方法论具有可推广性。</li>
+<li class="strength-item">两级任务分类加独立的上下文需求维度，以及因材施评的多元指标体系，体现了对'读懂'而非'读进去'这一核心问题的深入思考。</li>
+<li class="strength-item">评测规模大（46个模型）、维度多（上限、长度、任务、上下文需求切片），结论具有较强的说服力和参考价值。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">最大长度为256k token，虽已较长，但相对于宣称支持上百万token的模型，仍可能无法充分暴露超长上下文下的能力衰减。</li>
+<li class="weakness-item">从公开互联网收集真实文档存在数据污染风险，部分文档可能已进入模型训练集，影响评测的公平性，报告未充分说明如何规避。</li>
+<li class="weakness-item">人工校验环节的主观性和标注一致性（如标注者间信度）在概要中未见明确量化，质量验证的严谨程度有待进一步核实。</li>
+<li class="weakness-item">每种维度组合仅5道题，虽保证了均匀分布，但单格样本量偏小，可能导致细分维度上的统计结论稳健性不足。</li>
+<li class="weakness-item">闭源模型排名靠前，但闭源模型的具体版本、上下文处理机制不透明，长期可复现性和公平比较存在隐忧。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长上下文大模型的能力评估提供了更真实、更全面的'考卷'，有助于推动模型从'读进去'向真正'读懂'演进。</li>
+<li class="question-item">人机协作构建流程为高成本、高质量评测数据集的构建提供了可复用的方法论范式，降低了未来基准建设的门槛。</li>
+<li class="question-item">揭示的闭源与开源差距、长度衰减、任务短板等发现，可为模型研发方向和资源投入提供明确的改进靶点。</li>
+<li class="question-item">双语设计填补了中文长上下文评测的空白，对推动中文及多语言大模型生态的公平评估具有重要价值。</li>
+<li class="question-item">标准化的输出约定和差异化指标体系可为后续长上下文评测的规范化、自动化提供借鉴。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.2 分</span>
+            <span class="iter-summary">报告文笔通俗生动、方法论部分梳理扎实，但存在致命的结构失衡——完全遗漏了论文最核心的46模型评测发现（第5节7大洞察），同时构建流程章节严重重复，且部分具体数据在原文中无法验证，需大幅重构以回归论文真正的价值重心。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告内容详实、语言通俗，七个实验洞察复述准确出色，但存在严重的章节重复（section_7与9、4与11、3与10）和多处无法从原文核实的附录数据（存在编造风险），需大幅重组结构并核实事实。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告信息完整、表述清晰、附录深挖（尤其GLM-4.6截断实验）是亮点，但存在明显的章节内容重复和批判深度不足的问题，精简冗余并加强独立分析后可达优秀。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:54
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>读懂 gpt.py 需要补充的知识清单 · 新手通关手册</title>
+<style>
+  :root{
+    --fg:#1f2328;--muted:#59636e;--border:#d1d9e0;--bg:#f6f8fa;--card:#ffffff;
+    --accent:#0969da;--accent-bg:#ddf4ff;--accent-border:#b6e3ff;
+    --good:#1a7f37;--good-bg:#dafbe1;--good-border:#aceebb;
+    --warn:#9a6700;--warn-bg:#fff8c5;--warn-border:#f2e2b8;
+    --bad:#cf222e;--bad-bg:#ffebe9;
+    --purple:#6639ba;--purple-bg:#fbefff;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);line-height:1.7}
+  main{max-width:1040px;margin:0 auto;padding:30px 20px 76px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{background:#eff1f3;padding:1px 5px;border-radius:4px;font-size:12.8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#1f2328}
+
+  /* Hero & 4-Step Mind Map */
+  .hero{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px 26px;margin-bottom:16px}
+  .hero h1{margin:0 0 8px;font-size:27px;line-height:1.3}
+  .hero h1 code{font-size:24px;padding:2px 8px;background:#eef4fb;color:#0550ae}
+  .hero .sub{color:var(--muted);margin:0 0 16px;font-size:15px}
+  .hero-note{background:#f0f6fc;border:1px solid var(--accent-border);border-radius:9px;padding:13px 16px;font-size:14px;margin-bottom:16px;line-height:1.7}
+  .hero-note b{color:#0550ae}
+  .hero-note .soul{color:var(--bad);font-weight:700}
+
+  .flow-title{font-size:13px;font-weight:700;color:var(--muted);margin:0 0 8px;display:flex;align-items:center;gap:6px}
+  .qmap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .qcard{background:#fbfcfd;border:1px solid var(--border);border-radius:9px;padding:12px 13px;display:flex;flex-direction:column;justify-content:space-between;transition:border-color .15s,box-shadow .15s}
+  .qcard:hover{border-color:var(--accent);box-shadow:0 2px 8px rgba(9,105,218,.08)}
+  .qcard.is-soul{background:#fff8f8;border-color:#f5c2c7}
+  .qcard.is-soul:hover{border-color:var(--bad);box-shadow:0 2px 8px rgba(207,34,46,.1)}
+  .qcard .qnum{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:3px}
+  .qcard.is-soul .qnum{color:var(--bad)}
+  .qcard .qtitle{font-size:15px;font-weight:700;margin-bottom:4px;color:var(--fg)}
+  .qcard .qdesc{font-size:12.6px;color:var(--muted);line-height:1.55;margin-bottom:8px}
+  .qcard .qlinks{font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .qcard .qlinks a{font-weight:600}
+  .qcard .qstat{font-size:11.5px;color:var(--muted);background:#eff1f3;padding:1px 7px;border-radius:999px;font-weight:600}
+  .qcard .qstat.all-done{background:var(--good-bg);color:var(--good)}
+
+  /* Progress & Toolbar */
+  .progress-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:15px 18px;margin-bottom:14px}
+  .prog-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:14.5px}
+  .prog-main{display:flex;align-items:baseline;gap:8px}
+  .prog-main b{font-size:20px;color:var(--accent)}
+  .prog-main .cnt-text{color:var(--muted);font-size:13.5px}
+  .prog-tip{font-size:12.5px;color:var(--muted)}
+  .bar{height:10px;background:#eaeef2;border-radius:99px;overflow:hidden;margin-top:9px}
+  .bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--good));border-radius:99px;transition:width .25s ease}
+
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:11px 16px;margin-bottom:14px;font-size:13.5px}
+  .filter-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .fbtn{border:1px solid var(--border);background:#fff;color:var(--fg);padding:5px 12px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .15s;font-family:inherit}
+  .fbtn:hover{border-color:var(--accent);color:var(--accent)}
+  .fbtn.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .tool-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .toast{font-size:12.5px;color:var(--good);font-weight:600;opacity:0;transition:opacity .2s}
+  .toast.show{opacity:1}
+  .reset-btn{border:1px solid var(--border);background:#fff;color:var(--muted);padding:5px 12px;border-radius:8px;font-size:12.5px;cursor:pointer;transition:all .15s;font-family:inherit}
+  .reset-btn:hover{border-color:var(--bad);color:var(--bad);background:var(--bad-bg)}
+
+  /* Glossary collapsible */
+  details.glossary{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 18px;margin-bottom:14px}
+  details.glossary summary{cursor:pointer;font-weight:700;font-size:14.5px;color:var(--fg);list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  details.glossary summary::-webkit-details-marker{display:none}
+  details.glossary summary::after{content:"点击展开 ▾";font-size:12.5px;font-weight:600;color:var(--accent);flex:0 0 auto}
+  details.glossary[open] summary::after{content:"收起 ▴"}
+  .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #eaeef2;font-size:13.3px;line-height:1.6}
+  .gitem{background:#fbfcfd;border:1px solid #eaeef2;border-radius:8px;padding:9px 12px}
+  .gitem b{color:#0550ae}
+
+  /* TOC */
+  .toc{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 18px;margin:0 0 22px;font-size:13.8px}
+  .toc b{display:block;margin-bottom:5px;font-size:13px;color:var(--muted)}
+  .toc a{display:inline-block;margin:2px 14px 2px 0;white-space:nowrap;font-weight:500}
+
+  /* Badges */
+  .badge{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;vertical-align:middle;line-height:1.6}
+  .b-core{background:var(--bad-bg);color:var(--bad)}
+  .b-must{background:var(--accent-bg);color:#0550ae}
+  .b-adv{background:var(--purple-bg);color:var(--purple)}
+  .b-good{background:var(--good-bg);color:var(--good)}
+
+  /* Tier Section */
+  .tier-sec{margin:30px 0 10px}
+  .tier-sec.hidden{display:none}
+  .tier-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .tier-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .tier-num{width:30px;height:30px;border-radius:8px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;flex:0 0 auto}
+  .tier-sec.soul-tier .tier-num{background:var(--bad)}
+  .tier-left h2{margin:0;font-size:20px;line-height:1.35}
+  .tier-lvl{font-size:12px;color:var(--muted);background:#fff;border:1px solid var(--border);padding:2px 9px;border-radius:999px;font-weight:600}
+  .tier-sec.soul-tier .tier-lvl{color:var(--bad);border-color:#f5c2c7;background:var(--bad-bg)}
+  .tier-prog{font-size:12.5px;color:var(--muted);font-weight:600}
+  .sec-intro{margin:0 0 13px;color:var(--muted);font-size:13.8px;padding-left:40px}
+
+  /* Checklist Item Card */
+  .grid{display:grid;gap:12px}
+  .item{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:15px 17px;display:flex;gap:13px;align-items:flex-start;cursor:pointer;transition:border-color .15s,box-shadow .15s,background-color .15s,opacity .15s}
+  .item:hover{border-color:var(--accent);box-shadow:0 2px 10px rgba(9,105,218,.07)}
+  .item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .item.hidden{display:none}
+  .item.done{background:#f8fbf9;border-color:var(--good-border)}
+  .item.done .body{opacity:.76}
+  .item.done .name{text-decoration:line-through;color:var(--muted)}
+  .chk{width:22px;height:22px;border-radius:6px;border:2px solid var(--accent);background:#fff;flex:0 0 auto;margin-top:2px;display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff;transition:all .15s}
+  .item:hover .chk{background:var(--accent-bg)}
+  .item.done .chk{background:var(--good);border-color:var(--good);color:#fff}
+  .body{flex:1;min-width:0}
+  .item-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+  .title-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+  .name{font-weight:700;font-size:16px;color:var(--fg);line-height:1.4}
+  .loc{display:inline-block;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#0550ae;background:#eef4fb;border:1px solid #d4e5f7;padding:2px 8px;border-radius:6px;max-width:100%;overflow-x:auto}
+
+  /* Two-row Explanation */
+  .explain{display:grid;gap:7px;font-size:13.8px}
+  .eline{border-radius:7px;padding:8px 12px;line-height:1.62;border:1px solid #e6ebf1}
+  .eline.what{background:#f8fafc;border-left:3px solid #8c959f}
+  .eline.why{background:#f5faff;border-color:#d4e5f7;border-left:3px solid var(--accent)}
+  .eline b.lbl{display:inline-block;margin-right:4px;font-size:13px}
+  .eline.what b.lbl{color:#24292f}
+  .eline.why b.lbl{color:#0550ae}
+
+  /* Empty filter state */
+  .empty-state{display:none;background:var(--card);border:1px dashed var(--border);border-radius:10px;padding:28px 20px;text-align:center;color:var(--muted);margin:18px 0}
+  .empty-state.show{display:block}
+  .empty-state p{margin:0 0 10px;font-size:14.5px;color:var(--fg)}
+
+  /* Learning Path & Footer */
+  .path-card{background:var(--card);border:1px solid var(--border);border-left:5px solid var(--good);border-radius:10px;padding:18px 20px;margin:28px 0 18px}
+  .path-card h2{margin:0 0 10px;font-size:18px;color:var(--fg)}
+  .path-steps{margin:0;padding-left:20px;font-size:14px;line-height:1.75}
+  .path-steps li{margin:4px 0}
+  .path-note{margin:10px 0 0;background:var(--good-bg);border:1px solid var(--good-border);border-radius:8px;padding:9px 13px;font-size:13.8px;color:#116329}
+
+  footer{margin-top:26px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 22px;color:var(--muted);font-size:13.8px}
+  footer h2{margin:0 0 10px;font-size:17px;color:var(--fg)}
+  .res{margin:0 0 12px;padding-left:20px}
+  .res li{margin:6px 0;color:var(--fg)}
+  .criterion{margin:0;padding-top:12px;border-top:1px solid #eaeef2;font-size:14px;color:var(--fg)}
+  .criterion b{color:var(--good)}
+
+  .backtop{position:fixed;right:20px;bottom:22px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--fg);box-shadow:0 3px 12px rgba(0,0,0,.08);text-decoration:none}
+  .backtop:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+
+  @media(max-width:900px){
+    .qmap{grid-template-columns:repeat(2,1fr)}
+    .sec-intro{padding-left:0}
+  }
+  @media(max-width:560px){
+    .qmap{grid-template-columns:1fr}
+    .hero{padding:18px 16px}
+    .item{padding:13px 13px}
+    .item-top{flex-direction:column;align-items:flex-start}
+  }
+  @media print{
+    body{background:#fff}
+    main{max-width:none;padding:10px}
+    .toolbar,.toc,.backtop,.reset-btn{display:none !important}
+    .item,.hero,.path-card,footer,details.glossary{break-inside:avoid}
+    .item.hidden,.tier-sec.hidden{display:block !important}
+    .item.done{opacity:1}
+  }
+</style>
+</head>
+<body id="top">
+<main>
+
+  <!-- 顶部「新同学先看这里」导读区 -->
+  <section class="hero">
+    <h1>读懂 <code>gpt.py</code> 需要补充的知识清单</h1>
+    <p class="sub">给刚接触大模型的新同学：把 Karpathy <code>ng-video-lecture/gpt.py</code>（约 200 行从零实现的最小 GPT）拆解成 20 个可打勾的小关卡，每一项都讲清<strong>是什么</strong>、<strong>不懂会卡在哪</strong>。</p>
+
+    <div class="hero-note">
+      <b>新同学先看这里：为什么要读这 200 行代码？</b><br>
+      现代千亿参数大模型工程庞大，但最核心的骨架——<b>词嵌入、多头因果自注意力、残差与归一化、前馈网络、交叉熵训练、自回归生成</b>——全都在这 200 行纯 PyTorch 代码里“裸奔”呈现，没有复杂框架遮挡。读懂它，以后看任何 GPT / LLaMA 源码都有地图。<br>
+      <b>先攻克哪一关？</b> <span class="soul">Tier 3（注意力 + 因果遮罩）是整份文件的灵魂，其余三层都是围绕它搭起来的外围。</span>学懂一项就点一下卡片打勾，进度会自动存到本地浏览器。
+    </div>
+
+    <div class="flow-title">一张心智地图看懂 gpt.py 的 4 层数据流主线：</div>
+    <div class="qmap">
+      <div class="qcard">
+        <div>
+          <div class="qnum">第 1 关 · 积木底座</div>
+          <div class="qtitle">PyTorch 基本功</div>
+          <div class="qdesc">先认识造模型的最小零件：<code>nn.Module</code> 怎么搭积木、<code>(B,T,C)</code> 张量怎么变形、自动求导怎么改参数。</div>
+        </div>
+        <div class="qlinks">
+          <a href="#tier1">去 Tier 1 →</a>
+          <span class="qstat" data-tier-stat="1">0/4</span>
+        </div>
+      </div>
+
+      <div class="qcard">
+        <div>
+          <div class="qnum">第 2 关 · 输入与目标</div>
+          <div class="qtitle">把文字变数字猜下个词</div>
+          <div class="qdesc">把莎士比亚文本编成整数，右移一位造出“接龙题目”，查嵌入表变成向量，并用交叉熵给猜测打分。</div>
+        </div>
+        <div class="qlinks">
+          <a href="#tier2">去 Tier 2 →</a>
+          <span class="qstat" data-tier-stat="2">0/5</span>
+        </div>
+      </div>
+
+      <div class="qcard is-soul">
+        <div>
+          <div class="qnum">第 3 关 · 核心大脑（灵魂）</div>
+          <div class="qtitle">Transformer 自注意力</div>
+          <div class="qdesc">用 Q/K/V 让词与词沟通、用下三角遮罩禁止偷看后文，再用多头 + MLP + 残差堆出理解力。</div>
+        </div>
+        <div class="qlinks">
+          <a href="#tier3">去 Tier 3 →</a>
+          <span class="qstat" data-tier-stat="3">0/6</span>
+        </div>
+      </div>
+
+      <div class="qcard">
+        <div>
+          <div class="qnum">第 4 关 · 跑通闭环</div>
+          <div class="qtitle">训练与生成闭环</div>
+          <div class="qdesc">用 AdamW 反复刷题降 loss、定期关梯度摸底考试，最后通过 <code>generate()</code> 逐字掷骰子写出新文本。</div>
+        </div>
+        <div class="qlinks">
+          <a href="#tier4">去 Tier 4 →</a>
+          <span class="qstat" data-tier-stat="4">0/5</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 学习进度条 -->
+  <div class="progress-card">
+    <div class="prog-head">
+      <div class="prog-main">
+        <span>通关进度</span>
+        <b id="pct">0%</b>
+        <span class="cnt-text">（已完成 <span id="cnt">0</span> / <span id="total">0</span> 项）</span>
+      </div>
+      <div class="prog-tip">点击下方任意卡片即可勾选 / 取消，进度自动保存在本地浏览器</div>
+    </div>
+    <div class="bar"><i id="barfill"></i></div>
+  </div>
+
+  <!-- 筛选与重置工具栏 -->
+  <div class="toolbar">
+    <div class="filter-btns" role="group" aria-label="按完成状态筛选">
+      <span style="color:var(--muted);font-weight:600">筛选视图：</span>
+      <button type="button" class="fbtn active" data-filter="all">全部（<span id="f-all">0</span>）</button>
+      <button type="button" class="fbtn" data-filter="todo">未完成（<span id="f-todo">0</span>）</button>
+      <button type="button" class="fbtn" data-filter="done">已完成（<span id="f-done">0</span>）</button>
+    </div>
+    <div class="tool-actions">
+      <span class="toast" id="toast" aria-live="polite"></span>
+      <button type="button" class="reset-btn" id="resetBtn">重置全部进度</button>
+    </div>
+  </div>
+
+  <!-- 新手 1 分钟术语速查 -->
+  <details class="glossary">
+    <summary>新手 1 分钟术语速查（遇到 B/T/C、tokenizer、logits、Q/K/V、因果遮罩、残差、LayerNorm 不认识就点这里）</summary>
+    <div class="ggrid">
+      <div class="gitem"><b>B / T / C（三维张量维度）</b>：读 <code>gpt.py</code> 最常碰到的三个字母。<b>B</b>=Batch（一次并行算几条文本），<b>T</b>=Time（每条文本多长，最多 <code>block_size</code>），<b>C</b>=Channel（每个字用多长的数字向量表示）。</div>
+      <div class="gitem"><b>tokenizer / vocab_size（分词与词表）</b>：把文字变成整数 ID 的对照表。<code>gpt.py</code> 按单个字符编号，语料里共出现约 65 种字符，所以词表大小 <code>vocab_size</code> ≈ 65。</div>
+      <div class="gitem"><b>block_size（上下文长度）</b>：模型一次最多能往回看多少个 token（类似短期记忆容量）。超出的更早内容会被截断。</div>
+      <div class="gitem"><b>embedding（嵌入向量）</b>：给每个离散编号（第几个字、第几个位置）配一串可学习的浮点数向量，让神经网络能用加减乘除计算语义和位置关系。</div>
+      <div class="gitem"><b>logits（原始打分）</b>：模型最后一层给词表里每个候选字符打出的“原始分数”（可正可负，没做归一化），分数越高说明模型觉得它越可能是下一个字。</div>
+      <div class="gitem"><b>Softmax</b>：把一组 <code>logits</code> 原始打分转成“全部大于 0、总和等于 100%”的概率分布的函数，方便计算交叉熵或按概率抽样。</div>
+      <div class="gitem"><b>Q / K / V（查询 / 键 / 值）</b>：自注意力把每个 token 投影成的 3 个向量。<b>Q</b>=“我想找什么线索”，<b>K</b>=“我有什么特征标签”，<b>V</b>=“我真正携带的信息”。用 Q 和 K 算匹配度，再去加权汇总 V。</div>
+      <div class="gitem"><b>因果遮罩（Causal Mask / tril）</b>：一个下三角矩阵，强行把未来位置的注意力打分填成 <code>-inf</code>，确保第 t 个字只能看过去和自己，绝不偷看后面的答案。</div>
+      <div class="gitem"><b>残差连接（Residual Connection）</b>：写法是 <code>x = x + 子层(x)</code>，把原输入直接加回输出，相当于给信息和梯度开一条“直通高速”，防止网络一深就学不动。</div>
+      <div class="gitem"><b>LayerNorm（层归一化）</b>：对每个 token 自己的特征向量做“拉齐”，调回稳定的均值和方差，避免数字在层层矩阵乘法后越算越大或越算越小。</div>
+      <div class="gitem"><b>Cross-Entropy Loss（交叉熵损失）</b>：衡量模型猜下一个字准不准的“扣分表”。给正确答案分配的概率越高，loss 越低；瞎猜时 loss 约等于 <code>ln(vocab_size)</code>。</div>
+      <div class="gitem"><b>Autograd / 梯度</b>：PyTorch 的自动求导机制。梯度指明“每个参数往哪个方向微调一点，能让 loss 降得最快”。</div>
+    </div>
+  </details>
+
+  <!-- 快速跳转目录 -->
+  <nav class="toc" aria-label="章节导航">
+    <b>快速跳转目录</b>
+    <a href="#tier1">Tier 1 · PyTorch 基本功（4）</a>
+    <a href="#tier2">Tier 2 · 语言建模基本盘（5）</a>
+    <a href="#tier3">Tier 3 · Transformer 核心灵魂（6）</a>
+    <a href="#tier4">Tier 4 · 训练与生成闭环（5）</a>
+    <a href="#path">推荐通关顺序</a>
+    <a href="#resources">配套学习资料</a>
+  </nav>
+
+  <!-- 筛选空态提示 -->
+  <div class="empty-state" id="emptyState">
+    <p id="emptyMsg"></p>
+    <button type="button" class="fbtn active" id="showAllBtn">显示全部知识项</button>
+  </div>
+
+  <!-- Tier 1 -->
+  <section class="tier-sec" id="tier1" data-tier="1">
+    <div class="tier-head">
+      <div class="tier-left">
+        <div class="tier-num">1</div>
+        <h2>Python / PyTorch 基本功</h2>
+        <span class="tier-lvl">前置 · 必须</span>
+      </div>
+      <span class="tier-prog" data-tier-prog="1">0 / 4 已完成</span>
+    </div>
+    <p class="sec-intro">这一关不涉及复杂的 AI 算法，只解决“看懂 PyTorch 代码语法与张量流转”的问题，扫清读源码的第一道门槛。</p>
+
+    <div class="grid">
+      <div class="item" data-k="t1-1" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">Python 类与 nn.Module 子类</span>
+              <span class="badge b-must">地基</span>
+            </div>
+            <span class="loc">class GPTLanguageModel(nn.Module)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>把神经网络封装成一个“乐高零件类”：<code>__init__</code> 里先声明要用到哪些子层（嵌入表、线性层等），<code>forward</code> 里规定数据从输入到输出依次穿过哪些层。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b><code>Head</code>、<code>MultiHeadAttention</code>、<code>FeedForward</code>、<code>Block</code>、<code>GPTLanguageModel</code> 全是 <code>nn.Module</code> 套娃。不懂它，就会困惑“为什么写 <code>self.sa(x)</code> 会自动调 <code>forward()</code>，以及 <code>model.parameters()</code> 怎么自动把所有层的权重收齐”。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t1-2" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">张量与形状：shape / view / transpose / 广播</span>
+              <span class="badge b-core">高频必懂</span>
+            </div>
+            <span class="loc">B, T, C = x.shape</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>张量就是多维数字表格。<code>shape</code> 看它有几维、每维多长；<code>view/reshape</code> 在数据不变的情况下重新排队形；<code>transpose</code> 交换两个维度；广播（broadcast）让不同尺寸的张量自动对齐运算。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>整份代码全程都在围绕 <code>(B, T, C)</code> 三维张量变魔术——算注意力要 <code>transpose(-2, -1)</code>、算 loss 要 <code>view(B*T, C)</code>、加位置编码靠广播。只要一处形状没跟上，后面的矩阵乘法就会立刻看不懂。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t1-3" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">自动求导与训练三步</span>
+              <span class="badge b-must">地基</span>
+            </div>
+            <span class="loc">optimizer.zero_grad(set_to_none=True)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>训练就像“做题 → 查错 → 订正”：<code>loss.backward()</code> 自动算出每个参数该往哪边调（梯度），<code>optimizer.step()</code> 真正更新参数，<code>zero_grad()</code> 把上一轮的梯度草稿清空以免累加串味。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>复杂的反向传播链式求导都被 PyTorch 藏在了这三行后面。不懂它们的分工，就会疑惑“代码里一行求导公式都没写，权重是怎么变聪明的？”以及“为什么要设 <code>set_to_none=True</code>”。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t1-4" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">device 与 dtype（cpu / cuda）</span>
+            </div>
+            <span class="loc">model = model.to(device)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b><code>device</code> 决定张量和模型住在 CPU 内存还是 GPU 显存里；<code>dtype</code> 决定数字类型（例如编号索引用整数 <code>torch.long</code>，权重和特征用浮点 <code>float32</code>）。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>PyTorch 要求参与同一次计算的模型和张量必须在同一个设备上。源码里 <code>get_batch</code>、<code>torch.arange(..., device=device)</code>、<code>model.to(device)</code> 到处都在对齐设备，不懂的话一动手改代码就容易撞上设备不一致报错。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tier 2 -->
+  <section class="tier-sec" id="tier2" data-tier="2">
+    <div class="tier-head">
+      <div class="tier-left">
+        <div class="tier-num">2</div>
+        <h2>语言建模基本盘</h2>
+        <span class="tier-lvl">看懂它在学什么</span>
+      </div>
+      <span class="tier-prog" data-tier-prog="2">0 / 5 已完成</span>
+    </div>
+    <p class="sec-intro">这一关回答“语言模型到底在做什么题？”——从原始文本到整数序列、批采样、向量嵌入和交叉熵打分，完整打通模型的入口与出口。</p>
+
+    <div class="grid">
+      <div class="item" data-k="t2-1" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">字符级 tokenizer：encode / decode / vocab</span>
+            </div>
+            <span class="loc">stoi / itos / vocab_size</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>神经网络只认数字不认字。这里用了最极简的字符级分词：收集文本里所有出现过的字符并按顺序编号（<code>stoi</code> 字→号，<code>itos</code> 号→字），总字符数就是词表大小 <code>vocab_size</code>。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>工业界大模型用 BPE 子词分词（词表几万到十几万），这里刻意简化成字符级让你聚焦模型本质。不懂 <code>vocab_size</code> 从哪来，后面看嵌入表 <code>(vocab_size, n_embd)</code> 和输出头 <code>(n_embd, vocab_size)</code> 时就对不上维度。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t2-2" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">自回归语言建模：预测下一个 token</span>
+              <span class="badge b-core">核心思想</span>
+            </div>
+            <span class="loc">x = data[i:i+block]; y = data[i+1:i+block+1]</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>语言模型的全部绝活都是从“文字接龙”练出来的：输入一段序列 <code>x</code>，标准答案 <code>y</code> 就是把 <code>x</code> 整体往右错开一位——站在每个位置上，根据已看到的前文去猜紧挨着的下一个字符。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>这两行切片揭示了大模型“不用人工打标签就能海量学习”的秘密：原文错开一格自己就是题库。如果不懂右移一位的含义，就看不懂为什么长度为 <code>T</code> 的一条样本其实同时包含 <code>T</code> 道由短到长的预测题。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t2-3" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">数据切分 + 批采样</span>
+            </div>
+            <span class="loc">def get_batch(split)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>把整份语料按 9:1 分成训练集（平时练习）和验证集（模拟考）；每次训练随机挑 <code>batch_size</code> 个起点，各切一段长度 <code>block_size</code> 的片段，叠成 <code>(B, T)</code> 的小批次喂给模型。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b><code>get_batch</code> 决定了每次送进模型的张量尺寸 <code>(B, T)</code>。如果不清楚 <code>block_size</code>（上下文窗口上限）和 <code>batch_size</code>（并行样本数）的角色，后面看位置嵌入和生成截断时会卡壳。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t2-4" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">交叉熵损失（logits 展平 vs targets）</span>
+            </div>
+            <span class="loc">F.cross_entropy(logits, targets)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>模型对每个位置都会给词表里所有字符打分（<code>logits</code>），交叉熵损失负责拿这个分数和正确答案 <code>targets</code> 对比——给正确答案的概率越高，loss 越低；猜偏越远，扣分越狠。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>PyTorch 的 <code>F.cross_entropy</code> 期待二维输入 <code>(样本数, 类别数)</code>，但模型算出来的是三维 <code>(B, T, C)</code>。不懂这个接口要求，看到代码专门把 <code>logits</code> 展平成 <code>(B*T, C)</code>、<code>targets</code> 展平成 <code>(B*T)</code> 时会一头雾水。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t2-5" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">嵌入：token embedding + 位置 embedding</span>
+              <span class="badge b-must">关键入口</span>
+            </div>
+            <span class="loc">token_embedding_table / position_embedding_table</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>整数编号本身没有“词义”概念，于是建两张可学习的查表词典：一张查“这是哪个字”（token embedding），一张查“它排在第几位”（position embedding），把两个向量直接相加作为输入特征。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>自注意力天生是个“词袋”，本身分不清词的先后顺序。只有理解了 <code>x = tok_emb + pos_emb</code>，才能明白模型是怎么区分“猫追狗”和“狗追猫”，以及为什么输入长度绝不能超过 <code>block_size</code>。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tier 3 -->
+  <section class="tier-sec soul-tier" id="tier3" data-tier="3">
+    <div class="tier-head">
+      <div class="tier-left">
+        <div class="tier-num">3</div>
+        <h2>Transformer 核心（本文件的灵魂）</h2>
+        <span class="tier-lvl">重点精读</span>
+      </div>
+      <span class="tier-prog" data-tier-prog="3">0 / 6 已完成</span>
+    </div>
+    <p class="sec-intro">这一关是整份 <code>gpt.py</code> 最值钱的部分！建议慢下来逐行手推矩阵形状，把 <code>Head</code> 和 <code>Block</code> 读透，整份代码就打通 80% 了。</p>
+
+    <div class="grid">
+      <div class="item" data-k="t3-1" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">自注意力 Q/K/V + 缩放点积 + softmax</span>
+              <span class="badge b-core">灵魂核心</span>
+            </div>
+            <span class="loc">class Head：k,q,v = key(x),query(x),value(x)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>把每个 token 当成一个主动找资料的人：发出“我想找什么”（Query），同时亮出“我有什么标签”（Key）和“我携带的内容”（Value）。用 <code>q @ k</code> 算两两亲密度，经 softmax 变权重，再把大家的 <code>v</code> 加权汇总给自己。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>这是大模型能理解上下文指代和长距离依赖的根本机制。<code>class Head</code> 只有十几行，却完整实现了论文里的 Scaled Dot-Product Attention；没读透这几行，后面多头和堆叠 Block 都只是黑盒。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t3-2" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">因果遮罩 tril（为什么只能看过去）</span>
+              <span class="badge b-core">灵魂核心</span>
+            </div>
+            <span class="loc">wei.masked_fill(tril==0, float('-inf'))</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>拿一个下三角矩阵（对角线和左下角为 1，右上角为 0）盖在注意力分数表上，把所有“未来位置”的分数改成负无穷 <code>-inf</code>；下一步过 softmax 后负无穷自动变成 0，彻底屏蔽后文信息。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>训练时一整句话是并行同时算的，如果少了这一行，第 3 个字就能直接偷看第 4 个字的答案，loss 会假装降得飞快，实际生成时却胡言乱语。这是最容易被一眼扫过、却决定 GPT 能否成立的命门。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t3-3" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">多头注意力</span>
+              <span class="badge b-must">核心组件</span>
+            </div>
+            <span class="loc">class MultiHeadAttention</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>一个注意力头很难同时盯住语法、指代、标点和语义，于是并行开 <code>n_head</code> 个独立的 <code>Head</code> 各自在更小的子空间里观察，把结果沿最后一维拼接（<code>torch.cat</code>），再过一层线性投影融合。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>读懂它，就立刻明白为什么代码里 <code>head_size = n_embd // n_head</code>（总通道数平均分给每个头），也明白为什么拼完之后还要多写一层 <code>self.proj</code> 把多头视角重新混回残差主路。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t3-4" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">前馈层 FeedForward（MLP）</span>
+              <span class="badge b-must">核心组件</span>
+            </div>
+            <span class="loc">class FeedForward</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>如果说自注意力是让 token 之间“开会互通有无”，那前馈层就是散会后每个 token 各自回工位“独立消化”：先用线性层把维度放大 4 倍加 ReLU 非线性思考，再压回原来的 <code>n_embd</code> 宽度。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>看 <code>class Block</code> 会发现注意力后面紧跟着 <code>ffwd</code>。理解“跨位置交流（Attention）+ 逐位置非线性加工（FFN）”的分工，才能看懂为什么整个 GPT 就是把这种 Block 重复堆 <code>n_layer</code> 层。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t3-5" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">残差连接 + LayerNorm（Pre-LN）</span>
+              <span class="badge b-must">稳训关键</span>
+            </div>
+            <span class="loc">x = x + self.sa(self.ln1(x))</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b><code>x = x + ...</code> 是残差连接，把原信息直接加到新特征上，给梯度修出“直通快车道”；<code>ln1/ln2</code> 是 LayerNorm，在进子层之前先把每个 token 的数值拉回稳定尺度和分布。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>2017 原论文是先算子层再做归一化（Post-LN），而 <code>gpt.py</code> 及现代主流大模型都改用更稳的 Pre-LN（先 <code>ln</code> 再算再加回 <code>x</code>）。懂了这点，就能看懂为什么 <code>GPTLanguageModel</code> 末尾还要补一个最终的 <code>self.ln_f</code>。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t3-6" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">缩放因子 1/√d_k 的作用（进阶）</span>
+              <span class="badge b-adv">进阶原理</span>
+            </div>
+            <span class="loc">wei = q @ k.transpose(-2,-1) * C**-0.5</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>两个长度为 <code>d_k</code>（此处即 <code>head_size</code>）的随机向量做点积，维度越大结果波动越剧烈；乘以 <code>1/√d_k</code>（代码里写成 <code>C**-0.5</code>）刚好把方差重新拉回 1 左右。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>如果把 <code>* C**-0.5</code> 删掉，点积里出现几个大数后，softmax 会变得极其尖锐（几乎把 100% 权重押在单个词上），导致信息汇总退化、反向梯度几乎消失，网络一初始化就很难学动。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tier 4 -->
+  <section class="tier-sec" id="tier4" data-tier="4">
+    <div class="tier-head">
+      <div class="tier-left">
+        <div class="tier-num">4</div>
+        <h2>训练与生成闭环</h2>
+        <span class="tier-lvl">能跑起来 + 会推理</span>
+      </div>
+      <span class="tier-prog" data-tier-prog="4">0 / 5 已完成</span>
+    </div>
+    <p class="sec-intro">前面三关造好了模型这台“发动机”，这一关负责点火训练、监控效果、调大调小超参，并让模型真正开口写出新文本。</p>
+
+    <div class="grid">
+      <div class="item" data-k="t4-1" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">训练循环 + AdamW + 学习率</span>
+              <span class="badge b-must">点火运行</span>
+            </div>
+            <span class="loc">torch.optim.AdamW(model.parameters(), lr=...)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>文件底部最外层的 <code>for iter in range(max_iters)</code> 发动机：反复执行“随机取 batch → 前向算 loss → 清梯度 → 反向传播 → AdamW 按学习率 <code>lr</code> 更新权重”。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>前面 150 行只是在定义图纸，这里才是让权重从一团随机数慢慢学会写莎士比亚剧本的地方。理解 AdamW 和学习率的配合，才能看懂为什么模型变大时学习率通常要调小一点。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t4-2" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">@torch.no_grad + estimate_loss 评估</span>
+            </div>
+            <span class="loc">@torch.no_grad() / model.eval()</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>每隔几百步暂停训练做一次“摸底考”：加 <code>@torch.no_grad()</code> 关闭求导图省显存提速，切 <code>model.eval()</code> 关掉 dropout，在训练/验证集各抽 <code>eval_iters</code> 批求平均 loss，考完切回 <code>model.train()</code>。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>单批数据的 loss 抖动很吵，多批平均才能看清真趋势。新手改评估代码时最容易踩两个坑：忘了关梯度导致显存暴涨，或者切了 <code>eval()</code> 忘了切回 <code>train()</code> 导致后续训练行为异常。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t4-3" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">generate()：自回归采样 + 上下文截断</span>
+              <span class="badge b-core">推理闭环</span>
+            </div>
+            <span class="loc">idx_cond = idx[:, -block_size:]; torch.multinomial(...)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>让模型“开口说话”的循环：每次把目前生成的最后 <code>block_size</code> 个字送进模型，只取最后一个时间步的 <code>logits</code> 过 softmax，按概率掷骰子（<code>multinomial</code>）抽出下一个字拼到末尾，如此循环。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>这里解答了两个高频疑问：① 为什么必须裁成 <code>idx[:, -block_size:]</code>？（位置嵌入表只有 <code>block_size</code> 行，不截断直接越界报错）；② 为什么用 <code>multinomial</code> 抽样？（避免永远只选最高分导致复读机循环）。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t4-4" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">超参含义</span>
+            </div>
+            <span class="loc">文件顶部 hyperparameters</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>文件开头的常量区就是模型的“体型配置表”：<code>n_embd</code>（向量宽度）、<code>n_head</code>（注意力头数）、<code>n_layer</code>（堆几层 Block）、<code>block_size</code>（上下文长度）、<code>dropout</code>（丢弃比例）。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b>手头只有笔记本 CPU 跑不动默认配置怎么办？懂了这几个超参各自控什么（以及 <code>n_embd</code> 增大会让参数量和显存按平方暴涨），就能按自己的显卡/CPU 自由缩放到能秒跑通的玩具尺寸。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="item" data-k="t4-5" tabindex="0" role="checkbox" aria-checked="false">
+        <div class="chk"></div>
+        <div class="body">
+          <div class="item-top">
+            <div class="title-wrap">
+              <span class="name">dropout 的作用（进阶）</span>
+              <span class="badge b-adv">进阶防过拟合</span>
+            </div>
+            <span class="loc">nn.Dropout(dropout)</span>
+          </div>
+          <div class="explain">
+            <div class="eline what"><b class="lbl">通俗理解（是什么）：</b>训练时每次随机让一定比例的神经元“暂时请假”（输出归零），逼着模型不要死靠某几条固定通路死记硬背；到推理评估（<code>model.eval()</code>）时全员上岗。</div>
+            <div class="eline why"><b class="lbl">为什么读 gpt.py 必须懂它：</b><code>gpt.py</code> 在注意力权重、多头投影后、前馈层后三处都放了 <code>nn.Dropout</code>。理解它就能明白为什么在 1MB 的小语料上模型稍微变大就会“训练集 loss 很低、验证集反升（过拟合）”。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 推荐学习路径 -->
+  <section class="path-card" id="path">
+    <h2>推荐通关顺序（按这个节奏读最省力）</h2>
+    <ol class="path-steps">
+      <li><b>先补底座：</b>快速过一遍 PyTorch 张量变形与 autograd（<a href="#tier1">Tier 1</a>），看到 <code>(B, T, C)</code> 不发怵。</li>
+      <li><b>建立接龙直觉：</b>用 Karpathy <code>makemore</code> 的 bigram 例子理解自回归预测与交叉熵（<a href="#tier2">Tier 2</a>）。</li>
+      <li><b>集中火力攻克灵魂：</b>逐行手推 <code>class Head</code> 的 Q/K/V 注意力与下三角因果遮罩（<a href="#tier3">Tier 3</a>，最值得花时间）。</li>
+      <li><b>跑通训练闭环：</b>把脚本真跑起来，盯着 train/val loss 曲线理解训练循环与评估逻辑（<a href="#tier4">Tier 4 前两项</a>）。</li>
+      <li><b>看它开口写字：</b>最后精读 <code>generate()</code>，跟踪每一步上下文截断与概率采样，把整份代码串成闭环。</li>
+    </ol>
+    <div class="path-note"><b>一句话总结：Tier 3 读透，整份文件就通了。</b></div>
+  </section>
+
+  <!-- 配套资料 -->
+  <footer id="resources">
+    <h2>配套资料</h2>
+    <ul class="res">
+      <li>源码：<a href="https://github.com/karpathy/ng-video-lecture" target="_blank" rel="noopener noreferrer">karpathy/ng-video-lecture</a>（<code>gpt.py</code>）</li>
+      <li>配套视频：Karpathy《Let's build GPT: from scratch, in code, spelled out》</li>
+      <li>PyTorch 入门：官方《Deep Learning with PyTorch: A 60 Minute Blitz》（补 Tier 1）</li>
+      <li>注意力直觉：Jay Alammar《The Illustrated Transformer》</li>
+      <li>系统课：Karpathy《Neural Networks: Zero to Hero》makemore 系列（补 Tier 1/2）</li>
+    </ul>
+    <p class="criterion">看懂标准：不是会默写，而是<b>能指着任意一行说出它在数据流里干什么</b>。</p>
+  </footer>
+
+</main>
+
+<a class="backtop" href="#top" aria-label="返回顶部">↑ 返回顶部</a>
+
+<script>
+(function(){
+  const KEY = 'gptpy-knowledge-done';
+  const items = [...document.querySelectorAll('.item')];
+  const tierSecs = [...document.querySelectorAll('.tier-sec')];
+  const filterBtns = [...document.querySelectorAll('.fbtn[data-filter]')];
+  const pct = document.getElementById('pct');
+  const cnt = document.getElementById('cnt');
+  const total = document.getElementById('total');
+  const fill = document.getElementById('barfill');
+  const fAll = document.getElementById('f-all');
+  const fTodo = document.getElementById('f-todo');
+  const fDone = document.getElementById('f-done');
+  const resetBtn = document.getElementById('resetBtn');
+  const toastEl = document.getElementById('toast');
+  const emptyState = document.getElementById('emptyState');
+  const emptyMsg = document.getElementById('emptyMsg');
+  const showAllBtn = document.getElementById('showAllBtn');
+
+  let saved;
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+    saved = new Set(Array.isArray(raw) ? raw : []);
+  } catch (e) {
+    saved = new Set();
+  }
+
+  let currentFilter = 'all';
+  let toastTimer = null;
+
+  total.textContent = items.length;
+  fAll.textContent = items.length;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, 2200);
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify([...saved]));
+    } catch (e) {
+      // ignore storage quota/privacy errors
+    }
+  }
+
+  function render() {
+    let doneCount = 0;
+
+    items.forEach(it => {
+      const on = saved.has(it.dataset.k);
+      it.classList.toggle('done', on);
+      it.setAttribute('aria-checked', on ? 'true' : 'false');
+      it.querySelector('.chk').textContent = on ? '\u2713' : '';
+      if (on) doneCount++;
+
+      const visible =
+        currentFilter === 'all' ||
+        (currentFilter === 'done' && on) ||
+        (currentFilter === 'todo' && !on);
+      it.classList.toggle('hidden', !visible);
+    });
+
+    const todoCount = items.length - doneCount;
+    cnt.textContent = doneCount;
+    fTodo.textContent = todoCount;
+    fDone.textContent = doneCount;
+
+    const p = items.length ? Math.round((doneCount / items.length) * 100) : 0;
+    pct.textContent = p + '%';
+    fill.style.width = p + '%';
+
+    let visibleTierCount = 0;
+    tierSecs.forEach(sec => {
+      const tierId = sec.dataset.tier;
+      const tierItems = [...sec.querySelectorAll('.item')];
+      const tierDone = tierItems.filter(el => saved.has(el.dataset.k)).length;
+      const tierVisible = tierItems.some(el => !el.classList.contains('hidden'));
+      sec.classList.toggle('hidden', !tierVisible);
+      if (tierVisible) visibleTierCount++;
+
+      const progEl = sec.querySelector('[data-tier-prog="' + tierId + '"]');
+      if (progEl) progEl.textContent = tierDone + ' / ' + tierItems.length + ' 已完成';
+
+      const statEl = document.querySelector('[data-tier-stat="' + tierId + '"]');
+      if (statEl) {
+        statEl.textContent = tierDone + '/' + tierItems.length;
+        statEl.classList.toggle('all-done', tierDone === tierItems.length && tierItems.length > 0);
+      }
+    });
+
+    if (visibleTierCount === 0) {
+      emptyState.classList.add('show');
+      if (currentFilter === 'todo') {
+        emptyMsg.textContent = '太棒了！全部 ' + items.length + ' 项知识清单已全部通关！现在可以自信地打开 gpt.py 逐行阅读了。';
+      } else {
+        emptyMsg.textContent = '还没有已勾选的项目，先从 Tier 1 或 Tier 3 点选第一项开始吧！';
+      }
+    } else {
+      emptyState.classList.remove('show');
+    }
+
+    filterBtns.forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === currentFilter);
+    });
+  }
+
+  function toggleItem(it) {
+    const k = it.dataset.k;
+    if (saved.has(k)) {
+      saved.delete(k);
+    } else {
+      saved.add(k);
+    }
+    persist();
+    render();
+  }
+
+  items.forEach(it => {
+    it.addEventListener('click', () => {
+      const sel = window.getSelection ? window.getSelection().toString() : '';
+      if (sel && sel.trim().length > 0) return;
+      toggleItem(it);
+    });
+    it.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleItem(it);
+      }
+    });
+  });
+
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentFilter = btn.dataset.filter;
+      render();
+    });
+  });
+
+  showAllBtn.addEventListener('click', () => {
+    currentFilter = 'all';
+    render();
+  });
+
+  resetBtn.addEventListener('click', () => {
+    const doneNow = items.filter(it => saved.has(it.dataset.k)).length;
+    if (doneNow === 0 && saved.size === 0) {
+      showToast('当前还没有勾选任何进度');
+      return;
+    }
+    const ok = window.confirm('确定要清空所有已勾选的进度（当前已完成 ' + doneNow + '/' + items.length + ' 项）吗？此操作无法撤销。');
+    if (!ok) return;
+    saved.clear();
+    persist();
+    currentFilter = 'all';
+    render();
+    showToast('已重置全部进度');
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

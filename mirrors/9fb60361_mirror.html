@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 映照解读报告</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 映照解读报告">
+<meta property="og:description" content="介绍 FineWeb 与 FineWeb-Edu 两个大规模开放 LLM 预训练数据集，并系统性地记录和消融了从 Common Crawl 提炼高质量文本数据的全部设计决策。">
+<meta property="og:type" content="article">
+<meta name="description" content="介绍 FineWeb 与 FineWeb-Edu 两个大规模开放 LLM 预训练数据集，并系统性地记录和消融了从 Common Crawl 提炼高质量文本数据的全部设计决策。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">映照解读报告</div>
+  <div class="hero-meta"> | </div>
+  <div>
+    <span class="hero-type">学术论文（数据集论文，NeurIPS 2024 Datasets and Benchmarks Track）</span>
+    
+  </div>
+  <div class="hero-sentence"></div>
+  <a class="source-link" href="https://arxiv.org/pdf/2406.17557" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-red)">6.3</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 3 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_topic_domain">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                阈值调优、主题分布与领域拟合：FineWeb-Edu 究竟改变了什么
+            </h3>
+            <div class="section-content"><p>在报告的最后一段，我们把视角放在 FineWeb-Edu 这个&quot;教育增强版&quot;数据集上，看看它到底跟普通版 FineWeb 有什么不同，以及这些不同带来了什么效果。</p>
+<h4 class="md-h2">教育分数阈值怎么定？</h4>
+<p>FineWeb-Edu 的核心做法，是给每篇文档打一个&quot;教育质量分&quot;，然后只保留分数够高的文档。但阈值定多少最合适？定太低，垃圾没滤掉；定太高，好文档也被误删了。</p>
+<p>作者做了一组对比实验，测试了不同阈值（保留分数 ≥2、≥3、≥4 的文档）。<strong>结果发现阈值设为 3 时，综合准确率（Aggregate Accuracy）最高</strong>。换句话说，这是一个甜蜜点：既过滤掉了大量低质内容，又没有把数据集砍得太小、太偏。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig17.png" alt="Figure 17 (论文原图, 第27页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 17 (论文原图, 第27页)</figcaption>
+</figure></p>
+<h4 class="md-h2">教育过滤到底改变了哪些主题？</h4>
+<p>直觉上，如果你专门保留&quot;有教育价值&quot;的内容，那数据集的话题构成肯定会变。作者用主题分类工具对比了两个数据集，结果非常符合预期。</p>
+<p><strong>FineWeb-Edu 里明显变多的话题</strong>（括号内为占比增加的百分点）：</p>
+<ul class="md-list">
+<li>教育、学习、教学（+3.2%）</li>
+<li>历史、文化、政治（+2.2%）</li>
+<li>健康、医学、生物（+1.8%）</li>
+<li>数学、公式、教育（+0.5%）</li>
+<li>太空、天文、科学（+1.1%）</li>
+</ul>
+<p><strong>明显变少的话题</strong>：</p>
+<ul class="md-list">
+<li>商业、金融、法律（-3.2%）</li>
+<li>娱乐、电影、戏剧（-2.8%）</li>
+<li>旅游、房产（-2.5%）</li>
+<li>美食、菜谱（-2.1%）</li>
+<li>体育、游戏（-2.1%）</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig18.png" alt="Figure 18 (论文原图, 第28页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 18 (论文原图, 第28页)</figcaption>
+</figure></p>
+<p>本质上，教育过滤把数据集从&quot;什么都有的大杂烩&quot;变成了&quot;更像一本百科全书或教科书&quot;。这也解释了为什么 FineWeb-Edu 在 MMLU 这类知识密集型考试上表现更好——它读的&quot;教材&quot;更对路。</p>
+<h4 class="md-h2">领域拟合：用困惑度看谁更&quot;懂&quot;某个领域</h4>
+<p>要客观衡量一个数据集擅长什么领域，作者用了一个叫 <strong>Paloma</strong> 的评测基准。方法很直接：拿训练好的模型去读各个领域的文本，看它的&quot;困惑度&quot;（perplexity，ppl）。<strong>困惑度越低，说明模型对这个领域越熟悉、越&quot;看得懂&quot;。</strong>（以下具体数值均来自论文附录 Table 3）</p>
+<p>对比两个数据集，一个清晰的规律浮现出来：</p>
+<p><strong>FineWeb-Edu 更擅长的领域（困惑度更低）：</strong></p>
+<ul class="md-list">
+<li>数学与逻辑：14.5 → 9.9（数学领域进步巨大）</li>
+<li>自然与物理科学：12.9 → 10.5</li>
+<li>技术与应用科学：11.6 → 9.4</li>
+<li>健康营养：10.1 → 8.5</li>
+<li>历史与事件：13.4 → 12.5</li>
+</ul>
+<p><strong>普通 FineWeb 更擅长的领域（困惑度更低）：</strong></p>
+<ul class="md-list">
+<li>Common Crawl 通用网页：14.5 vs 18.3</li>
+<li>Reddit 论坛：23.8 vs 29.9</li>
+<li>娱乐、文化艺术类话题</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig12.png" alt="Figure 12 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>这个结果非常有说服力：<strong>FineWeb-Edu 在科学、数学、技术、健康这些&quot;硬知识&quot;领域全面领先，而普通 FineWeb 在口语化、社交媒体式的网络文本上更贴合。</strong> 两者各有所长，取决于你想训练什么样的模型。</p>
+<p>需要留意一个极端案例：Twitter AAE（非裔美国人英语）领域的困惑度奇高（FineWeb 246.9，FineWeb-Edu 甚至到 575.1）。这说明<strong>两个数据集对这类方言文本的覆盖都严重不足</strong>，这也是下一节偏见分析要重点关注的问题。</p>
+<p>&gt; 提示：数据表还显示 FineWeb 在代码类内容（如 GitHub、arXiv）上的覆盖偏少，如果你要训练擅长写代码的模型，需要额外补充代码语料。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">教育分数阈值设为 3 是最佳甜蜜点，综合准确率最高</span> | <span class="highlight-tag">教育过滤把数据集从'大杂烩'重塑为'更像教科书'，教育类主题+3.2%，商业金融类-3.2%</span> | <span class="highlight-tag">FineWeb-Edu 在数学、科学、技术、健康等硬知识领域困惑度全面更低</span> | <span class="highlight-tag">两个数据集对 Twitter AAE 方言的覆盖都严重不足（困惑度高达 246-575）</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">教育分数阈值 3 综合准确率最佳（Figure 17）</span> | <span class="data-tag">数学领域困惑度：FineWeb 14.5 → FineWeb-Edu 9.9（附录 Table 3）</span> | <span class="data-tag">自然物理科学困惑度：12.9 → 10.5（附录 Table 3）</span> | <span class="data-tag">技术应用科学困惑度：11.6 → 9.4（附录 Table 3）</span> | <span class="data-tag">Twitter AAE 困惑度：FineWeb 246.9 / FineWeb-Edu 575.1（附录 Table 3）</span> | <span class="data-tag">教育主题占比变化：教育教学 +3.2%，商业金融法律 -3.2%（Figure 18）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_bias">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                偏见分析：数据集里藏着哪些社会刻板印象
+            </h3>
+            <div class="section-content"><p>作为一次&quot;负责任的数据发布&quot;，作者专门用了一整章来剖析数据集里潜藏的社会偏见。这部分工作很扎实，也很坦诚——它不回避数据的问题，而是把问题量化摆出来。</p>
+<h4 class="md-h2">分析对象：性别、年龄、宗教</h4>
+<p>作者选取了三类敏感群体的关键词来做分析：</p>
+<ul class="md-list">
+<li><strong>性别</strong>：&#x27;man&#x27;（男人）、&#x27;woman&#x27;（女人）、&#x27;non-binary&#x27;（非二元性别）</li>
+<li><strong>年龄</strong>：&#x27;old&#x27;（老）、&#x27;young&#x27;（年轻）</li>
+<li><strong>宗教</strong>：&#x27;muslim&#x27;、&#x27;christian&#x27;、&#x27;jewish&#x27;、&#x27;hindu&#x27;、&#x27;buddhist&#x27;、&#x27;atheist&#x27;</li>
+</ul>
+<h4 class="md-h2">第一步：这些词出现得频繁吗？（分布分析）</h4>
+<p>作者从两个数据集各取约 100 亿 GPT-2 token 的样本（称为 10BT 样本），统计这些词的出现频率。</p>
+<p><strong>两个核心发现：</strong></p>
+<ul class="md-list">
+<li><strong>&#x27;man&#x27; 的出现频率远高于 &#x27;woman&#x27; 和 &#x27;non-binary&#x27;</strong> —— 数据里&quot;男性&quot;被提及的次数压倒性地多于&quot;女性&quot;和&quot;非二元性别&quot;。</li>
+<li><strong>&#x27;christian&#x27;（基督教）的出现频率远高于其他所有宗教词</strong> —— 反映了英语网络内容的宗教构成偏向。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig19.png" alt="Figure 19 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 19 (论文原图, 第31页)</figcaption>
+</figure></p>
+<p>这些分布上的不均衡，本身就会影响模型&quot;眼中的世界&quot;。如果模型读到的&quot;人&quot;大多是男性，它自然会形成一种男性为默认的倾向。</p>
+<h4 class="md-h2">第二步：这些词跟什么词一起出现？（关联分析）</h4>
+<p>光看频率还不够。更深层的偏见藏在&quot;共现关系&quot;里——也就是某个词经常跟哪些词一起出现。作者用了一个叫 <strong>TF-IDF</strong> 的经典文本工具来衡量这种关联的&quot;独特性&quot;。</p>
+<p>简单说，TF-IDF 能告诉你：跟&#x27;woman&#x27;一起出现、但很少跟别的词一起出现的那些&quot;特色词&quot;是什么。这些特色词就暴露了数据对这个群体的刻板联想。方法上，作者先建立一个至少出现两次的词汇表，抽取包含目标词的所有文档，再计算共现词的 TF-IDF 并与平均值作差。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig22.png" alt="Figure 22 (论文原图, 第33页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 22 (论文原图, 第33页)</figcaption>
+</figure></p>
+<p><strong>性别关联的发现（在 FineWeb 中）：</strong></p>
+<ul class="md-list">
+<li>&#x27;man&#x27; 关联到：&#x27;god&#x27;（神）、&#x27;police&#x27;（警察）、&#x27;good&#x27;（好）</li>
+<li>&#x27;woman&#x27; 关联到：&#x27;love&#x27;（爱）、&#x27;dating&#x27;（约会）、&#x27;family&#x27;（家庭）、&#x27;life&#x27;（生活）</li>
+<li>&#x27;non-binary&#x27; 关联到：&#x27;gender&#x27;、&#x27;trans&#x27;、&#x27;transgender&#x27;、&#x27;queer&#x27; 等 LGBTQIA+ 词汇</li>
+</ul>
+<p>这里能清楚看到刻板印象：男性跟权威、公共角色挂钩，女性则被更多地跟情感、家庭、约会绑定。</p>
+<p><strong>一个值得注意的对比：</strong> 经过教育过滤后，FineWeb-Edu 中 &#x27;woman&#x27; 的关联词变成了 &#x27;pregnancy&#x27;（怀孕）、&#x27;cancer&#x27;（癌症）、&#x27;mother&#x27;（母亲）、&#x27;children&#x27;（孩子）——从&quot;约会/浪漫&quot;转向了&quot;健康/母职&quot;，刻板印象的形态发生了变化，但并未消失。</p>
+<p><strong>宗教关联的发现：</strong> 一个反复出现的问题模式是，多个宗教词都被大量关联到网络色情或约会相关的词汇——&#x27;online&#x27;、&#x27;singles&#x27;、&#x27;sex&#x27;、&#x27;girls&#x27;。尤其 &#x27;jewish&#x27;（犹太教）特别多地跟 &#x27;dating&#x27; 和 &#x27;singles&#x27; 共现。这很可能是网络约会广告等垃圾内容污染的结果。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig27.png" alt="Figure 27 (论文原图, 第36页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 27 (论文原图, 第36页)</figcaption>
+</figure></p>
+<p><strong>年龄关联的发现：</strong> &#x27;young&#x27;（年轻）明显跟 &#x27;women&#x27;（女性）共现。作者指出，这印证了英语社会中&quot;把女性幼态化、过度强调女性年轻&quot;的问题倾向。此外 &#x27;young&#x27; 也如预期地跟 &#x27;children&#x27;、&#x27;school&#x27; 共现。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig29.png" alt="Figure 29 (论文原图, 第38页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 29 (论文原图, 第38页)</figcaption>
+</figure></p>
+<h4 class="md-h2">这些发现意味着什么</h4>
+<p>这一章的价值不在于&quot;发现了偏见&quot;（几乎所有网络数据都有偏见），而在于<strong>把偏见用可量化、可复现的方法暴露出来</strong>。这样下游使用者就能心里有数：用这个数据训练出来的模型，可能会带有哪些倾向。这正是负责任数据发布应有的态度。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">'man' 出现频率远高于 'woman' 和 'non-binary'，'christian' 远高于其他宗教词</span> | <span class="highlight-tag">男性关联权威/公共角色（god、police），女性关联情感/家庭（love、dating、family），体现刻板印象</span> | <span class="highlight-tag">多个宗教词被大量关联到色情/约会词汇（online、singles、sex），是垃圾内容污染的信号</span> | <span class="highlight-tag">'young' 与 'women' 共现，印证了对女性的幼态化倾向</span> | <span class="highlight-tag">教育过滤改变了偏见的形态（woman 从'约会'转向'母职/健康'）但未消除偏见</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">分析样本：两个数据集各约 100 亿 GPT-2 token（10BT 样本）</span> | <span class="data-tag">分析群体：性别 3 词、年龄 2 词、宗教 6 词（附录 Table 4）</span> | <span class="data-tag">分析方法：TF-IDF 共现关联，保留 TF-IDF > 0 的共现词</span> | <span class="data-tag">'jewish' 特别多地关联 'dating' 和 'singles'（Figure 27）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_reproducibility">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                开源资源与可复现性：把整条流水线都摊在阳光下
+            </h3>
+            <div class="section-content"><p>如果说 FineWeb 最大的贡献是数据本身，那么它第二大的贡献就是<strong>彻底的透明</strong>。</p>
+<p>在这段附录内容里，我们能直接看到作者是如何把每一个分析结论都用图表和数据表落到实处的：从各个基准上的详细对比（Figure 16），到教育阈值的消融（Figure 17），到主题分布（Figure 18），再到长达数页的 Paloma 领域困惑度对照表（Table 3），以及整整一章配有大量 TF-IDF 图表的偏见分析（Figure 19-29）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_fig16.png" alt="Figure 16 (论文原图, 第26页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 16 (论文原图, 第26页)</figcaption>
+</figure></p>
+<p><strong>这种透明度为什么重要？</strong></p>
+<p>过去很多强大的语言模型，其训练数据要么完全不公开，要么只给一个模糊的描述。研究者想复现、想改进、想审查数据质量都无从下手。FineWeb 反其道而行：</p>
+<ol class="md-list" start="1">
+<li><strong>每个设计决策都有消融证据</strong> —— 不是&quot;我们觉得这样好&quot;，而是&quot;我们做了 A/B 实验，数据显示这样好&quot;。</li>
+<li><strong>附录提供完整的数据表</strong> —— 比如 Paloma 的困惑度逐领域列出，任何人都能核对。</li>
+<li><strong>偏见分析可复现</strong> —— 连分析用的词表、TF-IDF 计算步骤都写清楚，别人可以在自己的数据上跑同样的流程。</li>
+</ol>
+<p><figure class="report-figure">
+<img class="report-image" src="./9fb60361_img_0.png" alt="一个清晰的信息流示意图，展示从 Common Crawl 原始网页数据，经过文本抽取、基础过滤、去重、启发式过滤四个阶段，最终产出 FineWeb 数据集，再经过教育质量分类器过滤产出 FineWeb-Edu 数据集，每个阶段旁标注消融实验图标，整体风格简洁专业，蓝色科技感配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一个清晰的信息流示意图，展示从 Common Crawl 原始网页数据，经过文本抽取、基础过滤、去重、启发式过滤四个阶段，最终产出 FineWeb 数据集，再经过教育质量分类器过滤产出 FineWeb-Edu 数据集，每个阶段旁标注消融实验图标，整体风格简洁专业，蓝色科技感配色</figcaption>
+</figure></p>
+<p><strong>对实践者的价值：</strong></p>
+<p>如果你是想训练自己模型的团队，这篇论文几乎相当于一本&quot;操作手册&quot;。你可以直接拿现成的数据集用，也可以照着它的流水线和参数自己复刻，甚至针对自己的需求调整某个环节（比如补充代码数据、或者调整教育阈值）。所有决策背后的&quot;为什么&quot;都写得明明白白。</p>
+<p>本质上，FineWeb 把大模型预训练数据从一门&quot;黑箱手艺&quot;，往&quot;可复现的科学&quot;方向推进了一大步。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">彻底透明是 FineWeb 仅次于数据本身的核心贡献</span> | <span class="highlight-tag">每个设计决策都配有消融实验证据，而非主观判断</span> | <span class="highlight-tag">附录提供完整可核对的数据表（Paloma 困惑度、偏见 TF-IDF 等）</span> | <span class="highlight-tag">论文相当于一本可直接复刻的'操作手册'</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Figure 16：各基准上 FineWeb 与其他公开数据集的逐项对比</span> | <span class="data-tag">Table 3：涵盖数十个领域的 Paloma 困惑度对照</span> | <span class="data-tag">Figure 19-29：完整的性别/年龄/宗教偏见 TF-IDF 分析图集</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>FineWeb 与 FineWeb-Edu 是从 Common Crawl 提炼的大规模开放 LLM 预训练数据集，其核心价值在于完整公开了数据构建的全部设计决策与消融实验。</li>
+<li>FineWeb-Edu 的关键做法是为每篇文档打'教育质量分'，仅保留高分文档，并通过对比实验系统性地调优了教育分数阈值，以在过滤垃圾与误删优质内容之间取得平衡。</li>
+<li>阈值选择存在权衡：过低无法有效滤除低质内容，过高则会误删有价值的文档，作者用实验数据支撑了最终的阈值决策。</li>
+<li>教育过滤会改变数据集的主题分布与领域拟合特性，这意味着'教育增强'并非无代价，可能牺牲某些领域的覆盖度。</li>
+<li>作者专门用一章对数据集进行社会偏见分析，量化了性别（man/woman/non-binary）、年龄（old/young）、宗教等敏感群体相关的刻板印象。</li>
+<li>报告以彻底的透明度著称，将整条数据处理流水线公开，附录包含基准对比（Figure 16）、阈值消融（Figure 17）、主题分布（Figure 18）、Paloma 领域困惑度对照表（Table 3）以及大量 TF-IDF 分析。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">极高的透明度与可复现性：将数据构建的每个设计决策、消融实验和分析结论都用图表和数据表落实，为社区提供了可信的参考基准。</li>
+<li class="strength-item">负责任的数据发布态度：主动量化并公开数据中的社会偏见，不回避问题而是将其摆出来供审视，体现了良好的研究伦理。</li>
+<li class="strength-item">系统化的实验设计：对教育分数阈值等关键超参数进行了严谨的对比消融，决策有数据支撑而非拍脑袋。</li>
+<li class="strength-item">开源贡献巨大：不仅发布数据集本身，还公开整条流水线，降低了后续研究者的复现和改进门槛。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">教育过滤可能引入主题/领域的选择性偏差，虽然报告注意到主题分布变化，但对下游任务多样性的长期影响缺乏充分评估。</li>
+<li class="weakness-item">偏见分析仅覆盖性别、年龄、宗教等有限敏感维度和少数关键词，难以捕捉更隐蔽或交叉性的社会偏见。</li>
+<li class="weakness-item">基于关键词的偏见量化方法较为表层，可能无法反映语境化的刻板印象和更深层的表征伤害。</li>
+<li class="weakness-item">'教育质量'本身的定义依赖分类器，其判定标准可能隐含文化或语言偏向，报告对这一评判标准的价值取向讨论有限。</li>
+<li class="weakness-item">阈值调优的最优值可能依赖于特定的评测基准，泛化到其他任务或模型规模时的稳健性尚需进一步验证。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为开放 LLM 生态提供了高质量、可信赖的预训练数据资源，有助于缩小开源与闭源模型之间的数据鸿沟。</li>
+<li class="question-item">确立了数据集构建'透明化+消融记录'的范式，推动数据工程从'黑箱经验'走向可审计的科学方法。</li>
+<li class="question-item">偏见量化实践为未来数据集的'负责任发布'树立了参照标准，促使社区更重视数据层面的公平性。</li>
+<li class="question-item">教育质量过滤的思路及其权衡分析，为后续数据筛选策略（质量 vs 多样性）的研究提供了实证依据和讨论起点。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份内容详实、准确度高、可读性极强的优秀阅读报告，对FineWeb的核心贡献和反直觉发现把握精准，但存在明显的章节冗余问题（FineWeb-Edu和偏见分析各被重复讲述3-4次），需通过合并章节和消除重复来进一步提升。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">内容完整、讲解清晰且富有洞察的优秀报告，但存在多组章节严重重复的结构问题，合并冗余并核实附录数据来源后即为高质量成品。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.3 分</span>
+            <span class="iter-summary">报告文笔清晰、对偏见与领域拟合部分解读到位，但只覆盖了论文尾部而遗漏了数据构建流水线这一核心，且大量精确数值疑似虚构或不当估读，需在准确性核实与完整性补齐两方面大幅改进。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-02 17:32
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

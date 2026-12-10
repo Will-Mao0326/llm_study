@@ -1,0 +1,1173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | RULER：你的长上下文语言模型真实上下文长度到底有多长？</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | RULER：你的长上下文语言模型真实上下文长度到底有多长？">
+<meta property="og:description" content="作者构建了名为 RULER 的合成基准，用检索、多跳追踪、聚合、问答四类任务全面测试长上下文模型，发现大多数模型的真实有效上下文长度远远达不到它们对外宣称的数字。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者构建了名为 RULER 的合成基准，用检索、多跳追踪、聚合、问答四类任务全面测试长上下文模型，发现大多数模型的真实有效上下文长度远远达不到它们对外宣称的数字。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">RULER：你的长上下文语言模型真实上下文长度到底有多长？</div>
+  <div class="hero-meta">Cheng-Ping Hsieh, Simeng Sun, Samuel Kriman, Shantanu Acharya, Dima Rekesh, Fei Jia, Yang Zhang, Boris Ginsburg (NVIDIA) | COLM 2024 (arXiv:2404.06654v3)</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习基准测试）</span>
+    <span class="tag">长上下文</span> <span class="tag">语言模型评估</span> <span class="tag">合成基准</span> <span class="tag">NIAH</span> <span class="tag">大模型</span>
+  </div>
+  <div class="hero-sentence">作者构建了名为 RULER 的合成基准，用检索、多跳追踪、聚合、问答四类任务全面测试长上下文模型，发现大多数模型的真实有效上下文长度远远达不到它们对外宣称的数字。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2404.06654" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.4</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 14 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机：为什么现有的长文本测试不够用
+            </h3>
+            <div class="section-content"><p>近年来，语言模型的上下文窗口越做越大，从几千个 token 一路飙到号称 100 万 token。但一个关键问题被忽略了：<strong>模型声称能处理这么长的文本，真的就能用好吗？</strong></p>
+<p>目前业界最流行的测试叫「大海捞针」（Needle-in-a-Haystack，简称 NIAH）。它的做法很简单：在一大段无关的长文本（&quot;草堆&quot;）里藏一句关键信息（&quot;针&quot;），然后问模型能不能把这句话找出来。</p>
+<p>听起来很合理，但作者指出了它的根本缺陷：<strong>这个测试只考察了&quot;检索&quot;这一种最表层的能力</strong>。就像考驾照只让你把车停进车位，却从不测试你在高速路上并线、变道、应对突发状况的能力。真正的长文本理解，远不止&quot;找到一句话&quot;这么简单。</p>
+<p>更糟的是，不同论文用 NIAH 的方式五花八门，结果之间根本没法横向比较。这就好比每家餐厅都说自己&quot;好吃&quot;，但用的评分标准完全不一样。</p>
+<p>为了解决这些问题，作者提出了 RULER。它和现有基准最大的不同可以概括为三个维度（原文 Table 1）：</p>
+<ul class="md-list">
+<li><strong>任务多样（Diverse Tasks）</strong>：不只考检索，还包括追踪、聚合、问答等多种能力。</li>
+<li><strong>弱化参数化知识依赖（Min. Parametric Knowledge）</strong>：用合成的、模型没见过的输入，防止模型&quot;靠背书&quot;作弊，而不是真的读了上下文。</li>
+<li><strong>上下文可控（Controllable Context）</strong>：可以自由调节文本长度和任务难度，做到精确对照实验。</li>
+</ul>
+<p>换句话说，现有的真实数据基准（如 ZeroSCROLLS、LongBench）虽然任务多样，但无法控制长度，还容易受模型&quot;死记硬背&quot;的干扰；而传统 NIAH 虽然可控，任务却太单一。<strong>RULER 是第一个同时满足这三点的基准。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">传统 NIAH 测试只能反映最表层的检索能力，不足以评估真正的长文本理解</span> | <span class="highlight-tag">不同论文使用 NIAH 的方式不一致，结果无法横向比较</span> | <span class="highlight-tag">RULER 在任务多样性、弱化参数化知识、上下文可控三个维度上全面超越现有基准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">现有真实数据基准平均长度从约 8K（L-Eval、LongBench）到约 200K（InfiniteBench）不等</span> | <span class="data-tag">RULER 支持任意长度的合成任务</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                RULER 的核心设计：四大任务类别
+            </h3>
+            <div class="section-content"><p>RULER 的精髓在于它把长文本能力拆解成四个不同层次的任务。所有测试样本都是<strong>自动生成</strong>的，可以按需调整长度和难度（各任务的具体输入输出示例见原文 Table 2）。下面逐一讲解。</p>
+<h4 class="md-h3">1. 检索（Retrieval）：升级版大海捞针</h4>
+<p>作者没有抛弃 NIAH，而是把它扩展成四个变体，逐步加大难度：</p>
+<ul class="md-list">
+<li><strong>单针 NIAH（S-NIAH）</strong>：最基础的版本，藏一根针找出来。针可以是单词、7 位数字，甚至 32 位的 UUID。</li>
+<li><strong>多键 NIAH（MK-NIAH）</strong>：藏很多针，但只找其中一根，其余都是&quot;硬干扰项&quot;。最极端的版本是整个草堆全塞满干扰针。</li>
+<li><strong>多值 NIAH（MV-NIAH）</strong>：多根针共享同一个&quot;键&quot;，要求把所有对应的&quot;值&quot;都找齐。</li>
+<li><strong>多查询 NIAH（MQ-NIAH）</strong>：藏多根不同的针，要求一次性全部找出。</li>
+</ul>
+<p>后两个任务专门考察<strong>高召回率</strong>——能不能一个不漏地找全，而不是找到一个就交差。</p>
+<h4 class="md-h3">2. 多跳追踪（Multi-hop Tracing）：变量追踪</h4>
+<p>这是一个全新任务，模拟语言学中的「指代消解」。想象文中先写 <code class="inline-code">X1 = 12345</code>，然后又出现 <code class="inline-code">X2 = X1</code>、<code class="inline-code">X3 = X2</code>……这些赋值语句散落在长文本各处。任务是：<strong>找出所有最终指向 12345 的变量名</strong>（答案是 X1、X2、X3）。</p>
+<p>直觉上，这考察的是模型能不能顺着一条&quot;引用链&quot;一路追踪下去。链条越长（hop 越多）或链条越多（chain 越多），难度就越大。</p>
+<h4 class="md-h3">3. 聚合（Aggregation）：高频词提取</h4>
+<p>这是模拟&quot;摘要&quot;能力的代理任务。和检索不同，聚合任务里<strong>相关信息占了上下文的一大部分</strong>，模型必须把散落各处的信息汇总统计。</p>
+<p>具体有两种：</p>
+<ul class="md-list">
+<li><strong>常见词提取（CWE）</strong>：词按均匀分布采样，找出出现次数最多的 K 个词。</li>
+<li><strong>高频词提取（FWE）</strong>：词按 Zeta 分布（类似 Zipf 定律）采样，找出前 3 个高频词。</li>
+</ul>
+<p>下图展示了这两种任务的词频分布方式——CWE 用均匀分布，FWE 则由词的排名和 Zeta 分布的参数 α 共同决定频率。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./44f8d157_fig1.png" alt="Figure 1 (论文原图, 第5页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第5页)</figcaption>
+</figure></p>
+<p>这里的 α 是个关键旋钮：<strong>α 越小，各词频率越接近，就越难分辨谁是真正的高频词。</strong></p>
+<h4 class="md-h3">4. 问答（QA）：现实版大海捞针</h4>
+<p>作者拿现成的短文问答数据集（如 SQuAD、HotpotQA），把包含答案的&quot;黄金段落&quot;塞进一堆无关段落里，人为拉长上下文。这里问题就是&quot;查询&quot;，黄金段落就是&quot;针&quot;。它比纯 NIAH 更难，因为问题和答案段落之间是<strong>模糊匹配</strong>，不像 NIAH 那样有精确的键可以对上。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RULER 包含检索、多跳追踪、聚合、问答四大任务类别，覆盖检索之外的多种行为</span> | <span class="highlight-tag">所有样本自动生成，长度和难度可精确调节</span> | <span class="highlight-tag">多跳追踪（变量追踪）和聚合（高频词提取）是两个全新提出的任务类别</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">检索类含 4 个 NIAH 变体：S-NIAH、MK-NIAH、MV-NIAH、MQ-NIAH</span> | <span class="data-tag">FWE 任务固定提取前 3 个高频词，因为 K 增大后多数模型即使短文本也表现很差</span> | <span class="data-tag">QA 任务基于 SQuAD、HotpotQA 等数据集改造</span></div>
+            <div class="sec-formulas"><div class="formula-item">FWE 中第 k 名词的频率 = k^(-α) · N / ζ(α)，其中 ζ(α) 为 Zeta 函数，N 由上下文长度决定</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                评估方法：如何定义"有效上下文长度"和排名
+            </h3>
+            <div class="section-content"><p>有了任务，接下来是怎么公平地测和排名。作者的设置很讲究。</p>
+<h4 class="md-h3">测了哪些模型</h4>
+<p>一共 17 个长上下文模型，包括 15 个开源模型和 2 个闭源模型（Gemini-1.5-Pro 和 GPT-4）。模型规模从 7B 到 8x22B（MoE 架构）不等，宣称的上下文长度从 32K 一直到 100 万。所有模型都用 vLLM 推理框架，在 8 块 A100 上以 BFloat16 精度、贪婪解码运行。</p>
+<h4 class="md-h3">测试怎么做</h4>
+<p>从四大类里挑出 13 个任务，每个任务在 6 个长度档位（4K、8K、16K、32K、64K、128K）上各生成 500 个样本。作者特意挑选那些<strong>大多数模型在 4K 短文本下都能做好的任务</strong>——这样才能干净地观察到&quot;随着长度增加，性能怎么掉下来&quot;。</p>
+<h4 class="md-h3">关键概念：有效上下文长度</h4>
+<p>这是全文最重要的定义之一。<strong>作者用 Llama2-7B 在 4K 长度下的表现（85.6%）作为及格线</strong>。一个模型能通过这条线的最大长度，就是它的&quot;有效长度&quot;。这个数字会和模型对外&quot;宣称的长度&quot;放在一起对比——差距往往触目惊心。</p>
+<p>为什么用这个基准做门槛？因为它是一个大家都认可的、行为可靠的参照点，超过它就说明模型在该长度下表现&quot;令人满意&quot;。</p>
+<h4 class="md-h3">怎么排名</h4>
+<p>光有及格线还不够精细，所以作者又用了「加权平均分」来综合各长度档位的表现。他们设计了两种加权方案：</p>
+<ul class="md-list">
+<li><strong>wAvg (inc)</strong>：长度越长，权重越大——模拟真实场景里长文本使用占多数的情况。</li>
+<li><strong>wAvg (dec)</strong>：长度越短，权重越大——模拟短文本使用占多数的情况。</li>
+</ul>
+<p>用两套方案的好处是：无论你更看重长文本还是短文本，都能给出对应的排名，避免单一指标的偏见。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">以 Llama2-7B 在 4K 下的 85.6% 作为统一的及格门槛，定义"有效上下文长度"</span> | <span class="highlight-tag">用 wAvg(inc) 和 wAvg(dec) 两种加权方案分别模拟长文本和短文本主导的真实使用场景</span> | <span class="highlight-tag">刻意选择短文本下大多数模型都能做好的任务，以清晰观察长度增长带来的性能衰减</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估 17 个模型（15 开源 + 2 闭源），规模 7B 到 8x22B，宣称长度 32K 到 1M</span> | <span class="data-tag">13 个任务 × 6 个长度档位（4K~128K）× 每档 500 样本</span> | <span class="data-tag">推理环境：vLLM + 8×A100 + BFloat16 + 贪婪解码</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                核心发现：宣称长度 vs 真实有效长度的巨大鸿沟
+            </h3>
+            <div class="section-content"><p>这是全文最有冲击力的部分。结果都汇总在原文 Table 3 中，让我们把关键数字拎出来看。</p>
+<p><strong>几乎所有模型在传统 NIAH 测试上都接近满分，但一进 RULER 的复杂任务，随着长度增加就大幅崩盘。</strong> 更扎心的是：<strong>没有一个模型能在它宣称的长度下维持住 Llama2-7B 的及格水平。</strong></p>
+<h4 class="md-h3">谁是赢家</h4>
+<ul class="md-list">
+<li><strong>Gemini-1.5-Pro</strong> 断层领先，有效长度超过了测试的最大值 128K，两种加权方案下都稳居第一。</li>
+<li><strong>GPT-4</strong> 排名第二，有效长度 64K。</li>
+<li>开源阵营里，<strong>Llama3.1 (70B)</strong> 表现最好（wAvg-dec 下排第三），有效长度 64K。</li>
+</ul>
+<h4 class="md-h3">触目惊心的落差</h4>
+<p>把&quot;宣称长度&quot;和&quot;有效长度&quot;并排一看，差距一目了然：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>宣称长度</th>
+<th>有效长度</th>
+</tr></thead><tbody>
+<tr>
+<td>Gemini-1.5-Pro</td>
+<td>1M</td>
+<td>&gt;128K</td>
+</tr>
+<tr>
+<td>GPT-4</td>
+<td>128K</td>
+<td>64K</td>
+</tr>
+<tr>
+<td>Llama3.1 (70B)</td>
+<td>128K</td>
+<td>64K</td>
+</tr>
+<tr>
+<td>Qwen2 (72B)</td>
+<td>128K</td>
+<td>32K</td>
+</tr>
+<tr>
+<td>Llama3.1 (8B)</td>
+<td>128K</td>
+<td>32K</td>
+</tr>
+<tr>
+<td>Yi (34B)</td>
+<td>200K</td>
+<td>32K</td>
+</tr>
+<tr>
+<td>DBRX</td>
+<td>32K</td>
+<td>8K</td>
+</tr>
+<tr>
+<td>Together (7B)</td>
+<td>32K</td>
+<td>4K</td>
+</tr>
+</tbody></table>
+<p>比如 <strong>DBRX 宣称 32K，实际只到 8K；Together (7B) 宣称 32K，实际只有 4K</strong>。号称支持 100 万 token 的 LWM，有效长度竟然连 4K 都不到。</p>
+<h4 class="md-h3">一个反直觉的发现</h4>
+<p><strong>训练用的上下文窗口越大，并不代表长文本表现越好。</strong> 排名靠前的开源模型里，既有靠&quot;蛮力&quot;训练长上下文的（Llama3.1 用 128K 训练），也有靠推理时外推的（Qwen2 只用 32K 训练）。反倒是那些用 100 万 token 训练的模型（如 LWM、GradientAI/Llama3）表现平平。</p>
+<p>作者还指出一个耐人寻味的权衡：LWM 虽然在长文本下衰减较慢（wAvg-inc 排名比 Mistral 高），但它连 4K 的绝对表现都不如 Llama2-7B。<strong>这说明评估时要在&quot;短文本绝对表现&quot;和&quot;长文本相对衰减&quot;之间做权衡取舍。</strong></p>
+<p>排名靠前的模型有一些共性：<strong>规模更大、RoPE 位置编码用了更大的 base frequency</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">几乎所有模型在传统 NIAH 上接近满分，但在 RULER 复杂任务上随长度增加大幅衰减</span> | <span class="highlight-tag">没有一个模型能在宣称长度下维持 Llama2-7B 的及格水平，多数在到达宣称长度前就已跌破门槛</span> | <span class="highlight-tag">Gemini-1.5-Pro 和 GPT-4 稳居前二，Gemini 有效长度超过 128K 测试上限</span> | <span class="highlight-tag">训练上下文窗口越大不等于长文本表现越好，1M 训练的 LWM 有效长度不足 4K</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DBRX：宣称 32K，有效仅 8K</span> | <span class="data-tag">Together (7B)：宣称 32K，有效仅 4K</span> | <span class="data-tag">Qwen2 (72B) 与 Llama3.1 (8B)、Yi (34B)：宣称 128K/200K，有效均为 32K</span> | <span class="data-tag">GPT-4 与 Llama3.1 (70B)：有效长度 64K</span> | <span class="data-tag">Gemini-1.5-Pro：两种加权方案下均第一</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                深入剖析：Yi-34B 到底错在哪里
+            </h3>
+            <div class="section-content"><p>光有排行榜还不够。作者拿开源模型里表现不错、宣称支持 200K 的 <strong>Yi-34B</strong> 做深度解剖，把输入拉长到 256K，用更复杂的任务来看它究竟怎么失败的。这部分是 RULER 超越普通排行榜的核心价值——它告诉我们模型&quot;为什么&quot;错，而不只是&quot;错了没&quot;。</p>
+<p>作者总结出七种典型失败模式：</p>
+<h4 class="md-h3">1. 对&quot;针&quot;的类型不鲁棒</h4>
+<p>如原文 Figure 2（左）所示，Yi 在标准的&quot;单词-数字&quot;针上几乎满分，但换成其他形式性能就下滑。<strong>检索 UUID（32 位数字）时最惨</strong>——超过 128K 后 Yi 常常返回不完整的数字。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./44f8d157_fig2.png" alt="Figure 2 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第8页)</figcaption>
+</figure></p>
+<h4 class="md-h3">2. 无法忽略干扰项</h4>
+<p>Figure 2（中左）显示，干扰针越多，性能越低。在整个草堆塞满无关针的极端版本里，256K 时 Yi 掉了约 40 分。分析发现它常常返回目标附近的值——<strong>能大致定位范围，却缺乏精确锁定的能力</strong>。</p>
+<h4 class="md-h3">3. 返回信息不完整</h4>
+<p>当需要一次找回多个条目时，性能明显下降。查询数从 1 增到 8，掉了约 15 分。要找同一个键的多个值时，Yi 常常<strong>输出重复答案</strong>，凑不齐完整集合。</p>
+<h4 class="md-h3">4. 倾向于照抄上下文</h4>
+<p>这是很值得警惕的一点。随着输入变长，Yi 越来越倾向于<strong>逐字照抄</strong>上下文。在带一个示例的 CWE 任务里，128K 时 <strong>Yi 超过 80% 的输出就是直接复制那个示例的字符串</strong>，而短文本下完全没有这个问题。这种照抄行为在 LWM 和 LongAlpaca 上也存在。</p>
+<h4 class="md-h3">5. 追踪不可靠</h4>
+<p>如原文 Figure 3（左、中左）所示，变量追踪任务里，无论加 hop 还是加 chain，Yi 都大幅退化。除了照抄，它还会返回空字符串或其他链条的变量——<strong>说明它没能可靠地追踪同一个实体</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./44f8d157_fig3.png" alt="Figure 3 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第8页)</figcaption>
+</figure></p>
+<h4 class="md-h3">6. 无法准确聚合</h4>
+<p>聚合任务有两种典型错误：<strong>误用参数化知识</strong>和<strong>统计不准确</strong>。比如 Mistral 会直接输出&quot;the&quot;&quot;a&quot;&quot;an&quot;这类高频词，根本没去数上下文里的词。FWE 任务里，随着 α 减小（各词频率越接近），Yi 越来越分不清谁是真正的高频词。</p>
+<h4 class="md-h3">7. 长文本问答频繁幻觉</h4>
+<p>Figure 3（右）显示，随着塞入越多干扰段落，Yi 的表现逐渐逼近它的&quot;无上下文基线&quot;。<strong>换句话说，它开始无视上下文，凭空编答案</strong>。这印证了：问题和段落之间的模糊匹配，远比精确定位的 NIAH 更难。</p>
+<p><strong>这七种失败模式共同说明：检索能力过关，绝不代表模型真的&quot;理解&quot;了长文本。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Yi-34B 对非"单词-数字"针（尤其 UUID）不鲁棒，长文本下返回不完整</span> | <span class="highlight-tag">随输入变长模型倾向逐字照抄上下文，CWE 任务 128K 时超 80% 输出是复制示例</span> | <span class="highlight-tag">聚合任务中模型会误用参数化知识（如直接输出"the""a"），忽略真实上下文</span> | <span class="highlight-tag">长文本 QA 中模型逼近无上下文基线，产生频繁幻觉</span> | <span class="highlight-tag">检索能力好绝不等于真正理解长文本，多跳追踪与聚合暴露出深层缺陷</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">极端干扰版本下 256K 时性能下降约 40 分</span> | <span class="data-tag">查询数从 1 增到 8，性能下降约 15 分</span> | <span class="data-tag">CWE 任务 128K 下 Yi 超过 80% 输出为照抄示例字符串</span> | <span class="data-tag">Yi 测试输入长度扩展至 256K</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                消融分析：哪些因素真正影响长文本能力
+            </h3>
+            <div class="section-content"><p>作者做了三组控制变量实验，找出影响长上下文能力的关键因素。结果都汇总在原文 Figure 4。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./44f8d157_fig4.png" alt="Figure 4 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第9页)</figcaption>
+</figure></p>
+<h4 class="md-h3">因素一：训练上下文长度</h4>
+<p>实验用了 LWM 系列——<strong>参数规模都是 7B，只是训练时用的上下文长度不同</strong>。Figure 4（左、中左）显示：</p>
+<ul class="md-list">
+<li>总体上，训练上下文越大，表现越好。</li>
+<li>但排名在超长序列上会&quot;翻车&quot;：用 100 万 token 训练的 LWM-1M 在 256K 时反而不如 512K 训练的版本，作者推测是训练不充分、没适应好 RoPE 的新 base frequency。</li>
+<li>当模型需要外推到没见过的长度时（如 128K 训练的模型面对 256K 输入），会出现<strong>性能骤降</strong>。而在训练长度范围内，性能随长度（对数尺度）近乎线性下降。</li>
+</ul>
+<h4 class="md-h3">因素二：模型规模</h4>
+<p>实验对比了 Yi-34B、Yi-9B、Yi-6B——<strong>三者用相同数据、相同训练长度（200K），只有参数量不同</strong>。Figure 4（中右）显示：<strong>34B 模型无论是 4K 的绝对表现还是长文本的相对衰减，都明显优于 6B</strong>。这清楚地说明：<strong>扩大模型规模确实有利于长文本建模。</strong></p>
+<h4 class="md-h3">因素三：模型架构</h4>
+<p>作者测了两个非 Transformer 架构：RWKV-v5 和 Mamba-2.8B。Figure 4（右）显示：<strong>这两个模型在扩展到 8K 时就大幅退化，在 4K 以内也远远落后于 Transformer 基线 Llama2-7B</strong>（尽管 Llama2 超过 4K 后外推能力也很差）。</p>
+<p><strong>结论很直接：截至本文，非 Transformer 架构在长上下文任务上仍大幅落后于 Transformer。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">训练上下文越大总体越好，但超长序列上排名可能翻车（LWM-1M 在 256K 反不如 512K 版本）</span> | <span class="highlight-tag">外推到未见长度时性能骤降，训练范围内随长度对数近乎线性衰减</span> | <span class="highlight-tag">相同数据与训练长度下，34B 明显优于 6B——扩大模型规模有利于长文本建模</span> | <span class="highlight-tag">RWKV 与 Mamba 等非 Transformer 架构在长上下文上仍大幅落后 Transformer</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LWM 系列固定 7B 参数，训练长度从 128K 到 1M 不等</span> | <span class="data-tag">Yi 系列固定 200K 训练长度，参数量 6B/9B/34B</span> | <span class="data-tag">RWKV-v5 和 Mamba-2.8B 在 8K 时已明显退化，4K 以内落后 Llama2-7B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                结论、局限与未来方向
+            </h3>
+            <div class="section-content"><h4 class="md-h3">主要贡献</h4>
+<p>作者提出了 RULER——一个用合成任务、配置灵活的长上下文评估基准，涵盖检索、多跳追踪、聚合、问答四大类别。他们用它评测了 17 个模型，得出核心结论：<strong>尽管几乎所有模型在传统 NIAH 上都拿满分，但一进 RULER 的复杂任务、一拉长输入，几乎全都撑不住。</strong> 常见的失败包括无法忽略干扰、照抄上下文、误用背书知识而非真正利用上下文。</p>
+<h4 class="md-h3">诚实的局限（这部分尤其值得称道）</h4>
+<p>作者没有回避 RULER 的边界，主动列出了四点局限：</p>
+<ol class="md-list" start="1">
+<li><strong>缺少位置控制</strong>：目前每个长度只给一个总分，没有细分&quot;针&quot;藏在不同深度的表现，因此无法揭示著名的&quot;中间迷失&quot;（lost-in-the-middle）现象。作者计划在代码库里补上这个功能。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>与真实任务的相关性未经验证</strong>：变量追踪、高频词提取只是真实长文本任务的&quot;代理&quot;，但缺乏易评估的真实任务来验证这些代理是否有效。<strong>所以作者特别强调：RULER 应当作为模型的&quot;行为体检&quot;工具，而不能取代 NoCHA 这类更真实、还考察推理与指令遵循的评测。</strong></li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>缺少短文本评估</strong>：RULER 选的都是模型在 4K 下表现尚可的任务，<strong>这不代表模型在 4K 下就完美无缺</strong>。事实上其他研究（如 FlenQA）表明，输入长到几千 token 时性能就已经开始下降。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>未验证提示鲁棒性</strong>：语言模型对提示格式很敏感，但作者只做了初步测试，没有系统研究。</li>
+</ol>
+<h4 class="md-h3">意义</h4>
+<p>RULER 的价值在于：<strong>它戳破了&quot;宣称长度&quot;的泡沫，为整个领域提供了一把统一、可控、能对比的尺子。</strong> 它开源了，供后续研究继续推进长上下文模型的发展。对模型开发者而言，它清楚地指出了努力方向：扩大模型规模、优化位置编码，以及正视检索之外的深层能力缺陷。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RULER 揭示了模型宣称长度与真实有效长度之间的巨大鸿沟</span> | <span class="highlight-tag">作者诚实列出四点局限：缺位置控制、代理任务相关性未验证、缺短文本评估、未验证提示鲁棒性</span> | <span class="highlight-tag">明确定位 RULER 为"行为体检"工具，不应取代更真实的评测（如 NoCHA）</span> | <span class="highlight-tag">对模型开发的启示：扩大规模、优化 RoPE、正视检索之外的能力缺陷</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评测 17 个长上下文模型，长度范围 4K 到 128K</span> | <span class="data-tag">RULER 已开源：https://github.com/hsiehjackson/RULER</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                37 个模型的评测清单：谁参加了这场考试
+            </h3>
+            <div class="section-content"><p>上篇我们看了 RULER 的核心结果，但你可能会好奇：<strong>到底有哪些模型参加了这场考试？</strong> 附录 A 给出了完整答案。</p>
+<p>作者一共评测和分析了 <strong>37 个模型</strong>，规模从最大的商业模型到只有 28 亿参数的实验性架构都有。不过正文里重点报告的，是 17 个「对齐模型」——也就是经过指令微调、能正常对话的版本。这里面既有闭源的 GPT-4 和 Gemini-1.5，也有 15 个开源模型。</p>
+<p>换句话说，作者把这些模型分成了三类来看：</p>
+<ul class="md-list">
+<li><strong>对齐模型</strong>（正文主角）：GPT-4、Gemini-1.5，以及 Llama3.1、Qwen2、Yi、GLM4、Command-R-plus 等 15 个开源模型。</li>
+<li><strong>基座模型</strong>（base models）：7 个未经指令微调的开源模型，用来观察「原始能力」。</li>
+<li><strong>分析用的特殊模型</strong>：包括 Yi 和 LWM 系列的不同长度版本，还有两个全新架构——<strong>Mamba 和 RWKV</strong>。这两个不是传统 Transformer，作者想看看它们在长上下文上表现如何。</li>
+</ul>
+<p><strong>这里有一个很关键的方法细节</strong>：怎么判断一个模型的「有效长度」达标了？作者定的标准很朴素——拿最经典的 Llama2-7B 在 4K 长度下的成绩当及格线。<strong>只要模型在某个长度上的得分不低于这条线，就算它在这个长度上「有效」</strong>。这个设计的好处是，及格线不是拍脑袋定的，而是有一个公认的参照物。</p>
+<p>直觉上，这就像考驾照：不是你说自己会开就行，而是要跑完一段标准路线、达到一个大家都认可的合格分数。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者共评测 37 个模型，正文重点报告 17 个对齐模型（含 GPT-4、Gemini-1.5 和 15 个开源模型）</span> | <span class="highlight-tag">有效长度的及格线以 Llama2-7B 在 4K 下的表现为基准，避免主观设定阈值</span> | <span class="highlight-tag">分析中还纳入了 Mamba、RWKV 等非 Transformer 的新架构</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">共 37 个模型，正文报告 17 个对齐模型 + 7 个基座模型</span> | <span class="data-tag">模型规模跨度从 Mamba-2.8B 到 Mixtral-8x22B（141B）</span> | <span class="data-tag">分析章节共评估 11 个模型，含 Yi、LWM 系列及 Mamba、RWKV</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                任务是怎么「组装」出来的：13 个可配置的考题
+            </h3>
+            <div class="section-content"><p>RULER 最聪明的地方在于——它不是一堆固定的题目，而是一套<strong>可以按需组装的「出题模板」</strong>。附录 B 详细说明了这一点。</p>
+<p>作者从四大类任务中，最终挑出了 <strong>13 个代表性任务配置</strong>。我们逐类拆开看：</p>
+<p><strong>第一类：检索（Retrieval）</strong></p>
+<p>这是最基础的「大海捞针」。作者设计了好几个变体：</p>
+<ul class="md-list">
+<li>最简单的密钥检索和普通 NIAH，用「单词-数字」作为要找的键值对。</li>
+<li>把要找的值换成 UUID（一长串随机字符），专门测试模型对付长字符串的稳定性。</li>
+<li>多键（MK-NIAH）：往干草堆里塞 3 个「干扰针」，看模型会不会被误导。</li>
+<li>多值（MV-NIAH）和多查询（MQ-NIAH）：一次要找 4 个值或回答 4 个问题。</li>
+</ul>
+<p><strong>第二类：多跳追踪（Multi-hop tracing）</strong></p>
+<p>就是变量追踪 VT。文中埋下 1 条变量赋值链，包含 4 次「改名」跳转，模型最后要报出 5 个指向同一个值的变量名。这考的是「顺藤摸瓜」的能力。</p>
+<p><strong>第三类：聚合（Aggregation）</strong></p>
+<ul class="md-list">
+<li>CWE（常见词提取）：10 个常见词各出现 30 次，其余词各出现 3 次，让模型找出出现最多的 10 个词。</li>
+<li>FWE（频繁词提取）：用一个叫 Zeta 分布的数学规律来生成词频（参数 α 设为 2.0），让模型找出最高频的三个词。</li>
+</ul>
+<p>上图展示的正是聚合任务里词频是怎么分布的——这直接决定了任务难度。</p>
+<p><strong>第四类：问答（QA）</strong></p>
+<p>作者改造了两个经典数据集：SQuAD（单跳问答）和 HotpotQA（多跳问答），把它们塞进长文档里，模拟真实的长上下文场景。</p>
+<p><strong>为什么正好是 13 个任务，不多不少？</strong> 附录 C 给出了理由。作者先用 8 个开源模型跑了 <strong>18 种任务配置</strong>，把每个任务表示成「模型在各长度下表现」的一个向量，然后做聚类分析。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">RULER 是可配置的「出题模板」，最终确定 13 个代表性任务配置</span> | <span class="highlight-tag">检索类专门设计了 UUID 值和干扰针，测试鲁棒性</span> | <span class="highlight-tag">QA 类改造自 SQuAD（单跳）和 HotpotQA（多跳）两个经典数据集</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">正文使用 13 个任务，横跨四大类别</span> | <span class="data-tag">CWE：10 个常见词各出现 30 次，其余词各出现 3 次</span> | <span class="data-tag">FWE：Zeta 分布参数 α = 2.0；VT：1 条链、4 次跳转</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                任务真的互不重复吗：相关性分析验证了设计
+            </h3>
+            <div class="section-content"><p>RULER 有一个基本假设：<strong>四大类任务应该测出模型「不同侧面」的能力</strong>。如果两个任务其实测的是同一件事，那放两个就是浪费。作者用相关性分析来验证这个假设。</p>
+<p>具体做法是这样的：拿 8 个开源模型，在多个长度上跑完 18 种任务配置。每个任务就得到一串成绩数字（一个向量）。然后用「相关系数」当距离，把这 18 个任务做<strong>层次聚类</strong>——相关性高的自然聚到一起。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./44f8d157_fig5.png" alt="Figure 5 (论文原图, 第19页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第19页)</figcaption>
+</figure></p>
+<p>上面这张相关性热力图就是分析结果。红色标注的是被认为「冗余」的任务，作者把它们删掉了。</p>
+<p><strong>结论很漂亮</strong>：虽然有些任务之间存在中等程度的相关，但四大类别（NIAH 检索、VT 追踪、AG 聚合、QA 问答）<strong>各自聚成了一个内部紧凑、彼此独立的簇</strong>。这说明四大类确实在测不同的能力，设计站得住脚。</p>
+<p>换句话说，这个分析回答了一个可能的质疑——「你搞这么多任务是不是在凑数？」作者用数据证明：不是凑数，每一类都有它独特的诊断价值。删掉几个高度重复的任务后，最终保留了 13 个代表性任务用于大规模评测。</p>
+<p><strong>这一步的意义不能小看</strong>。很多基准测试都是「想到什么加什么」，缺乏对任务之间关系的检验。RULER 先做聚类、再定任务的做法，让整个基准更有科学依据。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者用 8 个模型 × 18 种任务配置的成绩向量做层次聚类，验证任务的独立性</span> | <span class="highlight-tag">四大类别各自聚成紧凑独立的簇，证明它们测的是不同能力</span> | <span class="highlight-tag">先做相关性分析、再筛选任务，让基准设计更有科学依据</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">相关性分析基于 8 个开源模型 × 18 种任务配置</span> | <span class="data-tag">删除冗余任务后从 18 个精简到 13 个代表性任务</span> | <span class="data-tag">以相关系数为距离度量进行层次聚类</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                藏在细节里的「答案前缀」技巧
+            </h3>
+            <div class="section-content"><p>附录 D 揭示了一个容易被忽略但很实用的工程细节：<strong>答案前缀（answer prefix）</strong>。</p>
+<p>问题是这样的：当你给模型一大堆上下文然后提问时，有些模型会「摆烂」——它可能回复「我无法回答」或者绕开问题。这会污染评测结果，让我们分不清到底是模型能力不足，还是它压根没好好答题。</p>
+<p>作者的解决办法很巧妙：<strong>在模型该回复的位置，先替它写好答案的开头</strong>。比如问「文中提到的魔法数字是多少」，就在模型的回复区预先填上「文中提到的魔法数字是……」这样一句开头，逼着模型顺着往下接，而不是拒绝回答。</p>
+<p>作者特别强调：<strong>加这个前缀不会破坏模型本身的对话格式</strong>。每个模型都有自己的聊天模板（比如 GPT-4、Llama、Qwen 各不相同），前缀是嵌进这些模板里的，不会打乱结构。</p>
+<p>此外还有两个细节：</p>
+<ul class="md-list">
+<li>对 GPT-4，会额外加一句「不要解释，直接给答案」，避免模型啰嗦。</li>
+<li>对 VT（变量追踪）和 CWE（常见词提取）这两个较难的任务，会先给一个<strong>示例样本</strong>当作「示范」，让模型明白该怎么答。这就是所谓的「上下文内演示」（in-context demonstration）。</li>
+</ul>
+<p><strong>这个设计告诉我们一个道理</strong>：做严谨的评测，光有好任务还不够，还得堵住各种「模型偷懒」的漏洞，否则数字会失真。这也是 RULER 相比简单跑分更认真的地方。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">答案前缀技巧：预先填好回复开头，防止模型拒绝回答污染结果</span> | <span class="highlight-tag">前缀嵌入各模型自己的聊天模板，不破坏对话格式</span> | <span class="highlight-tag">对 VT 和 CWE 等难任务提供一个示例样本作为上下文内演示</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">GPT-4 额外附加「不要解释，直接给答案」的指令</span> | <span class="data-tag">VT 和 CWE 使用一个任务样本作为 in-context 演示</span> | <span class="data-tag">模板拆分为「模型模板」和「任务模板」两部分</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                分任务成绩单：检索几乎满分，其他任务原形毕露
+            </h3>
+            <div class="section-content"><p>附录 E 和 F 是全篇最硬核的证据部分——它把每个模型在 4K 到 128K 六个长度上的成绩，按任务类别一张张列了出来。这些表格才是「有效长度」结论真正的来源。</p>
+<p><strong>先看检索任务（表 13）</strong>。这是模型最擅长的一类：</p>
+<ul class="md-list">
+<li>Gemini-1.5 有效长度超过 128K，几乎全程满分（平均 99.7）。</li>
+<li>Llama3.1（8B）和 GLM4（9B）在检索上有效长度达 64K，表现相当亮眼。</li>
+<li>但 DBRX 一到 64K 就直接崩到 0.5 分，有效长度只有 8K。</li>
+</ul>
+<p>特别值得一提的是最简单的密钥检索（表 10）：<strong>几乎所有模型在自己声称的长度上都是满分</strong>。这正是问题所在——如果只用这种简单的「大海捞针」测，你会误以为所有模型都很强。</p>
+<p>上图展示了 Yi-34B 在大海捞针任务上的表现，正说明了单一检索任务的迷惑性。</p>
+<p><strong>再看更难的任务，模型立刻现原形：</strong></p>
+<ul class="md-list">
+<li><strong>多跳追踪 VT（表 14）</strong>：GPT-4 能撑到 128K，Gemini 超过 128K，但 Llama3.1（8B）掉到 64K，很多模型在 64K 就归零。</li>
+<li><strong>聚合 AG（表 15）</strong>：难度陡增。GPT-4 有效长度只剩 64K，Llama3.1（8B）更是掉到 8K！DBRX 到 64K 只有 4.1 分。这说明「数数、找高频词」这类需要全局统计的任务，对长上下文模型是真正的软肋。</li>
+<li><strong>问答 QA（表 16）</strong>：GPT-4 有效长度 128K，Gemini 超过 128K，但整体分数明显偏低——GPT-4 平均也就 70 分，说明真实问答比检索难得多。</li>
+</ul>
+<p>上图汇总了 Yi-34B 在 VT、FWE 和 QA 上的表现，可以直观看到不同任务的难度差异。</p>
+<p><strong>把这些表串起来看，一个清晰的规律浮现：</strong> 检索是所有模型的强项，一旦进入需要追踪、聚合、推理的任务，模型的有效长度就大幅缩水。<strong>这就是为什么单靠 NIAH 测试会严重高估模型能力</strong>——它只测了最容易的那一项。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">简单密钥检索中几乎所有模型在声称长度上都满分，极具迷惑性</span> | <span class="highlight-tag">聚合任务是最大软肋：GPT-4 有效长度仅 64K，Llama3.1(8B) 掉到 8K</span> | <span class="highlight-tag">检索强、其他任务弱的普遍规律，证明单靠 NIAH 会严重高估模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">检索：Gemini-1.5 有效长度 >128K，平均 99.7；DBRX 仅 8K</span> | <span class="data-tag">多跳追踪：GPT-4 有效长度 128K，Llama3.1(8B) 降至 64K</span> | <span class="data-tag">聚合：GPT-4 有效长度 64K，Llama3.1(8B) 仅 8K，DBRX 64K 时只 4.1 分</span> | <span class="data-tag">问答：GPT-4 平均 70.3 分，明显低于检索任务</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                跨任务对比：不同架构的长上下文表现差异
+            </h3>
+            <div class="section-content"><p>把附录里所有分任务表格横向对比，我们能看到不同模型「偏科」的有趣现象。</p>
+<p>上图对比了 LWM 系列在不同训练长度下的表现，以及各模型的综合情况，非常直观。</p>
+<p><strong>几个值得关注的对比：</strong></p>
+<p><strong>闭源双雄稳居前列。</strong> Gemini-1.5 和 GPT-4 在四类任务上都保持高水准，尤其 Gemini 在多个任务上有效长度超过 128K。这印证了正文的结论：真正做到「名副其实」的长上下文模型非常稀少。</p>
+<p><strong>开源小模型的意外表现。</strong> Llama3.1（8B）和 GLM4（9B）虽然参数量不大，但在检索和综合排名上都进了前三，说明<strong>模型大小不是长上下文能力的唯一决定因素</strong>，训练策略同样关键。</p>
+<p><strong>声称长度是最大的「注水」重灾区。</strong> 很多模型声称支持 1M 甚至更长，比如 LWM（7B）声称 1M，但在多跳追踪、聚合等任务上有效长度不足 4K。DBRX 声称 32K，实际综合有效长度只剩 8K。<strong>声称长度和真实能力之间，普遍存在巨大鸿沟。</strong></p>
+<p><strong>基座模型 vs 对齐模型。</strong> 从表 12 到表 16 可以看到，基座模型（未经指令微调）整体表现明显弱于对齐版本。这符合直觉——指令微调不仅让模型会对话，也确实提升了它理解长指令、长上下文的能力。</p>
+<p><strong>本质上，这些细粒度的数据告诉模型开发者一件事</strong>：如果你想造一个真正好用的长上下文模型，不能只盯着「支持多长」这个营销数字，而要看它在检索之外的复杂任务上能撑多久。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Gemini-1.5 和 GPT-4 在四类任务上全面领先，真正名副其实</span> | <span class="highlight-tag">Llama3.1(8B)、GLM4(9B) 等小模型进入前三，说明大小不是唯一因素</span> | <span class="highlight-tag">声称长度普遍严重注水，LWM 声称 1M 但复杂任务有效长度不足 4K</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">LWM(7B) 声称 1M，但 VT/AG 任务有效长度 <4K</span> | <span class="data-tag">DBRX 声称 32K，综合有效长度仅 8K</span> | <span class="data-tag">对齐模型整体表现明显优于对应的基座模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                结论、局限与对未来的启示
+            </h3>
+            <div class="section-content"><p>读完全篇，我们可以给 RULER 这项工作做一个诚实的总结。</p>
+<p><strong>它的核心贡献是什么？</strong> RULER 用一套可配置、可复现、参数化知识需求极低的合成基准，系统地揭穿了长上下文模型的「长度泡沫」。它证明：<strong>大多数模型的真实有效长度，远远达不到它们声称的数字</strong>，而且这个差距在检索之外的复杂任务上尤为明显。</p>
+<p><strong>它做对了几件事：</strong></p>
+<ul class="md-list">
+<li>任务设计经过相关性验证，四大类别互不冗余，诊断能力全面。</li>
+<li>用统一、客观的及格线定义「有效长度」，避免主观拍板。</li>
+<li>附录里公开了模型清单、任务配置、提示模板和全部分任务成绩，可复现性极强。</li>
+</ul>
+<p><strong>它也有诚实的局限：</strong></p>
+<ul class="md-list">
+<li>RULER 是<strong>合成任务</strong>，虽然干净可控，但和真实世界的长文档理解（如读一本书、分析一份长报告）仍有距离。合成任务测的是「机制能力」，不完全等于实际应用效果。</li>
+<li>评测的模型和长度终究有限，1M 级别以上的超长上下文能力尚未充分探索。</li>
+<li>答案前缀等技巧虽然减少了模型「摆烂」，但也可能对不同模型产生不一致的影响。</li>
+</ul>
+<p><strong>对未来的启示：</strong></p>
+<p>对模型开发者来说，RULER 是一面照妖镜——别再只用简单的大海捞针刷分，要用更严格的多任务标准来检验真实能力。</p>
+<p>对使用者来说，RULER 提醒我们：<strong>看到「支持 100 万 token」的宣传时，要多问一句——在什么任务上？</strong> 因为在需要推理和聚合的场景里，真实能用的长度可能只有宣传值的一小部分。</p>
+<p>本质上，RULER 把「长上下文」这个模糊的营销概念，变成了一个可以量化、可以比较、可以验证的科学问题。这正是一个好基准最大的价值。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心贡献：用可复现的合成基准揭穿长上下文模型的「长度泡沫」</span> | <span class="highlight-tag">诚实局限：合成任务与真实长文档理解仍有距离</span> | <span class="highlight-tag">把模糊的「长上下文」营销概念变成可量化验证的科学问题</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">附录公开了 37 个模型清单、13 个任务配置、全部模型模板和分任务成绩表</span> | <span class="data-tag">有效长度以 Llama2-7B 4K 表现为统一基准</span> | <span class="data-tag">评测覆盖 4K 到 128K 六个长度档位</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>现有主流长文本测试「大海捞针」（NIAH）过于简单，几乎所有模型都能接近满分，无法真实反映模型的长上下文能力，因此需要更严苛、更全面的评估基准。</li>
+<li>RULER 将长文本能力拆解为四大任务类别：检索（升级版大海捞针）、多跳追踪、聚合、问答，共 13 个可按需组装的可配置任务模板，所有样本自动生成，可灵活调整长度与难度。</li>
+<li>核心发现：几乎所有模型在传统 NIAH 上接近满分，但一进入 RULER 的复杂任务并拉长输入后就大幅崩盘，没有一个模型能在其宣称的长度下维持 Llama2-7B 的及格水平，暴露出「宣称长度」与「真实有效长度」的巨大鸿沟。</li>
+<li>Gemini-1.5-Pro 断层领先，有效长度超过测试最大值；开源模型普遍在宣称长度下严重缩水。</li>
+<li>通过对 Yi-34B（宣称支持 200K）的深度解剖，总结出七种典型失败模式，如对「针」的类型不鲁棒、无法忽略干扰、照抄上下文、误用模型自身背书知识而非真正利用上下文等，回答了模型「为什么错」而非仅「错了没」。</li>
+<li>消融实验表明：训练上下文长度越大总体表现越好，但在超长序列上排名可能翻车；此外模型规模、架构等因素也影响长文本能力。</li>
+<li>相关性分析（层次聚类）验证了四大类任务确实测量模型不同侧面的能力，任务设计不冗余。</li>
+<li>作者共评测分析了 37 个模型，正文重点报告 17 个经过指令微调的对齐模型，包含 GPT-4、Gemini-1.5 等闭源模型和 15 个开源模型。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">任务设计层次分明，将笼统的「长上下文能力」拆解为检索、多跳追踪、聚合、问答四个可辨识的维度，比单一 NIAH 更能揭示模型的真实短板。</li>
+<li class="strength-item">合成生成 + 可配置模板的思路，使评测可无限扩展长度、避免数据污染，并能精准控制难度，具备良好的可复现性与可扩展性。</li>
+<li class="strength-item">不满足于排行榜，通过 Yi-34B 的深度案例剖析总结七种失败模式，提供了对模型失败机制的机理性洞察。</li>
+<li class="strength-item">覆盖 37 个模型（含闭源与开源、7B 到 8x22B MoE），评测规模大、代表性强，结论有说服力。</li>
+<li class="strength-item">用相关性聚类分析验证任务的互斥性，体现出对基准设计科学性的严谨态度。</li>
+<li class="strength-item">作者诚实地讨论了自身局限，学术态度值得肯定。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">合成任务虽可控且抗污染，但与真实世界的长文档理解（如法律、代码库、长篇小说）存在分布差异，高分未必等价于真实应用中的强表现。</li>
+<li class="weakness-item">评测在固定推理框架（vLLM、BFloat16、贪婪解码）下进行，未充分探讨不同解码策略、量化精度或提示工程对结果的影响。</li>
+<li class="weakness-item">「有效上下文长度」以 Llama2-7B 的及格水平作为阈值基准，该参照选择带有一定主观性，可能影响排名结论。</li>
+<li class="weakness-item">任务多依赖精确匹配式的检索与追踪，对开放式、语义模糊或需要综合推理的长文本理解能力衡量相对有限。</li>
+<li class="weakness-item">对失败机制的深度剖析主要集中在 Yi-34B 单一模型上，七种失败模式是否普遍适用于所有架构尚需更多验证。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为学术界和产业界提供了一个更诚实、更严苛的长上下文评估标准，促使厂商披露的「宣称上下文长度」回归真实能力。</li>
+<li class="question-item">揭示了当前长上下文模型的核心瓶颈不在于窗口大小而在于对长距离信息的有效利用与抗干扰能力，为后续模型训练和架构改进指明方向。</li>
+<li class="question-item">可配置合成基准的范式为持续跟踪模型进步提供了不会饱和、不易污染的评测工具。</li>
+<li class="question-item">提醒用户在实际部署超长上下文应用时，应以真实有效长度而非宣称长度作为决策依据。</li>
+<li class="question-item">七种失败模式为改进训练数据构造、干扰鲁棒性和上下文优先于参数知识的机制提供了具体切入点。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.1 分</span>
+            <span class="iter-summary">报告结构清晰、语言通俗、洞察到位，对方法论和核心结论把握精准，价值很高；但遗漏了论文最具深度的 Yi-34B 失败模式分析与模型消融结论，且存在个别数据推断偏差和章节重复，需补充深度内容并核实准确性。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.2 分</span>
+            <span class="iter-summary">内容通俗深入、类比生动，但存在致命的章节大面积重复（三大主题各写两遍）和多处事实错误与编造内容，必须先去重、纠错、剔除虚构信息才能达到发布标准。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.4 分</span>
+            <span class="iter-summary">报告完整清晰、可读性强且分析有深度，成功传达了论文核心洞察，但存在结论章节重复、附录数据来源不够透明、少数机理细节遗漏等问题，需精简冗余并核实数据准确性。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-08-11 12:08
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

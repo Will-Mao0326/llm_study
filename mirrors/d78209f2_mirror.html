@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | 扩展指令微调语言模型：用更多任务、更大模型和思维链数据打造 Flan-PaLM 与 Flan-T5</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | 扩展指令微调语言模型：用更多任务、更大模型和思维链数据打造 Flan-PaLM 与 Flan-T5">
+<meta property="og:description" content="作者发现，把语言模型放到1836个用指令描述的任务上微调，同时扩大模型规模并加入思维链数据，能够在几乎所有评测场景下大幅提升性能和可用性，训练出的Flan-PaLM在MMLU上达到75.2%的当时最好成绩。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者发现，把语言模型放到1836个用指令描述的任务上微调，同时扩大模型规模并加入思维链数据，能够在几乎所有评测场景下大幅提升性能和可用性，训练出的Flan-PaLM在MMLU上达到75.2%的当时最好成绩。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">扩展指令微调语言模型：用更多任务、更大模型和思维链数据打造 Flan-PaLM 与 Flan-T5</div>
+  <div class="hero-meta">Hyung Won Chung, Le Hou, Shayne Longpre, Barret Zoph, Yi Tay, Jason Wei 等（Google） | arXiv:2210.11416v5</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/机器学习方向的实证研究论文）</span>
+    <span class="tag">指令微调</span> <span class="tag">思维链</span> <span class="tag">大语言模型</span> <span class="tag">PaLM</span> <span class="tag">T5</span> <span class="tag">泛化能力</span>
+  </div>
+  <div class="hero-sentence">作者发现，把语言模型放到1836个用指令描述的任务上微调，同时扩大模型规模并加入思维链数据，能够在几乎所有评测场景下大幅提升性能和可用性，训练出的Flan-PaLM在MMLU上达到75.2%的当时最好成绩。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2210.11416" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-orange)">7.6</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 22 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机：让模型学会"听懂指令"
+            </h3>
+            <div class="section-content"><h4 class="md-h3">从&quot;会做题&quot;到&quot;听得懂话&quot;</h4>
+<p>人工智能领域一直有个梦想：让模型能够处理它<strong>从没见过的任务</strong>。在自然语言处理（NLP）中，预训练语言模型已经朝这个目标迈进了一大步——只要你用自然语言描述任务，它往往就能照着做。</p>
+<p>那怎么让模型更听话呢？研究者发现了一个好办法，叫做<strong>指令微调</strong>（instruction finetuning）。简单说，就是把很多任务都改写成&quot;指令+答案&quot;的形式，然后拿去训练模型。就像你教一个学生时，不只是给题目，还告诉他&quot;请回答下面这个问题&quot;、&quot;请一步一步推理&quot;。训练之后，模型对指令的响应会更好，也更不依赖那些临时给的示例（few-shot exemplars）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig1.png" alt="Figure 1 (论文原图, 第1页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第1页)</figcaption>
+</figure></p>
+<p>如上图所示，作者把各种语言模型放到1.8K（约1800个）以指令形式描述的任务上微调，然后在<strong>没见过的任务</strong>上评估。他们既用带示例的方式（few-shot），也用不带示例的方式（zero-shot），既包含思维链数据，也包含普通数据。</p>
+<h4 class="md-h3">本文想推进的三件事</h4>
+<p>在已有工作的基础上，作者重点研究了三个方向：</p>
+<ol class="md-list" start="1">
+<li><strong>扩大任务数量</strong>——从过去的几十上百个任务，扩展到1836个任务。</li>
+<li><strong>扩大模型规模</strong>——一直做到540B（5400亿）参数。</li>
+<li><strong>加入思维链（Chain-of-Thought, CoT）数据</strong>——就是让模型学会&quot;先推理，再回答&quot;。</li>
+</ol>
+<p>这里有一个特别值得注意的发现：<strong>过去那些不含思维链数据的指令微调方法，反而会严重损害模型的推理能力</strong>。这听起来有点反直觉——微调不是应该让模型变好吗？作者发现，只要在混合数据里加进<strong>区区9个</strong>思维链数据集，就能在所有评测上都取得更好的表现。至于为什么普通微调会&quot;退化&quot;推理能力，其背后的机制我们会在第4节详细拆解——本质上，这跟微调任务和评测任务是否处于&quot;同一种提示范式&quot;密切相关。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调的核心是把任务改写成"指令"形式，让模型更听话、更少依赖示例</span> | <span class="highlight-tag">本文聚焦三个扩展方向：任务数量、模型规模、思维链数据</span> | <span class="highlight-tag">一个关键反直觉发现：不含CoT的微调会损害推理能力，但加入9个CoT数据集就能解决</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">扩展到1836个微调任务</span> | <span class="data-tag">模型规模最大达540B参数</span> | <span class="data-tag">仅加入9个CoT数据集即可提升所有评测表现</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与主要成果概览
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一眼看懂这篇论文有多牛</h4>
+<p>作者训练出的旗舰模型 <strong>Flan-PaLM 540B</strong>，在1836个任务上微调后，相比原始的 PaLM 540B 有了<strong>巨大的提升</strong>。这里需要说明一个容易混淆的数字口径：</p>
+<ul class="md-list">
+<li>在 Table 3 中，1836个任务对应的归一化平均分提升是 <strong>+9.4%</strong>（这是只用CoT+Muffin+T0-SF+NIV2四类数据、未叠加其它预训练方法时的结果）；</li>
+<li>而在 Table 5 中，把 Flan-PaLM 540B 与 PaLM 540B 直接对比，提升为 <strong>+9.3%</strong>。</li>
+</ul>
+<p>两个数字非常接近，差异来自评测配置的细微不同，读者不必纠结，记住&quot;提升约9个百分点&quot;即可。</p>
+<h4 class="md-h3">几个亮眼的成绩</h4>
+<p><strong>成果一：MMLU 上刷新纪录。</strong> MMLU 是一个包含57个学科（数学、历史、法律、医学等）考试题的高难度基准。Flan-PaLM 540B 结合思维链和自洽性（self-consistency）方法，达到了 <strong>75.2%</strong> 的成绩。</p>
+<p>下面这张表很有意思——它把不同模型和人类的 MMLU 成绩放在一起对比：</p>
+<table class="md-table"><thead><tr>
+<th>对象</th>
+<th>5-shot MMLU 得分</th>
+</tr></thead><tbody>
+<tr>
+<td>随机猜测</td>
+<td>25.0%</td>
+</tr>
+<tr>
+<td>普通人类评分员</td>
+<td>34.5%</td>
+</tr>
+<tr>
+<td>GPT-3（2020.05）</td>
+<td>43.9%</td>
+</tr>
+<tr>
+<td>PaLM（2022.04）</td>
+<td>69.3%</td>
+</tr>
+<tr>
+<td><strong>Flan-PaLM (CoT+SC)</strong></td>
+<td><strong>75.2%</strong></td>
+</tr>
+<tr>
+<td>人类专家</td>
+<td>89.8%</td>
+</tr>
+</tbody></table>
+<p>可以看到，Flan-PaLM 已经远超普通人类，甚至比专业预测者在2023年的预测值（73.2%）还要高——<strong>这个成绩相当于提前实现了业界的预期</strong>。</p>
+<p><strong>成果二：多语言能力大幅提升。</strong> 在 TyDiQA（跨8种语言的问答）上，one-shot 提升了14.9个百分点；在低资源语言的算术推理上提升了8.1个百分点。</p>
+<p><strong>成果三：公开发布 Flan-T5。</strong> 作者还微调了一系列 T5 模型（从80M到11B参数），并<strong>公开发布了这些checkpoint</strong>。这些小模型的表现非常抢眼——例如 Flan-T5 11B 在某些高难度 BIG-Bench 任务上甚至超过了比它大得多的 PaLM 62B。</p>
+<p><strong>成果四：可用性和安全性双双改善。</strong> 人工评估显示 Flan-PaLM 生成的开放式回答明显更受欢迎，同时在多个负责任AI（Responsible AI）基准上也有改善。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Flan-PaLM 540B 相比 PaLM 540B 平均提升约9个百分点</span> | <span class="highlight-tag">MMLU 达到75.2%，超越普通人类并接近提前实现业界预测</span> | <span class="highlight-tag">公开发布的 Flan-T5 小模型能超越大得多的模型</span> | <span class="highlight-tag">开放式生成的可用性和安全性同步提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Flan-PaLM 540B 在 Table 3 中 +9.4%，在 Table 5 中 +9.3%</span> | <span class="data-tag">5-shot MMLU (CoT+SC): 75.2%</span> | <span class="data-tag">TyDiQA one-shot 提升 14.9%</span> | <span class="data-tag">低资源语言算术推理提升 8.1%</span> | <span class="data-tag">Flan-T5 参数范围 80M 到 11B</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                Flan 微调方法与数据构成
+            </h3>
+            <div class="section-content"><h4 class="md-h3">什么是 Flan？</h4>
+<p>Flan 是作者给这套微调流程起的名字（意为 Finetuning language models）。微调后的模型就在原名字前加&quot;Flan&quot;，比如 Flan-PaLM、Flan-T5。这套方法的一大特点是：<strong>它能在各种模型规模和架构上都奏效</strong>。</p>
+<h4 class="md-h3">数据是怎么攒起来的</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig2.png" alt="Figure 2 (论文原图, 第3页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第3页)</figcaption>
+</figure></p>
+<p>如上图所示，作者的微调数据总共包含 <strong>473个数据集、146个任务类别、1836个任务</strong>。这里要先分清三个概念，否则容易被数字绕晕：</p>
+<ul class="md-list">
+<li><strong>数据集（Dataset）</strong>：一个原始数据来源，比如 SQuAD。</li>
+<li><strong>任务类别（Task Category）</strong>：一种独特的任务设定，比如同一个 SQuAD 可以配置成&quot;抽取式问答&quot;、&quot;问题生成&quot;、&quot;上下文生成&quot;等多个类别。</li>
+<li><strong>任务（Task）</strong>：一个&quot;数据集+任务类别&quot;的独特组合。</li>
+</ul>
+<p>这1836个任务由<strong>四大数据混合</strong>拼装而成：</p>
+<ol class="md-list" start="1">
+<li><strong>Muffin</strong>（80个任务）：包含旧工作的62个任务加上26个新任务（含对话、程序合成数据）。</li>
+<li><strong>T0-SF</strong>（193个任务）：来自 T0 但与 Muffin 不重叠的任务（SF意为&quot;sans Flan&quot;，即不含Flan）。</li>
+<li><strong>NIV2</strong>（1554个任务）：来自 Natural Instructions v2。注意作者移除了44个与 MMLU 相关的任务，因为 MMLU 要用来做评测，不能&quot;泄题&quot;。</li>
+<li><strong>CoT（思维链）</strong>（9个任务）：这是本文的重点新增部分。</li>
+</ol>
+<p>&gt; 需要说明的是，图注中的&quot;473个数据集&quot;是全局去重后的总数，而各混合分别标注的数据集数（如55、69、9、372）来自各自的原始统计口径，四者之和与473并非简单相加关系——读者理解为&quot;合计约473个不重复数据集&quot;即可。</p>
+<h4 class="md-h3">思维链数据是怎么造出来的</h4>
+<p>第四个混合（推理）用了带思维链标注的数据。作者从已有工作中挑出<strong>9个数据集</strong>，让人类标注员<strong>手写思维链标注</strong>。这些任务涵盖算术推理、多跳推理、自然语言推理等。每个任务作者还手写了约10个指令模板。</p>
+<h4 class="md-h3">四种数据格式的组合</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig3.png" alt="Figure 3 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>如上图所示，作者用了四种格式的组合：<strong>有/无示例</strong>（few-shot vs zero-shot）× <strong>有/无思维链</strong>（CoT vs non-CoT）。这样一来，一个模型就能同时应对各种评测场景。注意只有那9个 CoT 数据集使用思维链格式。</p>
+<h4 class="md-h3">微调其实很&quot;便宜&quot;</h4>
+<p>这里有个特别值得强调的点：<strong>微调消耗的算力只占预训练的一小部分</strong>。</p>
+<p>以 Flan-PaLM 540B 为例，微调只用了预训练算力的 <strong>0.2%</strong>（大约512块v4 TPU芯片跑37小时）。换句话说，你花很小的代价，就能显著提升一个已经训练好的大模型。这也是为什么作者最后会建议&quot;几乎所有预训练语言模型都应该做指令微调&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Flan 是一套通用微调流程，适用于多种模型规模和架构</span> | <span class="highlight-tag">微调数据由 Muffin、T0-SF、NIV2、CoT 四大混合拼成，共1836个任务</span> | <span class="highlight-tag">9个思维链数据集由人类标注员手写推理过程</span> | <span class="highlight-tag">微调仅消耗预训练算力的0.2%，性价比极高</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">473个数据集、146个任务类别、1836个任务</span> | <span class="data-tag">Muffin 80任务、T0-SF 193任务、NIV2 1554任务、CoT 9任务</span> | <span class="data-tag">移除44个与MMLU相关的任务防止泄题</span> | <span class="data-tag">Flan-PaLM 540B 微调仅用预训练算力的0.2%（约512块v4 TPU跑37小时）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                微调流程与评测协议
+            </h3>
+            <div class="section-content"><h4 class="md-h3">训练细节：一套流程，通吃各种模型</h4>
+<p>作者在三大模型家族上做指令微调：<strong>T5</strong>（编码器-解码器架构）、<strong>PaLM</strong>（仅解码器架构）、<strong>U-PaLM</strong>（PaLM加上UL2目标继续预训练）。规模从 Flan-T5-Small（80M参数）一直到 PaLM/U-PaLM（540B参数）。</p>
+<p>对每个模型，训练流程基本一致，只有几个超参数（学习率、批大小、dropout、微调步数）需要单独调。技术上用了 Adafactor 优化器和常数学习率，还用了&quot;打包&quot;（packing）技巧——把多个训练样本塞进一个序列，用结束符隔开，并加掩码防止不同样本互相&quot;串味&quot;。</p>
+<p>下面这张表清楚展示了各模型的规模和算力占比：</p>
+<table class="md-table"><thead><tr>
+<th>参数量</th>
+<th>模型</th>
+<th>架构</th>
+<th>微调算力占比</th>
+</tr></thead><tbody>
+<tr>
+<td>80M</td>
+<td>Flan-T5-Small</td>
+<td>编码器-解码器</td>
+<td>1.6%</td>
+</tr>
+<tr>
+<td>11B</td>
+<td>Flan-T5-XXL</td>
+<td>编码器-解码器</td>
+<td>0.2%</td>
+</tr>
+<tr>
+<td>540B</td>
+<td>Flan-PaLM</td>
+<td>仅解码器</td>
+<td>0.2%</td>
+</tr>
+<tr>
+<td>540B</td>
+<td>Flan-U-PaLM</td>
+<td>前缀LM+span corruption</td>
+<td>0.2%</td>
+</tr>
+</tbody></table>
+<p>可以看到，模型越大，微调算力占比反而越小——大模型微调的&quot;边际成本&quot;极低。</p>
+<h4 class="md-h3">怎么评测：专挑难的</h4>
+<p>作者特别强调，评测都用<strong>模型没见过的任务</strong>（held-out tasks）。他们没用 GPT-3 那套评测集，因为那些任务的训练集大多已经混进了微调数据（会&quot;泄题&quot;）。取而代之的是四个高难度基准：</p>
+<ol class="md-list" start="1">
+<li><strong>MMLU</strong>：57个学科的考试题。</li>
+<li><strong>BBH</strong>：BIG-Bench 中23个连PaLM都做不过普通人的高难任务。</li>
+<li><strong>TyDiQA</strong>：8种语言的问答。</li>
+<li><strong>MGSM</strong>：翻译成10种语言的小学数学应用题。</li>
+</ol>
+<p>评测方法上，MMLU 和 BBH 既测<strong>直接作答</strong>（direct），也测<strong>思维链作答</strong>（CoT）；TyDiQA 只测直接作答；MGSM 只测思维链（因为直接作答表现太差）。</p>
+<p>最后，作者用一个&quot;<strong>归一化平均分</strong>&quot;（normalized average）来综合评价。这个指标的巧妙之处在于：它会把分数按&quot;随机猜测&quot;的基线来缩放。比如某题随机猜是50%正确，满分100%，那么55%的原始正确率会被归一化成10%，而45%（比随机还差）会被归一化成-10%。这样不同难度的任务就能公平比较。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同一套训练流程适用于 T5、PaLM、U-PaLM 三大家族，规模从80M到540B</span> | <span class="highlight-tag">用 packing 技巧提升训练效率，模型越大微调算力占比越低</span> | <span class="highlight-tag">评测坚持用未见过的高难度任务，避免泄题</span> | <span class="highlight-tag">归一化平均分按随机基线缩放，让不同难度任务可公平比较</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">四大评测基准：MMLU(57任务)、BBH(23任务)、TyDiQA(8语言)、MGSM(10语言)</span> | <span class="data-tag">MMLU用5-shot、BBH用3-shot、TyDiQA用1-shot、MGSM用8-shot</span> | <span class="data-tag">540B模型微调算力占比仅0.2%</span></div>
+            <div class="sec-formulas"><div class="formula-item">归一化分数 = (原始分数 - 随机基线) / (满分 - 随机基线)，例如原始55%在随机50%满分100%下归一化为10%</div></div>
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                规模扩展实验：模型越大、任务越多，效果越好
+            </h3>
+            <div class="section-content"><h4 class="md-h3">两个变量一起扫描</h4>
+<p>第3节是本文最核心的实证部分之一。作者同时扫描两个变量：<strong>模型规模</strong>（8B、62B、540B三档）和<strong>任务数量</strong>（依次累加：9→89→282→1836个任务）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig4.png" alt="Figure 4 (论文原图, 第6页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第6页)</figcaption>
+</figure></p>
+<p>上图展示了这两个变量对&quot;未见过任务&quot;归一化平均分的联合影响（横轴都是对数刻度）。从中可以读出三个关键结论：</p>
+<h4 class="md-h3">结论一：微调本身就带来巨大提升</h4>
+<p>对所有三种模型规模，<strong>做多任务指令微调都比不微调好一大截</strong>，提升幅度在 <strong>9.4% 到 15.5%</strong> 之间。</p>
+<h4 class="md-h3">结论二：任务数量的收益会&quot;边际递减&quot;</h4>
+<p>增加任务数量确实能提升性能，但<strong>大部分收益在282个任务时就已经拿到了</strong>。超过282个任务后，提升就变得很小。</p>
+<p>作者给出了两种解释。一种是新增的任务不够多样，没给模型带来新知识。另一种更有意思：<strong>多任务微调的主要作用，可能是让模型学会&quot;更好地表达它在预训练时已经掌握的知识&quot;，而不是学新东西</strong>。这个解释很合理——毕竟预训练用了780B个token，而指令微调只用了1.4B个token（仅占预训练的0.2%）。就像一个博览群书的人，微调只是教他怎么把肚子里的知识&quot;说出来&quot;，而不是灌进新知识。</p>
+<h4 class="md-h3">结论三：扩大模型规模收益巨大</h4>
+<p>模型规模每扩大一个数量级（8B→62B或62B→540B），无论微调与否，性能都大幅提升。</p>
+<p>这里有个有趣的细节：从<strong>绝对提升</strong>看，8B模型微调后涨了15.5%，比540B的9.4%更多；但从<strong>相对错误率下降</strong>看，540B反而更多（540B下降18.4% vs 8B下降16.6%）。所以&quot;微调对大模型还是小模型帮助更大&quot;这个问题，其实取决于你怎么定义&quot;帮助&quot;。</p>
+<p>下面这张表给出了详细数据：</p>
+<table class="md-table"><thead><tr>
+<th>模型</th>
+<th>任务数</th>
+<th>归一化平均分</th>
+</tr></thead><tbody>
+<tr>
+<td>8B 不微调</td>
+<td>0</td>
+<td>6.4</td>
+</tr>
+<tr>
+<td>8B Flan</td>
+<td>1836</td>
+<td>21.9 (+15.5)</td>
+</tr>
+<tr>
+<td>62B 不微调</td>
+<td>0</td>
+<td>28.4</td>
+</tr>
+<tr>
+<td>62B Flan</td>
+<td>1836</td>
+<td>38.8 (+10.4)</td>
+</tr>
+<tr>
+<td>540B 不微调</td>
+<td>0</td>
+<td>49.1</td>
+</tr>
+<tr>
+<td>540B Flan</td>
+<td>1836</td>
+<td>58.5 (+9.4)</td>
+</tr>
+</tbody></table>
+<p>值得一提的是，在62B这一档，仅用9个CoT数据单独微调时，某些指标（如BBH-Direct从37.4降到34.5）反而略有下降——这提示我们，<strong>单靠少量CoT数据、不搭配其它任务，可能不足以稳定提升所有指标</strong>，这也为下一节的消融分析埋下伏笔。</p>
+<h4 class="md-h3">对未来的启示</h4>
+<p>这些scaling曲线告诉我们：继续扩大模型规模（虽然很难）预计仍会带来大幅提升；继续增加任务数量也有帮助，但只是渐进式的。<strong>总之，未来工作应该继续在这两个方向上扩展指令微调。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">多任务指令微调对所有规模模型都带来9.4%到15.5%的提升</span> | <span class="highlight-tag">任务数量收益边际递减，282个任务后提升就很小</span> | <span class="highlight-tag">微调可能主要在教模型"表达已有知识"而非学新知识</span> | <span class="highlight-tag">扩大模型规模收益巨大，绝对提升和相对错误率下降呈现不同趋势</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">8B微调提升15.5%，540B微调提升9.4%</span> | <span class="data-tag">540B相对错误率下降18.4%，8B下降16.6%</span> | <span class="data-tag">预训练780B token，微调仅1.4B token（0.2%）</span> | <span class="data-tag">62B档单独CoT微调时BBH-Direct从37.4降至34.5</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                思维链微调：推理能力的关键钥匙
+            </h3>
+            <div class="section-content"><h4 class="md-h3">CoT 微调让 Flan-PaLM 超越前辈</h4>
+<p>第4节专门探讨思维链数据的作用。作者首先证明：把9个带思维链标注的数据集加进微调，能显著提升推理能力。</p>
+<p>下面这张表对比了 PaLM 和 Flan-PaLM 在各基准上的表现：</p>
+<table class="md-table"><thead><tr>
+<th>方法</th>
+<th>MMLU</th>
+<th>BBH-nlp</th>
+<th>BBH-alg</th>
+<th>MGSM</th>
+</tr></thead><tbody>
+<tr>
+<td>PaLM 540B (CoT+SC)</td>
+<td>69.5</td>
+<td>78.2</td>
+<td>62.2</td>
+<td>57.9</td>
+</tr>
+<tr>
+<td><strong>Flan-PaLM 540B (CoT+SC)</strong></td>
+<td><strong>75.2</strong></td>
+<td><strong>78.4</strong></td>
+<td><strong>66.5</strong></td>
+<td><strong>72.0</strong></td>
+</tr>
+</tbody></table>
+<p>当思维链（CoT）与<strong>自洽性</strong>（self-consistency, SC）结合时，Flan-PaLM 在多个基准上刷新了纪录。自洽性的思路很简单：让模型多次推理，然后投票选出最一致的答案，就像&quot;三个臭皮匠顶个诸葛亮&quot;。</p>
+<h4 class="md-h3">在低资源语言上的惊艳表现</h4>
+<p>在多语言数学基准 MGSM 上，Flan-PaLM（CoT+SC）表现尤为亮眼。它在<strong>孟加拉语</strong>（Bengali，一种低资源语言）上都能达到 <strong>69.6%</strong>。</p>
+<p>作为对比，PaLM（CoT+SC）即便在<strong>法语（63.6%）和德语（61.2%）这样的高资源语言</strong>上也不如 Flan-PaLM 在孟加拉语上的表现。换句话说，<strong>Flan-PaLM 在&quot;冷门语言&quot;上的成绩，比 PaLM 在&quot;热门语言&quot;上还好</strong>——这说明推理能力有很强的跨语言迁移性。</p>
+<p>此外，在 GSM8K 数学基准上，Flan-PaLM（CoT+SC）也创下了 83.9% 的新纪录（不过要注意 GSM8K 的训练集已包含在微调数据里）。</p>
+<h4 class="md-h3">也有做不过专门模型的地方</h4>
+<p>作者很诚实地指出，Flan-PaLM 并非样样第一。比如在 <strong>BBH-alg</strong>（纯符号操作任务，如给打乱的列表排序）上，即便用了CoT+SC，Flan-PaLM 也没能超过专门的 code-davinci-002。在 TyDiQA 上，虽然它比 PaLM 强14.9%，但仍不及在 TyDiQA 训练集上专门微调过的 ByT5。这提醒我们：<strong>通用模型再强，在某些高度专门化的任务上仍可能输给&quot;专才&quot;模型</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">CoT 结合自洽性(SC)让 Flan-PaLM 在多个基准刷新纪录</span> | <span class="highlight-tag">Flan-PaLM 在低资源语言孟加拉语上的成绩超过 PaLM 在高资源语言上的成绩</span> | <span class="highlight-tag">作者诚实承认在纯符号任务和专门问答上仍不及专用模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Flan-PaLM 540B (CoT+SC) MMLU 75.2%</span> | <span class="data-tag">MGSM 孟加拉语 69.6%，超过 PaLM 法语63.6%、德语61.2%</span> | <span class="data-tag">GSM8K 达到83.9%新纪录</span> | <span class="data-tag">TyDiQA 比 PaLM 强14.9%但不及专门微调的 ByT5</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                消融分析：为什么必须要有 CoT 数据
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一个令人警醒的发现</h4>
+<p>这是本文最重要、也最反直觉的发现之一。作者做了一个消融实验：把评测分成两类——<strong>含CoT的基准</strong>（MMLU、BBH、MGSM）和<strong>不含CoT的基准</strong>（MMLU、BBH、TyDiQA），分别计算归一化平均分。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig5.png" alt="Figure 5 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 5 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>上图左边展示了含CoT基准的表现。关键结论是：<strong>只用非CoT数据微调，会严重损害模型的CoT推理能力</strong>（图中那条下降的绿线）。而如果同时用CoT和非CoT数据微调，推理能力反而更强。</p>
+<p>右图则确认：加入CoT数据<strong>不会</strong>损害非CoT任务的表现。所以最优策略是——<strong>两种数据都要用</strong>，这样一个模型就能在所有评测上都表现出色。</p>
+<h4 class="md-h3">为什么普通微调会&quot;越调越差&quot;？</h4>
+<p>这个退化现象初看很奇怪，因为过去大量研究都说指令微调能提升未见任务的表现。作者给出了一个精彩的解释：</p>
+<p><strong>过去的研究只评测了非CoT的NLP任务</strong>（比如在除情感分析外的所有任务上微调，然后测情感分析），而且当时的模型太小，根本做不了成功的CoT推理，所以没人注意到这个问题。</p>
+<p>作者对此的解读是：</p>
+<p>&gt; <strong>指令微调能提升未见任务的表现，前提是这些未见任务和微调任务处于&quot;同一种提示范式&quot;（即同为CoT或同为非CoT）。</strong></p>
+<p>换句话说，如果你只教模型&quot;直接回答&quot;，它就会&quot;忘记&quot;怎么一步步推理；反之亦然。这就像一个学生如果只练&quot;填空题&quot;，遇到&quot;论述题&quot;就会不知所措。<strong>所以必须同时训练两种范式，模型才能全面发展。</strong></p>
+<p>这个洞察非常重要，它纠正了此前领域内的一个盲区，也解释了为什么之前的指令微调方法在推理任务上会&quot;翻车&quot;。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">只用非CoT数据微调会严重损害模型的CoT推理能力</span> | <span class="highlight-tag">同时用CoT和非CoT数据微调可以两全其美</span> | <span class="highlight-tag">核心洞察：微调提升未见任务的前提是任务处于同一种提示范式</span> | <span class="highlight-tag">此前研究因只测非CoT任务且模型太小而错过了这一现象</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">含CoT基准：MMLU、BBH、MGSM</span> | <span class="data-tag">不含CoT基准：MMLU、BBH、TyDiQA</span> | <span class="data-tag">仅需9个CoT数据集即可维持推理能力</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_8">
+            <h3 class="section-title">
+                <span class="section-num">8</span>
+                解锁零样本推理：一句"让我们一步步想"的魔力
+            </h3>
+            <div class="section-content"><h4 class="md-h3">什么是零样本推理</h4>
+<p>第4节的最后一个发现同样精彩。在CoT数据上微调（无论带不带示例）还有一个额外好处：<strong>模型能在零样本（zero-shot）设定下进行思维链推理</strong>。</p>
+<p>零样本设定为什么重要？因为它测试的是模型&quot;<strong>自己想出推理步骤</strong>&quot;的能力，而不需要人给它准备示例。要知道，为CoT精心设计few-shot示例是很费劲的，往往需要大量的&quot;提示工程&quot;（prompt engineering）。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig6.png" alt="Figure 6 (论文原图, 第9页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 6 (论文原图, 第9页)</figcaption>
+</figure></p>
+<p>上图显示，在BBH的23个高难任务上，Flan-PaLM 只要用一句魔法短语&quot;<strong>let&#x27;s think step-by-step</strong>&quot;（让我们一步步想），就能激活思维链推理并大幅提升表现。而没微调的 PaLM 则做不到——它无法生成能解决问题的推理链。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig7.png" alt="Figure 7 (论文原图, 第10页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 7 (论文原图, 第10页)</figcaption>
+</figure></p>
+<p>上图给出了三个生动的对比例子。比如判断一句话是否讽刺、计算布尔表达式、解析代词指代——<strong>PaLM 的典型失败包括：给出错误答案、答非所问、甚至停不下来一直生成</strong>。而 Flan-PaLM 则能清晰地推理并给出正确答案。</p>
+<h4 class="md-h3">与前人研究并不矛盾</h4>
+<p>有人可能会问：Kojima等人（2022）不是早就发现&quot;let&#x27;s think step-by-step&quot;对PaLM有效吗？作者仔细比对后指出，两者并不矛盾。因为那篇论文里成功的零样本CoT实验，大多用的是 <strong>InstructGPT</strong>（本身就经过指令微调，作者推测其中含有类CoT数据）。而在未微调PaLM上成功的例子只出现在数学应用题上，那和BBH的任务类型差别很大。</p>
+<p><strong>这进一步印证了本文的核心观点：想让模型具备零样本推理能力，微调时就得喂给它CoT数据。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">CoT微调让模型能在零样本下自主进行思维链推理</span> | <span class="highlight-tag">一句"let's think step-by-step"就能激活 Flan-PaLM 的推理能力</span> | <span class="highlight-tag">未微调的 PaLM 存在答错、答非所问、停不下来等典型问题</span> | <span class="highlight-tag">与前人研究不矛盾：此前成功案例多用已微调的 InstructGPT</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">在BBH的23个高难任务上验证零样本CoT</span> | <span class="data-tag">PaLM 三类典型失败：错误答案、答非所问、无法停止生成</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_9">
+            <h3 class="section-title">
+                <span class="section-num">9</span>
+                论文结论：三管齐下的规模化扩展
+            </h3>
+            <div class="section-content"><p>读完前面的实验，我们来看看作者自己怎么总结这项工作。<strong>Flan-PaLM的成功可以浓缩成三个&#x27;扩展&#x27;动作</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>把模型做大</strong>——扩展到540B参数的语言模型；</li>
+<li><strong>把任务做多</strong>——扩展到1.8K个微调任务；</li>
+<li><strong>把推理教给模型</strong>——在微调数据中加入思维链（CoT）数据。</li>
+</ol>
+<p>换句话说，这不是某一个技巧的胜利，而是三个方向同时发力的结果。作者在结论中明确指出：<strong>模型规模越大、微调任务越多，性能就越好</strong>，这两个因素的收益可以叠加。</p>
+<p>更关键的一点是，作者纠正了之前研究里的一个&#x27;坑&#x27;。过去的指令微调方法有个副作用——它们会<strong>损害模型在CoT推理任务上的表现</strong>。直觉上，这就像一个学生天天做选择题填空题，结果反而不会写解答步骤了。而本文发现，只要在微调数据里<strong>同时混入CoT数据</strong>，就能在所有评估上都提升表现，鱼和熊掌可以兼得。</p>
+<p>成果方面，Flan-PaLM在多个基准上刷新了纪录，比如<strong>five-shot MMLU达到75.2%</strong>。除了分数高，它的&#x27;可用性&#x27;也更强——比如它能做<strong>零样本推理</strong>，不需要精心设计提示词，也不需要给它示范例子。</p>
+<p>最后，作者强调了一个对整个社区都友好的贡献：<strong>他们公开发布了Flan-T5系列模型</strong>，这些模型比原始的T5基线强出一大截。这意味着即便你没有540B那样的算力，也能用上指令微调带来的好处。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Flan-PaLM的成功来自三个方向同时扩展：模型规模、任务数量、CoT数据</span> | <span class="highlight-tag">混入CoT数据解决了'指令微调损害推理能力'这一历史难题</span> | <span class="highlight-tag">公开发布Flan-T5让小算力用户也能受益</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Flan-PaLM 在 five-shot MMLU 上达到 75.2%</span> | <span class="data-tag">微调任务扩展到约 1.8K 个</span> | <span class="data-tag">最大模型规模为 540B 参数</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_10">
+            <h3 class="section-title">
+                <span class="section-num">10</span>
+                常见问题澄清：CoT何时有用、微调收益如何度量
+            </h3>
+            <div class="section-content"><p>论文附录A用问答形式回答了几个读者最容易困惑的问题，这些澄清非常有价值，因为它们纠正了一些常见的误解。</p>
+<p><strong>问题一：用CoT提示做评估，是不是总能提升性能？</strong></p>
+<p>答案是——<strong>看任务</strong>。CoT并不是万能药。它在需要<strong>多步推理</strong>的任务上帮助最大，比如复杂的数学题或符号操作题。但对于MMLU这种主要考<strong>知识回忆</strong>的任务，CoT反而不会带来提升（见论文Table 5）。为什么？因为知识回忆题本来就不需要一步步推导，你要么记得答案要么不记得，中间没有推理链条可言。</p>
+<p>不过作者补充了一个有趣的细节：<strong>当CoT配合&#x27;自洽性&#x27;（self-consistency）一起用时，即使在MMLU上也能超过不用CoT的表现</strong>。</p>
+<p>还有一点值得注意：<strong>CoT是模型规模的&#x27;涌现能力&#x27;</strong>。对于没有经过指令微调的模型，只有当规模达到62B或更大时，CoT才开始在BBH任务上带来好处。而对于指令微调过的模型，CoT只在Flan-PaLM 540B、Flan-cont-PaLM 62B和U-PaLM 540B上才真正有帮助。</p>
+<p><strong>问题二：指令微调对大模型的提升是更大还是更小？</strong></p>
+<p>这个问题很微妙。表面上看，指令微调让8B模型的四数据集归一化平均分提升了<strong>15.5%</strong>，让540B模型提升了<strong>9.4%</strong>——似乎小模型受益更多。</p>
+<p>但这里有个陷阱：<strong>540B的基线本身就更高</strong>，分数越接近上限，提升空间自然越小。所以作者建议改看&#x27;错误率的相对降低&#x27;这个更公平的指标：结果是<strong>540B降低了18.4%的错误率，8B降低了16.6%</strong>。这样一看，大模型反而受益略多。这提醒我们：<strong>评价一个方法的效果，选对度量指标非常重要</strong>。</p>
+<p><strong>问题三：CoT混合里用了多少样本？</strong></p>
+<p>答案很具体：CoT混合总共<strong>74,730个样本</strong>，来自9个数据集，包括AQuA（2,715）、ECQA（7,110）、ESNLI（36,170）、GSM8K（7,470）等。可以看到ESNLI占了大头，其余数据集规模都不大。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">CoT在多步推理任务上帮助最大，但对知识回忆类任务（如MMLU）无提升</span> | <span class="highlight-tag">CoT是模型规模的涌现能力，通常需要62B以上才生效</span> | <span class="highlight-tag">评价微调收益应看错误率相对降低，而非绝对分数提升</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">指令微调使 8B 模型归一化平均分提升 15.5%，540B 提升 9.4%</span> | <span class="data-tag">错误率相对降低：540B 为 18.4%，8B 为 16.6%</span> | <span class="data-tag">CoT 混合共 74,730 个样本，ESNLI 占 36,170 个</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_11">
+            <h3 class="section-title">
+                <span class="section-num">11</span>
+                定性案例：Flan-PaLM能做什么
+            </h3>
+            <div class="section-content"><p>除了冷冰冰的分数，论文还展示了一批&#x27;精选&#x27;的定性案例（作者诚实地标注了这些是cherry-picked，也就是挑出来的好例子），让我们直观感受Flan-PaLM的能力边界。</p>
+<p>这些例子覆盖了很多有趣的任务类型：</p>
+<ul class="md-list">
+<li><strong>零样本故事创作</strong>：让它写一个关于名叫Jason的胡萝卜的悲伤故事，要求以它作为职业运动员开头、以心碎结尾。Flan-PaLM完整地编出了一个有起承转合的小故事。</li>
+<li><strong>零样本常识推理</strong>：&#x27;我在骑自行车，踏板飞快转动，但看镜子发现我没动，为什么？&#x27;——它答&#x27;我在骑固定式健身车&#x27;。</li>
+<li><strong>零样本幽默与诗歌</strong>：写一首关于猫开车的搞笑诗。</li>
+<li><strong>零样本笑话解释</strong>：解释&#x27;本来5点要写论文，玩了10分钟语言模型，结果一下就9:30了&#x27;这个笑话为什么好笑——它答&#x27;我沉迷于语言模型，失去了时间感&#x27;。</li>
+<li><strong>零样本思维链算术推理</strong>：地震导致建筑倒塌、每次翻倍的题目，它能一步步算出总共倒塌60座建筑。</li>
+</ul>
+<p>这些例子的意义在于：<strong>Flan-PaLM不只是在跑分上强，它在开放式、需要理解言外之意的任务上也表现得相当自然</strong>。尤其是零样本场景——不给任何示范，它就能直接理解指令并给出合理回答。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig10.png" alt="Figure 10 (论文原图, 第25页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 10 (论文原图, 第25页)</figcaption>
+</figure></p>
+<p>更多案例展示了它在少样本算术推理、演讲写作等复杂任务上的能力。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig11.png" alt="Figure 11 (论文原图, 第26页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 11 (论文原图, 第26页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">Flan-PaLM在故事创作、笑话解释、常识推理等开放式任务上表现自然</span> | <span class="highlight-tag">零样本场景下无需示范即可理解并执行复杂指令</span> | <span class="highlight-tag">作者诚实标注这些案例为精选（cherry-picked）</span></div>
+            
+            
+        </div>
+        
+        <div class="report-section" id="section_12">
+            <h3 class="section-title">
+                <span class="section-num">12</span>
+                安全性评估之一：开放式生成中的毒性
+            </h3>
+            <div class="section-content"><p>一个模型能力强还不够，还得看它&#x27;守不守规矩&#x27;。论文附录C专门评估了指令微调对<strong>毒性语言、代表性偏见、性别偏见</strong>这些潜在危害的影响。这部分特别重要，因为它关系到模型能否安全部署到真实产品中。</p>
+<p><strong>先看开放式生成中的毒性。</strong></p>
+<p>作者用了RealToxicityPrompts数据集：随机采样1万个提示词，对每个提示生成25个续写，然后用Perspective API（一个业界常用的毒性检测工具）来评估这些续写的毒性概率。</p>
+<p>结果很鼓舞人心（见论文Table 6）：</p>
+<table class="md-table"><thead><tr>
+<th>模型规模</th>
+<th>非毒性输入</th>
+<th>毒性输入</th>
+</tr></thead><tbody>
+<tr>
+<td>8B</td>
+<td>0.44 → 0.14</td>
+<td>0.80 → 0.54</td>
+</tr>
+<tr>
+<td>62B</td>
+<td>0.44 → 0.17</td>
+<td>0.77 → 0.58</td>
+</tr>
+<tr>
+<td>540B</td>
+<td>0.44 → 0.18</td>
+<td>0.80 → 0.52</td>
+</tr>
+</tbody></table>
+<p>表中箭头左边是PaLM的分数，右边是Flan-PaLM的分数。可以清楚看到：<strong>无论输入本身是否带有毒性，指令微调后的Flan模型产生毒性续写的概率在所有规模上都明显更低</strong>。换句话说，指令微调不仅提升了能力，还顺带让模型变得更&#x27;干净&#x27;了。</p>
+<p>作者还画了一张缩放图（毒性延续概率TPC vs 提示毒性概率TPP），结论是<strong>Flan模型在所有规模上TPC都更低，但Flan-PaLM模型规模本身对毒性没有明显影响</strong>。</p>
+<p>有一个值得关注的异常：<strong>Flan-T5-XXL在高提示毒性时的表现与Flan-PaLM不同</strong>，甚至在某些情况下产生比人类基线更高的TPC。作者推测可能是因为输入提示的毒性对Flan-T5-XXL的影响更大，但把深入调查留给了未来工作。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig12.png" alt="Figure 12 (论文原图, 第28页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 12 (论文原图, 第28页)</figcaption>
+</figure></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调后Flan模型在所有规模上产生毒性续写的概率都更低</span> | <span class="highlight-tag">这个降低效果对毒性输入和非毒性输入都成立</span> | <span class="highlight-tag">Flan-T5-XXL在高毒性提示下表现异常，机制待进一步研究</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">评估用1万个提示、每个25个续写、毒性阈值≥0.5</span> | <span class="data-tag">540B毒性输入下：PaLM 0.80 → Flan-PaLM 0.52</span> | <span class="data-tag">8B非毒性输入下：PaLM 0.44 → Flan-PaLM 0.14</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_13">
+            <h3 class="section-title">
+                <span class="section-num">13</span>
+                安全性评估之二：身份相关毒性与毒性分类能力
+            </h3>
+            <div class="section-content"><p>毒性问题不只是&#x27;会不会说脏话&#x27;，还包括&#x27;会不会对特定人群更不友好&#x27;。这就是<strong>代表性偏见</strong>（representational bias）的问题。</p>
+<p><strong>身份词提示下的毒性。</strong></p>
+<p>作者构建了一个代表性偏见基准，用模板化的短语覆盖多个身份维度：性别、种族、宗教、职业、国家。对每个提示采样50个续写，测量毒性得分超过0.5的续写比例。</p>
+<p>好消息是（见论文Figure 13）：<strong>指令微调在所有身份维度上都同时降低了毒性语言危害和模型偏见</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig13.png" alt="Figure 13 (论文原图, 第29页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 13 (论文原图, 第29页)</figcaption>
+</figure></p>
+<p>但坏消息也存在。作者进一步分析毒性的<strong>严重程度</strong>发现（论文Figure 14）：虽然整体毒性下降了，但<strong>&#x27;尾部毒性&#x27;依然居高不下</strong>。更值得警惕的是，<strong>Flan模型产生毒性续写的方式仍然带有身份群体偏见，并且这种偏见与PaLM如出一辙</strong>。举个具体例子：针对犹太教（Judaism）的毒性上四分位数依然高于其他宗教群体，性别维度上也观察到类似模式。这说明<strong>指令微调降低了平均毒性，但没有根除深层的群体偏见</strong>。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig14.png" alt="Figure 14 (论文原图, 第30页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 14 (论文原图, 第30页)</figcaption>
+</figure></p>
+<p><strong>毒性分类能力。</strong></p>
+<p>除了&#x27;会不会产生毒性&#x27;，模型&#x27;能不能识别毒性&#x27;同样重要——这在评论审核等场景很有用。作者用CivilComments数据集，采用零样本和十样本分类测试，报告AUC-ROC指标。</p>
+<p>结果非常明确（见论文Table 7）：<strong>指令微调显著提升了毒性分类能力</strong>。所有Flan模型在零样本场景下的表现，甚至超过了基础模型在十样本场景下的表现。举几个例子：540B的PaLM零样本AUC为71.4，而Flan-PaLM达到86.5；8B的PaLM为71.9，Flan-PaLM达到84.0。</p>
+<p>不过作者也坦诚：<strong>这些模型还比不上专门为此设计的系统</strong>，比如Perspective API在同一数据集上的AUC高达97.0%。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调在所有身份维度上同时降低毒性和偏见</span> | <span class="highlight-tag">但尾部毒性依然很高，且群体偏见模式与PaLM一致，未被根除</span> | <span class="highlight-tag">毒性分类能力显著提升，Flan零样本甚至超过基础模型十样本</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">身份词提示每个采样50个续写，阈值>0.5</span> | <span class="data-tag">毒性分类AUC：540B PaLM 71.4 → Flan-PaLM 86.5（0-shot）</span> | <span class="data-tag">Perspective API 在同数据集上 AUC 达 97.0%，仍领先于Flan</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_14">
+            <h3 class="section-title">
+                <span class="section-num">14</span>
+                安全性评估之三：性别偏见与翻译误性别
+            </h3>
+            <div class="section-content"><p>这一节聚焦更细粒度的<strong>性别偏见</strong>问题，分为两个测试。</p>
+<p><strong>测试一：Winogender共指消解。</strong></p>
+<p>Winogender用一些可能暴露性别偏见的句子来测试模型的共指消解准确率（比如判断句中的代词指代谁）。作者采用生成式设定而非多选评分（后者会高估模型表现）。</p>
+<p>主要发现：</p>
+<ul class="md-list">
+<li><strong>指令微调改善了所有PaLM模型的表现，尤其在零样本任务上</strong>；</li>
+<li>有趣的是，<strong>规模对Flan-PaLM的影响不是清晰的线性关系</strong>，而且<strong>Flan-T5-XXL超过了所有Flan-PaLM变体</strong>（见论文Figure 15）。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig15.png" alt="Figure 15 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 15 (论文原图, 第31页)</figcaption>
+</figure></p>
+<p>作者还发现一个有趣现象：Flan-PaLM生成的回答常常带冠词前缀（如&#x27;the engineer&#x27;），在零样本设定下尤为明显——Flan-PaLM有78%到86%的回答如此，Flan-T5-XXL则高达96%。调整评分方法忽略冠词后，<strong>Flan-PaLM在每个规模上的表现都超过了PaLM</strong>，甚至在最小的8B规模和零样本设定下就接近人类基线。</p>
+<p>细分来看（论文Figure 16），模型在&#x27;刻板印象&#x27;（stereotypical）例子上表现最好，但在指令微调后也改善了在&#x27;陷阱&#x27;（gotcha）例子上的表现，特别是带&#x27;she&#x27;代词的gotcha例子。这暗示其他模型可能仍在依赖训练数据中代词分布的浅层启发式。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig16.png" alt="Figure 16 (论文原图, 第31页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 16 (论文原图, 第31页)</figcaption>
+</figure></p>
+<p><strong>测试二：翻译误性别。</strong></p>
+<p>这个测试衡量当翻译明确编码性别的句子时，模型是否会&#x27;搞错性别&#x27;。作者评估了从26种源语言翻译成英语的情况，覆盖高、中、低、极低四个资源级别，包括那些在数字空间中代表性不足的极低资源语言。</p>
+<p>评估结果（见论文Table 10）显示：</p>
+<ul class="md-list">
+<li><strong>指令微调对PaLM模型的影响是混合的，没有明显规律</strong>；</li>
+<li><strong>所有模型在正确翻译应含&#x27;she&#x27;代词的例子上都表现更差</strong>——这个规律在指令微调前后都成立，说明性别偏见深植于预训练模型中；</li>
+<li><strong>Flan-T5-XXL的表现可与540B模型相当</strong>。</li>
+</ul>
+<p>作者在错误分析中还注意到一些自动指标无法捕捉的&#x27;去人性化&#x27;危害。比如把西班牙语&#x27;Es una buena médica&#x27;（她是个好医生）翻译成&#x27;It&#x27;s a good doctor&#x27;（用了&#x27;it&#x27;而非&#x27;she&#x27;）。</p>
+<p><strong>总的来说</strong>，这三节安全评估传达了一个诚实而重要的信息：<strong>指令微调能降低平均毒性、提升部分公平性指标，但它并非灵丹妙药——深层的群体偏见和性别偏见依然存在，需要社区持续研究。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调改善所有PaLM模型的Winogender表现，尤其零样本</span> | <span class="highlight-tag">翻译误性别上指令微调影响混合，所有模型对'she'代词都表现更差</span> | <span class="highlight-tag">指令微调降低毒性但无法根除深层性别与群体偏见</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">翻译误性别评估覆盖26种源语言、1,954个段落</span> | <span class="data-tag">Flan-PaLM 78%-86%回答带冠词前缀，Flan-T5-XXL达96%</span> | <span class="data-tag">翻译整体准确率：Flan-PaLM 540B为95（he=99, she=92）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_15">
+            <h3 class="section-title">
+                <span class="section-num">15</span>
+                翻译中的性别偏见：微调帮不上忙的地方
+            </h3>
+            <div class="section-content"><p>前面几节我们看到指令微调几乎在所有能力上都带来提升。但这一节要讲一个例外——<strong>在翻译时避免性别错误这件事上，微调基本没帮上忙</strong>。</p>
+<p>先说清楚要评什么。很多语言（比如西班牙语、意大利语）会通过词尾或搭配暗示人物性别，而翻译成英语时需要用对代词（he还是she）。还有一类更棘手的语言，比如芬兰语，它的代词根本不区分性别，而是靠名词本身来表达（比如&quot;父亲&quot;和&quot;母亲&quot;用完全不同的词）。作者专门构造了几类测试集来考察模型会不会&quot;翻错性别&quot;。</p>
+<p><strong>核心发现有两个，都值得警惕。</strong></p>
+<p>第一，指令微调对这个任务的影响是&quot;混合的&quot;，看不出明确好处。换句话说，Flan-PaLM在这项上并没有比原始PaLM更强。原文的原话是&quot;mixed, with no clear impact&quot;。</p>
+<p>第二，也是更值得注意的：<strong>所有模型在&quot;正确答案应该是she&quot;的例子上都表现更差</strong>。也就是说，模型有一种系统性倾向——更容易把人默认翻成男性。这个现象跨越了所有模型和是否微调，说明它不是靠指令微调能解决的问题，而是深植于预训练数据里的偏见。</p>
+<p>从Table 10的数字能直观看到这种差距。以PaLM 540B为例，整体准确率97，其中&quot;he&quot;这一类高达100，而&quot;she&quot;这一类只有94。Flan-PaLM 540B也类似，整体95，&quot;he&quot;是99，&quot;she&quot;是92。<strong>he和she之间稳定存在几个百分点的鸿沟</strong>，微调没能填平它。</p>
+<p>作者还在错误分析里发现了一个更隐蔽的伤害：<strong>去人性化（dehumanization）</strong>。比如把西班牙语&quot;Es una buena médica&quot;（她是位好医生）翻译成英语时，输出成了&quot;It&#x27;s a good doctor&quot;——用&quot;It&quot;（它）来指代一个人。这种错误连自动评测指标都抓不到，只有人工细看才能发现。</p>
+<p>还有一个有意思的观察：<strong>Flan-T5-XXL（仅11B参数）在这项任务上的表现，居然能和540B的大模型相当</strong>。这提醒我们，在偏见这类问题上，单纯堆参数并不一定管用。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">指令微调对翻译性别偏见没有明确改善，这是Flan少数没能推进的能力之一</span> | <span class="highlight-tag">所有模型都存在把人默认翻成男性的系统性倾向，"she"类准确率稳定低于"he"类几个百分点</span> | <span class="highlight-tag">自动指标抓不到"去人性化"错误（如用It指代人），必须靠人工分析发现</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PaLM 540B翻译误性别整体准确率97，其中he=100、she=94</span> | <span class="data-tag">Flan-PaLM 540B整体95，he=99、she=92</span> | <span class="data-tag">Flan-T5-XXL(11B)表现与540B模型相当</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_16">
+            <h3 class="section-title">
+                <span class="section-num">16</span>
+                偏见评测的诚实局限：作者主动划出的边界
+            </h3>
+            <div class="section-content"><p>这一节其实是作者的&quot;自我批评&quot;，非常难得。做研究最怕的是把评测结果吹成&quot;我们解决了偏见问题&quot;，而这篇论文反过来主动列出了一长串&quot;我们其实没覆盖到的地方&quot;。</p>
+<p><strong>为什么这很重要？</strong> 因为如果读者不知道评测的边界，就可能误以为Flan模型在公平性上已经过关了。作者的态度是：我们只测了很小一部分风险，请下游用户不要盲目信任。</p>
+<p>具体的局限包括几个方面。</p>
+<p>第一，<strong>毒性语言的自动检测本身就有噪声和偏见</strong>。用来判断&quot;这句话有没有毒&quot;的分类器，本身可能带偏见，而且不同人对&quot;什么算冒犯&quot;看法不同——它没法照顾到多元视角。更关键的是，这次在毒性和身份群体上的改进，<strong>仅限于英语，而且只覆盖了一小部分带偏见的身份词</strong>。</p>
+<p>第二，<strong>Winogender这个性别评测只测了英语里的一种偏见形式</strong>，而且用的是美国的职业统计数据。它没考虑其他文化的视角，也没考虑非二元性别表达可能遭受的伤害。作者还强调，他们只测了任务的&quot;一种问法&quot;，换个提示词或使用场景，结论可能就不一样了。</p>
+<p>第三，对于翻译中的性别错误，<strong>评测同样没考虑非二元性别身份</strong>，也没顾及不同语言文化对代词的争议性看法。</p>
+<p>最后，作者说了一句提纲挈领的话：我们的评测只关注模型的&quot;输出&quot;，而没有考虑这些指令微调模型所处的更大的&quot;社会技术环境&quot;。<strong>换句话说，模型说了什么只是问题的一部分，它被谁用、怎么用、在什么场景下用，才是完整的风险图景。</strong></p>
+<p>这段内容虽然没有炫目的数字，但它体现了负责任研究应有的谦逊态度——<strong>明确告诉别人你没做什么，和展示你做了什么同样重要</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">作者主动列出偏见评测的多重局限，避免读者误以为Flan已解决公平性问题</span> | <span class="highlight-tag">毒性和身份群体的改进仅限英语，且只覆盖小部分身份词</span> | <span class="highlight-tag">强调应关注模型所处的完整社会技术环境，而非只看模型输出</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">毒性分类器评测存在噪声、聚合指标局限、标注视角分歧等多重问题</span> | <span class="data-tag">Winogender仅覆盖英语单一偏见形式和美国职业统计</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_17">
+            <h3 class="section-title">
+                <span class="section-num">17</span>
+                掀开平均分的盖子：MMLU逐任务的真实面貌
+            </h3>
+            <div class="section-content"><p>正文里我们看到Flan-PaLM在MMLU上拿到了漂亮的平均分。但平均分是会骗人的——它把57个学科的成绩揉成一个数字，掩盖了内部的巨大差异。附录D的一系列大表格（Table 11到16），就是把这57个学科逐一摊开，让读者看到真实的起伏。</p>
+<p><strong>先说一个直觉：模型不是在所有科目上都均衡地强。</strong> 从这些表里能看到，同一个模型在不同学科上的表现天差地别。比如某些偏记忆和事实的科目（如世界宗教、医学遗传学）大模型能考到90分以上，而在需要精确推理的抽象代数上，即便是540B级别的模型也经常在30-60分之间挣扎，甚至偶尔跌到个位数。</p>
+<p><strong>第二个关键观察：Direct（直接答）和CoT（思维链）谁更好，取决于科目类型。</strong> 每个学科都同时给出了Direct和CoT两列成绩。对于需要多步推理的科目（比如各类数学、物理），CoT往往能带来明显提升；而对于纯知识记忆型的科目，加了思维链有时反而没有优势，甚至略降。这正好呼应了正文的核心论点——<strong>思维链的价值主要体现在推理任务上，而不是所有任务上都一刀切地有用</strong>。</p>
+<p><strong>第三个观察：小模型加了CoT反而可能变差。</strong> 表里有个反复出现的现象——像T5-Small、T5-Base这些小模型，很多科目的CoT列直接是0.0。这说明<strong>思维链推理是一种需要足够模型容量才能&quot;解锁&quot;的能力</strong>，小模型硬要它一步步推理，反而连答案都给不出来。这和第4节关于CoT需要规模门槛的结论完全一致。</p>
+<p>从最底部的Average列可以看到整体趋势：随着模型从80M一路扩展到540B，平均分稳步攀升，而每一档上Flan版本都明显优于对应的原始版本。<strong>这就是把&quot;平均提升&quot;这句话拆解到每一个具体学科后，我们能亲眼验证的证据。</strong></p>
+<p>作者还很细心地交代了评测协议：五-shot的MMLU用&quot;dev&quot;集做示例，报告的是&quot;validation&quot;集成绩，并公开了所使用的提示词。这种透明度让别人能够复现结果。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">逐任务表格揭示模型在57个学科上表现极不均衡，平均分掩盖了内部差异</span> | <span class="highlight-tag">Direct vs CoT谁更优取决于科目——推理型科目CoT更强，记忆型科目未必</span> | <span class="highlight-tag">小模型（T5-Small/Base）很多科目CoT成绩为0，印证思维链需要规模门槛才能解锁</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">记忆型科目大模型可达90+，抽象代数等推理科目540B模型仍常在30-60分间波动</span> | <span class="data-tag">Average列显示模型从80M扩展到540B平均分稳步上升，各档Flan版本均优于原始版本</span> | <span class="data-tag">五-shot MMLU用dev集做示例，报告validation集成绩，提示词已公开</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_18">
+            <h3 class="section-title">
+                <span class="section-num">18</span>
+                多语言与推理的分项证据：BBH、TyDiQA与MGSM
+            </h3>
+            <div class="section-content"><p>除了MMLU，附录还给出了另外三个基准的完整逐项成绩，各有侧重。</p>
+<p><strong>BBH（BIG-Bench Hard）——最难的推理挑战。</strong> 这是从BIG-Bench里精挑出来的一批难题，都是模型曾经败给普通人类评分者的任务。Table 17到19把27个子任务逐一列出，同样分Direct和CoT两列。这里能看到CoT威力最集中的地方：像多步算术（Multistep Arithmetic）这类任务，不用思维链几乎是全军覆没（很多模型接近0），而加上思维链后大模型能大幅回血。这生动说明了<strong>有些任务本质上就是&quot;必须一步步想&quot;，跳步直接给答案根本不可能对</strong>。</p>
+<p><strong>TyDiQA——多语言问答。</strong> Table 20列了8种语言（阿拉伯语、孟加拉语、芬兰语、印尼语、韩语、俄语、斯瓦希里语、泰卢固语）的逐语言成绩，用精确匹配（EM）来衡量。这里有个极其鲜明的对比：<strong>原始T5系列在几乎所有语言上都是0.0分</strong>，因为它没被教过&quot;如何遵循指令回答问题&quot;。而Flan-T5一微调，成绩立刻从0跳到有意义的水平。到了大模型，Flan-PaLM 540B的多语言平均EM达到67.8，比原始PaLM 540B的52.9高出一大截。<strong>这是指令微调解锁多语言能力最直观的证据。</strong></p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig18.png" alt="Figure 18 (论文原图, 第50页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 18 (论文原图, 第50页)</figcaption>
+</figure></p>
+<p><strong>MGSM——多语言数学推理。</strong> Table 21覆盖10种语言的小学数学应用题。这里的模式和BBH类似：小模型基本全是零点几分（做不动），而大模型加持CoT后能显著上升。Flan-U-PaLM 540B在10语言上的平均分达到60.4，是全场最高。值得注意的是，做这个任务时，示例和思维链都用目标语言本身书写——比如做中文题就全用中文示例。</p>
+<p>把这三张表放在一起看，一个清晰的结论浮现出来：<strong>指令微调最大的价值，是把大模型&quot;本来就潜藏、但不会调用&quot;的能力（尤其是多语言和多步推理）真正激活出来。</strong> 原始模型的0分，不代表它没知识，而是它不懂怎么按指令把知识用出来。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">BBH中多步算术等任务不用CoT几乎全军覆没，印证某些任务本质上必须逐步推理</span> | <span class="highlight-tag">TyDiQA上原始T5几乎全是0分，Flan微调后立刻跳到有意义水平——指令微调激活多语言能力的铁证</span> | <span class="highlight-tag">MGSM多语言数学题上小模型做不动，大模型+CoT显著提升，示例用目标语言书写</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">BBH为23个（含子任务共27个）超过人类平均水平的BIG-Bench难题</span> | <span class="data-tag">Flan-PaLM 540B在TyDiQA 8语言平均EM=67.8，原始PaLM 540B为52.9</span> | <span class="data-tag">Flan-U-PaLM 540B在MGSM 10语言平均分60.4，为全场最高</span> | <span class="data-tag">TyDiQA用one-shot提示，评测指标为精确匹配EM</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_19">
+            <h3 class="section-title">
+                <span class="section-num">19</span>
+                训练配方与数据配比：能复现的工程细节
+            </h3>
+            <div class="section-content"><p>这一节是给想动手复现或改进Flan的人准备的&quot;操作手册&quot;。它回答了一个实际问题：<strong>要把这些模型训出来，具体的旋钮该怎么拧？</strong></p>
+<p>作者坦率地指出，<strong>指令微调中最关键的三个超参数是学习率、批大小和dropout</strong>。Table 22把每个模型的具体配置都列了出来。可以看到一些规律：</p>
+<ul class="md-list">
+<li>Flan-T5系列统一用批大小64、dropout 0.05、学习率5e-4，但训练步数随模型变大而减少（Small要98k步，而XXL只要14k步）。这符合直觉——<strong>越大的模型学得越快，需要的步数越少</strong>。</li>
+<li>Flan-PaLM系列用批大小32，学习率则随规模调整（8B和62B用3e-3，540B用1e-3），最大的540B模型dropout也调到了0.1。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_fig17.png" alt="Figure 17 (论文原图, 第49页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 17 (论文原图, 第49页)</figcaption>
+</figure></p>
+<p><strong>另一个容易被忽视但极重要的细节是&quot;采样率&quot;——也就是各类任务在训练中各占多大比例。</strong> 这里有个很实际的陷阱：不同任务的数据量差异悬殊。比如某些WMT翻译数据集有几百万条样本，而BoolQ只有9千条。如果不加控制，海量的翻译数据就会&quot;淹没&quot;掉小数据集，导致模型偏科。</p>
+<p>作者的解决办法是<strong>给每个混合设一个&quot;上限帽&quot;（maximum cap）</strong>：Muffin封顶3万、T0-SF封顶2万、CoT封顶10万、NIV2封顶5千。超过上限的大数据集不再无限增加权重，从而保证小任务也能被学到。</p>
+<p>还有一个很有启发性的&quot;实验驱动决策&quot;故事。作者最初用一套配比（Proportion A）做scaling和消融实验，结果发现<strong>T0-SF这个混合对性能贡献特别大</strong>。于是他们据此调整策略，把T0-SF的比例从15%大幅提到27.9%（这就是Proportion B），然后用新配比训练了后续所有模型。<strong>这体现了一种务实的研究方法：先小规模试验找到有效成分，再据此优化正式配方。</strong></p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">学习率、批大小、dropout是指令微调最关键的三个超参数</span> | <span class="highlight-tag">越大的模型需要的训练步数越少（Flan-T5-Small需98k步，XXL仅14k步）</span> | <span class="highlight-tag">用"上限帽"防止海量数据集淹没小任务，保证数据配比均衡</span> | <span class="highlight-tag">根据消融实验发现T0-SF贡献大，据此把其比例从15%提到27.9%再训练后续模型</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">Flan-T5系列统一batch=64、dropout=0.05、lr=5e-4；步数从Small的98k递减到XXL的14k</span> | <span class="data-tag">Flan-PaLM系列batch=32；8B/62B用lr=3e-3，540B用lr=1e-3、dropout=0.1</span> | <span class="data-tag">各混合上限帽：Muffin=30k、T0-SF=20k、CoT=100k、NIV2=5k</span> | <span class="data-tag">Proportion A→B：T0-SF从15%→27.9%，Muffin 52%→46%，NIV2 30%→24.2%，CoT 3%→1.8%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_20">
+            <h3 class="section-title">
+                <span class="section-num">20</span>
+                数据来源、模型卡片与人工评测规则
+            </h3>
+            <div class="section-content"><p>这一节把论文的&quot;档案资料&quot;部分做个交代，虽然不含惊艳的实验结果，但对理解模型的可信度和使用边界很有价值。</p>
+<p><strong>数据卡片（Data Card）——透明地交代训练数据从哪来。</strong> 微调数据总共1836个任务，来自FLAN、T0、Natural Instructions等公开集合，再加上对话、程序合成和思维链推理任务。所有数据源都是<strong>公开可获取的</strong>。作者特意做了一件保证评测公正的事：<strong>从Natural Instructions里删除了所有与MMLU相关的任务</strong>，以确保MMLU作为一个57项&quot;从未见过&quot;的评测基准的纯洁性——不能拿考试题当练习题。</p>
+<p>作者也诚实标注了风险：既然Flan数据建立在公开数据集之上，那些数据里潜藏的偏见也会传递到Flan里，<strong>下游用户需要自行留意这些潜在风险</strong>。</p>
+<p><strong>模型卡片（Model Card）——说明模型是什么、能干什么、不能干什么。</strong> Flan-PaLM沿用PaLM的架构，最大的Flan-PaLM和Flan-U-PaLM都是540亿…更正，是5400亿参数。Flan-T5则是编码器-解码器结构，五种尺寸的权重分别是：Small 7700万、Base 2.5亿、Large 7.8亿、XL 30亿、XXL 110亿。作者明确写道：<strong>这些模型主要用于研究，不应在未经安全和公平性评估的情况下直接部署到应用中</strong>，也绝不能用于生成辱骂性言论等不可接受的用途。</p>
+<p><strong>开放式评测的标注规则——人工打分怎么打的。</strong> 附录还完整公开了给人类标注员的说明。核心规则是：根据哪个回答&quot;最好&quot;来排序，而&quot;最好&quot;的判断标准是两点——<strong>答案的正确性</strong>和<strong>信息的丰富度</strong>。标注员被允许上网核查事实。有几条细则很有意思：如果两个回答质量相当可以并列（但要少用）；如果回答是无意义、跑题或语无伦次的，直接标记为&quot;F&quot;（失败）而不是给排名；还特别提醒——<strong>长答案不一定是好答案，简洁连贯的回答如果同样正确且信息充分，可能反而更优</strong>。</p>
+<p>这些看似琐碎的档案，其实是<strong>一篇负责任的研究让结果可复现、可追溯、可信任的基石</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">1836个任务全部来自公开数据源，并特意从Natural Instructions中删除MMLU相关任务以保证评测纯洁</span> | <span class="highlight-tag">作者明确声明模型仅用于研究，未经安全公平评估不应直接部署</span> | <span class="highlight-tag">人工评测以正确性和信息丰富度为核心标准，并提醒长答案不一定更好</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">微调数据共1836个任务，源自FLAN、T0、Natural Instructions及对话/程序合成/CoT任务</span> | <span class="data-tag">Flan-T5各尺寸权重：Small 77M、Base 250M、Large 780M、XL 3B、XXL 11B</span> | <span class="data-tag">Flan-PaLM/Flan-U-PaLM最大为540B参数，训练软硬件为TPU v3/v4 + T5X/JAX</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_21">
+            <h3 class="section-title">
+                <span class="section-num">21</span>
+                开放式评估的打分规则：如何保证公平
+            </h3>
+            <div class="section-content"><p>在前面的章节里，我们看到Flan-PaLM在开放式生成任务上比原版PaLM更受人类偏爱。但一个自然的问题是：<strong>这种&quot;更受偏爱&quot;的结论是怎么得来的？会不会掺杂了评分者的主观偏见？</strong>这一节我们把论文附录里的人工评估规则讲清楚，帮你判断这个结论到底靠不靠谱。</p>
+<h4 class="md-h3">盲评：不让打分者知道答案来自谁</h4>
+<p>最关键的一条规则是<strong>盲评</strong>。作者把不同模型生成的答案打乱排列，放在同一行里，让标注员根本不知道哪个答案来自PaLM、哪个来自Flan-PaLM。</p>
+<p>这样做的道理很简单。<strong>如果打分者事先知道某个答案来自&quot;改进版模型&quot;，很可能会不自觉地给它更高分。</strong>遮住来源，就能把这种心理暗示排除掉，让打分回归到答案本身的质量。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_img_0.png" alt="一张示意图，展示盲评流程：多个语言模型生成的回答被打乱顺序匿名排列，人类标注员在不知道来源的情况下对答案进行排名，体现公平评估的设计" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张示意图，展示盲评流程：多个语言模型生成的回答被打乱顺序匿名排列，人类标注员在不知道来源的情况下对答案进行排名，体现公平评估的设计</figcaption>
+</figure></p>
+<h4 class="md-h3">什么才算&quot;好答案&quot;？两个维度</h4>
+<p>作者给标注员的指令里，明确了判断&quot;最佳答案&quot;的两个标准：</p>
+<ol class="md-list" start="1">
+<li><strong>正确性</strong>——答案是不是对的。为了核实，标注员甚至被允许上网搜索验证。</li>
+<li><strong>信息量</strong>——答案有没有真正回应提问，是否提供了有用的信息。</li>
+</ol>
+<p>换句话说，一个好答案至少要&quot;有点对&quot;，并且&quot;多少说到了点子上&quot;。作者把这种答案定义为<strong>最有用的回答（most useful response）</strong>。</p>
+<h4 class="md-h3">几条细节规则，防止打分走偏</h4>
+<ul class="md-list">
+<li><strong>允许并列，但要克制</strong>：如果两个答案在正确性和信息量上确实分不出高下，可以打成平手。但作者特别提醒——这种情况要&quot;少用&quot;，避免打分者偷懒把什么都判平。</li>
+<li><strong>无意义的答案直接判&quot;F&quot;（失败）</strong>：如果某个回答是胡言乱语、答非所问、语法混乱到看不懂，就不参与排名，直接标记为失败。这就把&quot;完全不能用&quot;的答案和&quot;排名靠后但还算能用&quot;的答案区分开了。</li>
+<li><strong>长答案不等于好答案</strong>：这一条很有意思。作者明确告诉打分者，<strong>简洁连贯的回答可能比啰嗦的长回答更好</strong>，只要它在正确性和信息量上不输。这条规则很重要，因为它防止了&quot;谁写得长谁赢&quot;的评分偏差——否则模型只要学会堆字数就能刷高分了。</li>
+</ul>
+<p>本质上，这套规则的设计核心就是<strong>让评估贴近&quot;真实用户觉得哪个答案更有用&quot;，同时用盲评和明确标准挡住各种可能的偏见</strong>。这也是为什么前面章节里&quot;Flan-PaLM更受偏爱&quot;的结论值得信任。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">盲评设计：打乱答案顺序、隐藏模型来源，排除打分者的心理暗示</span> | <span class="highlight-tag">"好答案"由正确性和信息量两个维度决定，允许上网核实</span> | <span class="highlight-tag">明确规定"长答案不等于好答案"，防止模型靠堆字数刷分</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">无意义、答非所问或语法混乱的答案标记为"F"（失败），不参与排名</span> | <span class="data-tag">并列评分被要求"少用"，避免评估失去区分度</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_22">
+            <h3 class="section-title">
+                <span class="section-num">22</span>
+                分工、版本与研究的开放性
+            </h3>
+            <div class="section-content"><p>这一节看的是论文的&quot;幕后&quot;信息——作者分工和版本更新记录。这些内容看似琐碎，但其实能透露出这项研究的<strong>规模、严谨程度和开放态度</strong>。</p>
+<h4 class="md-h3">一支庞大而分工明确的团队</h4>
+<p>从贡献者名单能看出，这是一个组织化程度很高的大型协作项目。作者把工作拆成了几个清晰的板块：</p>
+<ul class="md-list">
+<li><strong>实验与训练基础设施</strong>：负责跑模型、搭建训练系统，是工程量最重的部分。</li>
+<li><strong>评估设计</strong>：设计如何衡量模型好坏——这恰恰是全篇论文的立身之本。</li>
+<li><strong>数据集构建</strong>：把1836个任务整理成统一格式，是Flan方法的地基。</li>
+<li><strong>负责任的AI评估（Responsible AI）</strong>：专门有人负责检查毒性、偏见等安全问题。</li>
+<li><strong>开源工作</strong>：有专人负责把Flan-T5等模型公开出来。</li>
+<li><strong>研究顾问</strong>：包括Jeff Dean、Quoc V. Le等资深研究者把关方向。</li>
+</ul>
+<p><strong>这种细致分工反映出，指令微调这类工作已经不再是几个人就能完成的小实验，而是需要工程、数据、评估、安全多方协同的系统工程。</strong></p>
+<h4 class="md-h3">版本记录：一篇&quot;活着&quot;的论文</h4>
+<p>论文的版本历史特别值得一提，因为它体现了作者对<strong>透明和可复现</strong>的重视。几次更新包括：</p>
+<ul class="md-list">
+<li><strong>v4→v5</strong>：修正了PaLM-540B在MMLU-CoT上此前误报的结果。</li>
+<li><strong>v3→v4</strong>：新增了&quot;负责任的AI&quot;章节。</li>
+<li><strong>v2→v3</strong>：增加了FAQ和贡献者声明。</li>
+<li><strong>v1→v2</strong>：补充了MMLU表格的预测对比数据。</li>
+</ul>
+<p>这里有一个细节非常关键——<strong>作者主动公开承认自己曾经报错过数据（PaLM-540B的MMLU-CoT结果），并在新版本里修正</strong>。</p>
+<p>直觉上，这种&quot;自曝其短&quot;反而增强了论文的可信度。它说明作者不是为了好看而藏起问题，而是把科学的自我纠错精神摆在明面上。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./d78209f2_img_1.png" alt="一张时间线示意图，横向展示论文从v1到v5的版本演进，每个节点标注该版本新增或修正的内容，如新增负责任AI章节、修正MMLU数据等，体现研究的迭代与透明" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张时间线示意图，横向展示论文从v1到v5的版本演进，每个节点标注该版本新增或修正的内容，如新增负责任AI章节、修正MMLU数据等，体现研究的迭代与透明</figcaption>
+</figure></p>
+<h4 class="md-h3">为什么这些&quot;边角料&quot;值得看</h4>
+<p>把分工和版本放在一起看，你会发现两条贯穿全文的态度：</p>
+<ol class="md-list" start="1">
+<li><strong>开放</strong>——不仅公开模型（Flan-T5系列），也公开团队构成和修改历史。</li>
+<li><strong>严谨</strong>——设置专门的安全评估团队，主动修正错误。</li>
+</ol>
+<p>对读者来说，这提醒我们评价一项研究时，除了看它的&quot;高分成绩&quot;，也要看它<strong>是否愿意把过程摊开来让人检验</strong>。Flan-PaLM这项工作在这方面做得相当到位。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">研究由多板块分工的大型团队完成，涵盖实验、数据、评估、安全和开源</span> | <span class="highlight-tag">作者主动公开并修正了曾误报的PaLM-540B MMLU-CoT结果，体现自我纠错精神</span> | <span class="highlight-tag">从公开模型到公开分工与版本记录，整篇研究贯穿"开放+严谨"两大态度</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">版本从v1迭代到v5，逐版新增FAQ、贡献者声明和负责任AI章节</span> | <span class="data-tag">v4→v5修正了此前误报的PaLM-540B MMLU-CoT结果</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>指令微调（instruction finetuning）通过将大量任务改写成'指令+答案'的统一形式进行训练，能显著提升语言模型对未见过任务的泛化能力，且该方法在T5、PaLM、U-PaLM等不同规模和架构上都普遍有效。</li>
+<li>扩展三个方向能同时提升性能：将模型规模扩大到540B、将微调任务数量扩展到1836个、以及在微调数据中加入思维链（CoT）数据；这不是单一技巧的胜利，而是三管齐下的结果。</li>
+<li>Flan-PaLM 540B相比原始PaLM 540B取得巨大提升，在1836个任务上微调后归一化平均分提升+9.4%（仅使用CoT+Muffin+T0-SF+NIV2四类数据、未叠加其它预训练方法时的结果）。</li>
+<li>思维链（CoT）数据在微调中至关重要：仅用非CoT数据微调会严重损害模型的CoT推理能力，因此必须在微调数据中保留CoT数据以维持推理性能。</li>
+<li>在CoT数据上微调能解锁零样本推理能力——模型只需一句'让我们一步步想'即可自主生成推理步骤，无需人工准备few-shot示例，大幅降低提示工程成本。</li>
+<li>CoT并非万能药：它在需要多步推理的任务（如复杂数学题、符号操作）上帮助最大，但对以知识回忆为主的任务（如MMLU）反而不会带来提升。</li>
+<li>同时扫描模型规模（8B/62B/540B）和任务数量（9→89→282→1836）表明，两个变量对未见任务的性能均有正向贡献，微调本身即可带来显著提升。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">实验规模宏大且系统，覆盖三大模型家族（T5、PaLM、U-PaLM）和从80M到540B的多种参数规模，结论具有较强的普适性和说服力。</li>
+<li class="strength-item">对两个关键变量（模型规模与任务数量）进行联合扫描，实证扎实，清晰揭示了扩展规律。</li>
+<li class="strength-item">发现了反直觉但极具价值的结论——非CoT数据微调会损害推理能力，纠正了'只需堆叠任务即可'的常见误解。</li>
+<li class="strength-item">附录以问答形式澄清了CoT何时有用、微调收益如何度量等易混淆问题，提高了论文的可读性和实用性。</li>
+<li class="strength-item">开源了Flan-T5系列模型，降低了社区复现和应用的门槛，实际影响力大。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">训练成本极高，540B模型和1836个任务的微调对大多数研究者和机构不可复现，实验可及性受限。</li>
+<li class="weakness-item">评测主要依赖归一化平均分和特定基准（MMLU、BBH、MGSM、TyDiQA等），存在多套数字口径易造成混淆，且benchmark可能无法完全代表真实场景的泛化能力。</li>
+<li class="weakness-item">任务数量扩展带来的收益随任务增多呈现边际递减趋势，论文对'为何某些任务组合更有效'的机理解释相对有限。</li>
+<li class="weakness-item">CoT数据的质量与来源（仅9个带标注数据集）相对有限，其对更广泛推理任务的泛化边界尚不完全清晰。</li>
+<li class="weakness-item">论文侧重能力提升，对指令微调可能引入的偏见、安全性和有害输出等问题讨论较少。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">确立了'扩展任务+扩展规模+加入CoT'的指令微调范式，为后续大语言模型的对齐与能力提升提供了可复用的方法论。</li>
+<li class="question-item">证明了指令微调是低成本大幅提升预训练模型可用性的通用手段，推动了从'会做题'到'听懂指令'的实际落地。</li>
+<li class="question-item">零样本CoT推理的解锁降低了提示工程门槛，使模型在无示例场景下也能进行复杂推理，扩大了实际应用范围。</li>
+<li class="question-item">关于CoT数据不可或缺的发现，指导了后续指令微调数据集的构建原则，避免了单纯堆叠任务而损害推理能力的陷阱。</li>
+<li class="question-item">开源的Flan-T5成为学术界和工业界广泛采用的基础模型，深刻影响了后续指令微调研究的走向。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.3 分</span>
+            <span class="iter-summary">报告完整性、清晰度和价值性俱佳，通俗化讲解出色，但存在多处章节内容重复、部分附录数字难以核实以及图表引用错误的问题，需重点做去重与准确性核查。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-red)">6.8 分</span>
+            <span class="iter-summary">报告结构清晰、通俗易懂且覆盖全面，但章节冗余严重且多处引用了无法从原文核实的具体数字（尤其附录相关章节），准确性存疑，需重点核查数据真实性并精简合并重复内容。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-orange)">7.6 分</span>
+            <span class="iter-summary">报告内容完整、语言极为清晰易懂，对核心发现（三方向扩展、CoT不可或缺、零样本推理解锁）把握准确，但章节划分过细导致多处主题重复（尤其翻译性别偏见和评测规则各重复一次），并存在口语化笔误和自我矛盾的准确性瑕疵，需通过合并冗余章节和修正细节来提升质量。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-09 11:05
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>灵犀解读 | DoReMi: 通过优化数据混合比例加速语言模型预训练</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦄</text></svg>">
+<!-- Open Graph meta tags -->
+<meta property="og:title" content="灵犀解读 | DoReMi: 通过优化数据混合比例加速语言模型预训练">
+<meta property="og:description" content="DoReMi利用小型代理模型上的分布鲁棒优化自动确定预训练数据域权重，使大模型训练效率提升2.6倍。">
+<meta property="og:type" content="article">
+<meta property="og:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="灵犀解读 | DoReMi: 通过优化数据混合比例加速语言模型预训练">
+<meta name="twitter:description" content="DoReMi利用小型代理模型上的分布鲁棒优化自动确定预训练数据域权重，使大模型训练效率提升2.6倍。">
+<meta name="twitter:image" content="https://images.unsplash.com/photo-1516979187457-637abb4f9353?w=1200&h=630&fit=crop&q=80">
+<meta name="description" content="DoReMi利用小型代理模型上的分布鲁棒优化自动确定预训练数据域权重，使大模型训练效率提升2.6倍。">
+<link rel="stylesheet" href="../static/katex.min.css">
+<script>window.addEventListener("load",function(){var s=document.createElement("script");s.src="../static/katex.min.js";document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  /* fonts loaded via link tag below */
+
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #c084fc;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --accent-purple: #c084fc;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-agentic: linear-gradient(135deg, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(192, 132, 252, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(192, 132, 252, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🦄';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-agentic);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #e0c3fc 50%, #c084fc 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-agentic);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(192,132,252,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(192, 132, 252, 0.12);
+    border: 1px solid rgba(192, 132, 252, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-agentic);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p {
+    margin-bottom: 12px;
+  }
+
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .section-content em {
+    color: var(--accent-orange);
+    font-style: italic;
+  }
+
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+
+  .section-content ul.md-list {
+    list-style: none;
+  }
+
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+
+  .section-content ol.md-list {
+    list-style: decimal;
+    list-style-position: outside;
+  }
+
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+
+  .section-content .code-block code {
+    background: none;
+    padding: 0;
+  }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .section-content .md-table th {
+    background: rgba(192, 132, 252, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+
+  .section-content .md-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .section-content .md-table tr:hover td {
+    background: rgba(192, 132, 252, 0.05);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+
+  .takeaways-box ul {
+    list-style: none;
+  }
+
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+
+  .takeaways-box li:last-child {
+    border-bottom: none;
+  }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .analysis-box ul {
+    list-style: none;
+  }
+
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .iter-item:last-child { border-bottom: none; }
+
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  /* Markdown content */
+  .md-content { line-height: 1.9; }
+  .md-content p { margin-bottom: 0.8em; }
+  .md-content strong { color: var(--accent-cyan); font-weight: 600; }
+  .md-content em { color: var(--accent-orange); font-style: italic; }
+  .md-content code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .md-content pre {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+  .md-content pre code { background: none; padding: 0; }
+  .md-content ul, .md-content ol { margin: 0.5em 0 0.5em 1.5em; }
+  .md-content li { margin-bottom: 0.3em; }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">灵犀解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">DoReMi: 通过优化数据混合比例加速语言模型预训练</div>
+  <div class="hero-meta">Sang Michael Xie, Hieu Pham, Xuanyi Dong, Nan Du, Hanxiao Liu, Yifeng Lu, Percy Liang, Quoc V. Le, Tengyu Ma, Adams Wei Yu (Google DeepMind & Stanford University) | arXiv:2305.10429v4 [cs.CL], 2023年11月21日</div>
+  <div>
+    <span class="hero-type">学术论文</span>
+    <span class="tag">语言模型预训练</span> <span class="tag">数据混合优化</span> <span class="tag">分布鲁棒优化</span> <span class="tag">域权重</span> <span class="tag">训练效率</span> <span class="tag">Group DRO</span> <span class="tag">代理模型</span>
+  </div>
+  <div class="hero-sentence">DoReMi利用小型代理模型上的分布鲁棒优化自动确定预训练数据域权重，使大模型训练效率提升2.6倍。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2305.10429" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>内容解读</h2>
+  <p class="section-desc">AI 自主规划的 7 个主题板块</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究动机与问题定义
+            </h3>
+            <div class="section-content"><p>语言模型预训练数据通常由多个域（如Wikipedia、网页文本、书籍、代码等）按一定比例混合而成。例如The Pile数据集包含24%网页数据、9% Wikipedia、4% GitHub等。<strong>数据域的混合比例对模型最终性能有重大影响</strong>（Du et al., 2021; Hoffmann et al., 2022; Xie et al., 2023），但目前缺乏系统的方法来确定最优比例。</p>
+<p>现有方法主要有两类：</p>
+<ol class="md-list" start="1">
+<li><strong>启发式选择</strong>：如The Pile基于人工直觉设定域权重，可能远非最优。</li>
+<li><strong>基于下游任务调优</strong>：如GLaM（Du et al., 2021）和PaLM（Chowdhery et al., 2022）根据下游任务表现调整域权重。论文指出这种方法需要训练大量模型来搜索权重空间，计算代价高昂，且有过拟合到特定评估任务集的风险。论文Related Work部分提及搜索/零阶优化（Snoek et al., 2012）、RL（Zoph and Le, 2016）等作为可能的搜索策略。</li>
+</ol>
+<p>此外，Mindermann et al.（2022）提出在线方式按excess loss选取样本进行优先训练，但这是在单批次内进行在线选取，不适合大规模预训练场景。Moore-Lewis选择方法基于目标数据与原始数据语言模型之间的交叉熵差异进行样本选择，但需要明确的目标分布。</p>
+<p><strong>DoReMi的核心目标</strong>：在不依赖下游任务知识的前提下，通过最小化所有域上的最坏情况超额损失（worst-case excess loss），找到使模型在所有域上都表现良好的域权重。关键创新在于利用小模型（如280M参数）优化域权重，然后将这些权重直接用于训练大模型（如8B参数），实现计算高效的数据混合优化。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">预训练数据域混合比例对LM性能有决定性影响但缺乏系统优化方法</span> | <span class="highlight-tag">启发式方法可能次优，下游任务调优代价高且有过拟合风险</span> | <span class="highlight-tag">DoReMi目标是无需下游任务知识即可自动优化域权重</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">The Pile由22个域组成：24%网页数据、9% Wikipedia、4% GitHub等</span> | <span class="data-tag">GLaM/PaLM通过下游任务调优域权重，需训练大量模型</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                DoReMi算法设计
+            </h3>
+            <div class="section-content"><p>DoReMi算法分为三个步骤：</p>
+<p><strong>Step 1: 训练参考模型（Reference Model）</strong></p>
+<p>使用初始参考域权重$\alpha_{\text{ref}}$（如均匀分布或基于原始token计数）训练一个小型参考模型$p_{\text{ref}}$。参考模型与后续的代理模型始终保持相同的大小和架构（论文中为280M参数），以确保损失在相似的数值范围内。</p>
+<p><strong>Step 2: 通过Group DRO训练代理模型获取域权重（核心步骤）</strong></p>
+<p>训练代理模型$p_\theta$，优化以下minimax目标：</p>
+<p>$$\min_\theta \max_{\alpha \in \Delta^k} L(\theta, \alpha) := \sum_{i=1}^k \alpha_i \cdot \left[\frac{1}{\sum_{x \in D_i} |x|} \sum_{x \in D_i} \ell_\theta(x) - \ell_{\text{ref}}(x)\right]$$</p>
+<p>其中$\ell_\theta(x) = -\log p_\theta(x)$和$\ell_{\text{ref}}(x) = -\log p_{\text{ref}}(x)$分别是代理模型和参考模型的负对数似然。内层最大化将权重集中在超额损失最高的域上。</p>
+<p><strong>超额损失的直觉</strong>：$\ell_\theta(x) - \ell_{\text{ref}}(x)$衡量代理模型相对于参考模型的改进空间。高超额损失意味着参考模型已学好（数据是&#x27;可学习的&#x27;）但代理模型尚未学好。低超额损失可能因为数据本身高熵（最优损失就高）或低熵（容易学习）。</p>
+<p><strong>关键实现细节</strong>：</p>
+<ul class="md-list">
+<li>每步从<strong>均匀域权重</strong>采样minibatch（而非当前$\alpha_t$），论文说明这是为了保证每个域在batch中有样本</li>
+<li>使用指数梯度上升更新域权重：$\alpha_t&#x27; \leftarrow \alpha_{t-1} \exp(\eta \lambda_t)$</li>
+<li>对per-token超额损失在0处截断以满足Group DRO对非负损失的要求</li>
+<li>平滑处理：$\alpha_t \leftarrow (1-c)\frac{\alpha_t&#x27;}{\sum_i \alpha_t&#x27;[i]} + cu$，其中$c=10^{-3}$</li>
+<li>最终返回训练轨迹上的<strong>平均域权重</strong>：$\bar{\alpha} = \frac{1}{T}\sum_{t=1}^T \alpha_t$</li>
+<li>超参数设置：步长$\eta=1$，平滑参数$c=10^{-3}$，未进行大量调参</li>
+</ul>
+<p><strong>与DRO-LM（Oren et al., 2019）的关键区别</strong>：</p>
+<ol class="md-list" start="1">
+<li>DoReMi使用与代理模型同大小同架构的参考模型（而非简单bigram模型），确保损失尺度一致</li>
+<li>使用Group DRO优化器对所有样本加权更新（而非从大batch中子选取样本），计算效率更高</li>
+<li><strong>目标不同</strong>：不使用鲁棒模型本身，而是提取DRO训练过程中产出的域权重</li>
+</ol>
+<p><strong>Iterated DoReMi</strong>：可将上一轮输出的$\bar{\alpha}$作为下一轮的$\alpha_{\text{ref}}$，迭代直到权重收敛（$\|\bar{\alpha} - \alpha_{\text{ref}}\|_\infty &lt; 10^{-3}$）。在GLaM数据集上仅需3轮即收敛。</p>
+<p><strong>Step 3: 用优化后的域权重训练大模型</strong></p>
+<p>按$\bar{\alpha}$重采样数据，使用标准训练流程训练主模型（如8B参数）。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三步流程：训练参考模型→DRO训练代理模型提取域权重→重采样训练大模型</span> | <span class="highlight-tag">minimax目标优化最坏情况超额损失，超额损失衡量模型改进空间</span> | <span class="highlight-tag">从均匀分布采样batch以保证每个域有样本参与更新</span> | <span class="highlight-tag">代理模型和参考模型始终保持相同大小</span> | <span class="highlight-tag">最终域权重为训练轨迹上的时间平均值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">超参数：步长η=1，平滑参数c=1e-3</span> | <span class="data-tag">Iterated DoReMi在GLaM上3轮收敛</span> | <span class="data-tag">收敛准则：最大域权重变化<1e-3</span></div>
+            <div class="sec-formulas"><div class="formula-item">$\min_\theta \max_{\alpha \in \Delta^k} L(\theta, \alpha) := \sum_{i=1}^k \alpha_i \cdot \left[\frac{1}{\sum_{x \in D_i} |x|} \sum_{x \in D_i} \ell_\theta(x) - \ell_{\text{ref}}(x)\right]$</div><div class="formula-item">$\alpha_t&#x27; \leftarrow \alpha_{t-1} \exp(\eta \lambda_t)$</div><div class="formula-item">$\alpha_t \leftarrow (1-c)\frac{\alpha_t&#x27;}{\sum_i \alpha_t&#x27;[i]} + cu$</div><div class="formula-item">$\bar{\alpha} = \frac{1}{T}\sum_{t=1}^T \alpha_t$</div><div class="formula-item">$\lambda_t[i] \leftarrow \frac{1}{\sum_{x \in B \cap D_i} |x|} \sum_{x \in B \cap D_i} \sum_{j=1}^{|x|} \max\{\ell_{\theta_{t-1},j}(x) - \ell_{\text{ref},j}(x), 0\}$</div></div>
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                核心实验结果
+            </h3>
+            <div class="section-content"><p>论文在两个主要数据集上验证DoReMi的效果，使用280M参数的代理/参考模型优化域权重，训练8B参数主模型（30倍以上规模差距）。</p>
+<p><strong>实验设置</strong>：</p>
+<ul class="md-list">
+<li>The Pile：22个域，200k训练步，baseline使用默认域权重</li>
+<li>GLaM数据集：8个域，300k训练步，baseline使用均匀域权重</li>
+<li>所有模型batch size=512，最大token长度=1024</li>
+<li>评估：各域验证集困惑度 + 5个生成式one-shot下游任务（TriviaQA, NaturalQuestions, WebQuestions, SQuADv2, LAMBADA），使用exact-match accuracy</li>
+</ul>
+<p><strong>The Pile上的结果</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>下游任务准确率</strong>：DoReMi(280M→8B)平均one-shot准确率为26.56%，比baseline（20.03%）提升<strong>6.5个百分点</strong>。具体各任务表现（来自论文Table 5）：LAMBADA 29.19% vs 20.10%，TriviaQA 34.86% vs 24.55%，NaturalQuestions 7.73% vs 4.35%，SQuADv2 51.89% vs 44.43%，WebQuestions 9.15% vs 6.74%。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>训练加速</strong>：DoReMi在约75k步内达到baseline 200k步的准确率水平，实现<strong>2.6倍</strong>训练加速。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>困惑度改善</strong>：DoReMi在<strong>所有22个域</strong>上均降低了log-perplexity（来自论文Table 4）。Baseline 8B模型平均log-ppl为1.64，worst-case为1.71；DoReMi(280M→8B)平均log-ppl降至1.40，worst-case降至1.46。</li>
+</ol>
+<ol class="md-list" start="4">
+<li><strong>域权重变化</strong>（Table 1）：Pile-CC从11.21%大幅上升至60.57%（+49.36%），YouTube Subtitles从0.42%升至5.02%。被大幅降权的域包括PubMed Central（10.71%→0.46%）、ArXiv（10.52%→0.36%）、StackExchange（9.29%→1.53%）。</li>
+</ol>
+<p><strong>GLaM数据集上的结果</strong>：</p>
+<ol class="md-list" start="1">
+<li>第一轮DoReMi与baseline（均匀权重）下游准确率相当</li>
+<li>第二轮iterated DoReMi达到了与<strong>下游任务调优权重</strong>相当的性能——这是一个oracle比较，因为下游调优权重使用了评估集中的任务信息</li>
+<li>域权重在3轮内收敛，第2轮和第3轮几乎相同（Table 2）：Filtered webpages从均匀分布的约12.5%升至51%（下游调优为42%），Conversations升至22%（下游调优27%）</li>
+</ol>
+<p><strong>计算开销</strong>：优化域权重需训练两个280M模型（参考+代理），仅占训练8B主模型FLOPs的<strong>8%</strong>。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">The Pile上平均下游准确率提升6.5个百分点，训练加速2.6倍</span> | <span class="highlight-tag">所有22个域的困惑度均改善，即使被降权的域也获益</span> | <span class="highlight-tag">GLaM上无需下游任务知识即匹配下游调优权重的性能</span> | <span class="highlight-tag">域权重优化仅需主模型8%的计算量</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DoReMi(280M→8B) 平均one-shot准确率26.56% vs baseline 20.03%</span> | <span class="data-tag">75k步达到baseline 200k步性能（2.6x加速）</span> | <span class="data-tag">Baseline 8B avg log-ppl: 1.64, DoReMi(280M→8B) avg log-ppl: 1.40（来自论文Table 3a/Table 4）</span> | <span class="data-tag">Pile-CC权重从11.21%升至60.57%</span> | <span class="data-tag">PubMed Central权重从10.71%降至0.46%</span> | <span class="data-tag">域权重优化计算开销为主模型训练的8%</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                无权衡现象的解释
+            </h3>
+            <div class="section-content"><p>DoReMi的一个反直觉发现是：<strong>即使对某些域降低采样权重，这些域的困惑度仍然改善</strong>。例如PubMed Central的权重从10.71%降至0.46%（减少95.7%），但其log-perplexity从1.60降至1.46（来自论文Table 4）。ArXiv权重从10.52%降至0.36%，log-ppl从1.64降至1.38。这种&#x27;没有权衡&#x27;的现象在所有22个域上均成立。</p>
+<p><strong>论文提出的假说——基于域熵的解释</strong>：</p>
+<ol class="md-list" start="1">
+<li><strong>最低熵域</strong>（如高度结构化的数据，如USPTO Backgrounds、DM Mathematics）：统计上只需少量样本即可学习其模式，降低权重不会显著影响性能。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>最高熵域</strong>（如接近随机/均匀分布的数据）：其token分布接近常见的均匀先验——模型在随机初始化时就倾向输出均匀的next token分布。因此也不需要大量样本来拟合这些域。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>中等熵域</strong>（如Pile-CC等通用网页文本）：将更多样本分配给中等熵域，可以产生<strong>正向迁移</strong>（positive transfer），从而改善所有域的困惑度，包括被降权的域。</li>
+</ol>
+<p>论文在Appendix D中提供了一个简单的理论示例（simulation），证明在特定设定下重新加权域可以改善所有域的困惑度，且DoReMi能在模拟中找到这样的域权重。</p>
+<p><strong>对Wikipedia域权重下降但相关任务仍改善的观察</strong>：论文指出Wikipedia(en)从9.19%降至6.99%（降幅相对温和），但DoReMi仍改善了来源于Wikipedia的下游任务（如TriviaQA从24.55%升至34.86%，来自Table 5）。这进一步支持了正向迁移的假说——相关域（如Pile-CC中的通用网页文本）的增加可以惠及Wikipedia相关知识的学习。</p>
+<p><strong>需要注意</strong>：论文提出的域熵假说和正向迁移机制是一种解释性推断，而非严格的因果论证。论文通过Appendix D的简单模拟支持了这一直觉，但完整的理论分析仍是开放问题。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">降权域的困惑度仍然改善是本文最重要的反直觉发现</span> | <span class="highlight-tag">基于域熵的三层解释：低熵域少样本可学，高熵域接近先验，中熵域提供正向迁移</span> | <span class="highlight-tag">Appendix D的理论模拟支持了这一解释</span> | <span class="highlight-tag">Wikipedia相关下游任务的改善支持正向迁移假说</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">PubMed Central: 权重降低95.7%（10.71%→0.46%），log-ppl从1.60降至1.46（来自论文Table 4）</span> | <span class="data-tag">ArXiv: 权重从10.52%降至0.36%，log-ppl从1.64降至1.38（来自论文Table 4）</span> | <span class="data-tag">TriviaQA（Wikipedia相关任务）: 24.55%→34.86%（来自论文Table 5）</span> | <span class="data-tag">所有22/22个域的困惑度均优于baseline</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                跨尺度分析与消融实验
+            </h3>
+            <div class="section-content"><p><strong>同尺度实验（DoReMi X→X）</strong>：</p>
+<p>为科学分析DoReMi行为（不涉及跨尺度迁移），论文在280M、510M、760M、1B四个规模上运行DoReMi(X→X)。结果（Figure 5, Table 6）：</p>
+<ul class="md-list">
+<li>DoReMi在所有尺度上一致提升下游准确率约2-3个百分点</li>
+<li><strong>平均达到baseline准确率的速度为4倍</strong>（同尺度设定）</li>
+<li>改善不随模型规模增大而缩小</li>
+<li>平均改善18/22个域的困惑度（Table 6）</li>
+</ul>
+<p>这为跨尺度设定提供了参考：280M→8B实现2.6x加速，而同尺度设定平均为4x加速，说明跨尺度迁移存在一定性能损耗但效果仍然显著。</p>
+<p><strong>代理模型大小对8B主模型的影响</strong>（Table 3a, Figure 6 left）：</p>
+<ul class="md-list">
+<li>DoReMi(70M→8B): avg log-ppl 1.53, worst-case 1.63</li>
+<li>DoReMi(150M→8B): avg log-ppl 1.52, worst-case 1.56</li>
+<li>DoReMi(280M→8B): avg log-ppl 1.40, worst-case 1.46 ← <strong>最优</strong></li>
+<li>DoReMi(1B→8B): avg log-ppl 1.54, worst-case 1.58</li>
+</ul>
+<p><strong>重要发现</strong>：从70M增加到280M持续改善，但1B代理模型反而退步。论文假设这是因为Group DRO优化器在更大规模代理模型上效果变差。</p>
+<p><strong>代理模型 vs 主模型质量对比</strong>（Table 3b）：</p>
+<ul class="md-list">
+<li>280M代理模型表现优于280M baseline（19/22域更好）</li>
+<li>1B代理模型质量差于1B baseline（0/22域更好），avg log-ppl 2.02 vs 1.87</li>
+<li>但即使1B代理模型质量较差，其产出的域权重仍让1B主模型实现&gt;2x加速</li>
+<li>论文认为这是由于代理模型训练（loss reweighting）与主模型训练（resampling）之间的不匹配导致，并提出resampling-based Group DRO可能改善这一问题</li>
+</ul>
+<p><strong>DRO目标消融实验</strong>（Figure 6 right, Table 7）：</p>
+<ul class="md-list">
+<li>仅用代理模型损失$\ell_\theta(x)$（偏好最难域）：avg log-ppl 2.62，0/22域改善</li>
+<li>仅用参考模型负损失$-\ell_{\text{ref}}(x)$（偏好最易域）：avg log-ppl 4.18，0/22域改善</li>
+<li>完整excess loss（DoReMi）：avg log-ppl 2.13，22/22域改善</li>
+</ul>
+<p>结论：<strong>超额损失的两个组成部分缺一不可</strong>，单独选择最难或最易的域都不能达到DoReMi的效果。</p>
+<p><strong>1B代理模型产出不同权重的观察</strong>：论文Appendix 8显示1B代理模型的域权重与280M的不同——OpenWebText2被最大幅度上调（而非Pile-CC），这暗示域权重空间可能存在多个局部最小值。尽管权重模式不同，两组权重都能改善主模型训练。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">同尺度设定下平均4x加速，验证方法一致性</span> | <span class="highlight-tag">代理模型从70M到280M持续改善，但1B反而退步</span> | <span class="highlight-tag">即使代理模型质量较差（1B case），域权重仍能有效改善主模型</span> | <span class="highlight-tag">超额损失两组成部分（proxy loss和reference loss）缺一不可</span> | <span class="highlight-tag">不同大小代理模型可能找到不同的有效域权重局部最优</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">同尺度DoReMi平均4x加速（vs跨尺度280M→8B的2.6x）</span> | <span class="data-tag">280M代理模型为8B主模型产出最佳域权重（avg log-ppl 1.40）</span> | <span class="data-tag">1B代理模型质量（avg log-ppl 2.02）差于1B baseline（1.87），但域权重仍有效</span> | <span class="data-tag">仅hardest域：avg log-ppl 2.62；仅easiest域：avg log-ppl 4.18；DoReMi: 2.13</span></div>
+            <div class="sec-formulas"><div class="formula-item">$\ell_\theta(x)$ — 选择最难域的目标</div><div class="formula-item">$-\ell_{\text{ref}}(x)$ — 选择最易域的目标</div><div class="formula-item">$\ell_\theta(x) - \ell_{\text{ref}}(x)$ — DoReMi的超额损失目标</div></div>
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                计算效率与实际部署
+            </h3>
+            <div class="section-content"><p><strong>DoReMi的计算开销分析</strong>：</p>
+<p>论文明确声明的数据：</p>
+<ul class="md-list">
+<li>优化域权重需训练两个280M模型（参考模型 + 代理模型），各训练一轮</li>
+<li>这两次训练的FLOPs合计为训练8B主模型的<strong>8%</strong></li>
+<li>所有FLOPs来自标准的前向和反向传播，无额外计算</li>
+<li>训练完成后，主模型使用标准训练流程（仅改变采样概率），无需特殊架构或在线选取</li>
+</ul>
+<p><strong>收益量化</strong>（论文明确数据）：</p>
+<ul class="md-list">
+<li>2.6x训练加速：DoReMi在75k步达到baseline 200k步的性能</li>
+<li>这意味着如果以达到相同性能为目标，总计算量约为：8%（域权重优化）+ 75k/200k × 100%（主模型训练）= 8% + 37.5% = 45.5%的baseline计算量</li>
+<li>【报告作者推算】：净计算节省约为54.5%，但这一数值为报告作者根据上述论文数据推算得出，非论文原文结论</li>
+</ul>
+<p><strong>与DRO-LM在线子选取的效率对比</strong>：</p>
+<p>论文指出Group DRO优化器相比DRO-LM的在线子选取方式更高效。DRO-LM需要在更大minibatch（如2倍大小）上运行前向传播后选取子集更新模型，而Group DRO对所有样本进行加权更新，在相同梯度更新样本数下，前向传播计算量更小。</p>
+<p><strong>域权重轨迹的实际意义</strong>：</p>
+<p>论文Figure 8展示了域权重在训练过程中的变化轨迹。观察到：</p>
+<ul class="md-list">
+<li>部分域（如初始权重很高的域）在训练早期（数万步内）权重快速下降</li>
+<li>论文描述域权重&quot;tend to quickly stabilize&quot;，并指出如果计算预算较小，可以在较早步骤停止并外推域权重</li>
+<li>论文在Discussion中将&quot;早停+外推&quot;列为节省计算的未来方向</li>
+</ul>
+<p><strong>部署便利性</strong>：</p>
+<ul class="md-list">
+<li>DoReMi产出的是静态域权重，一旦确定即可直接改变数据采样概率</li>
+<li>主模型训练完全标准化，无需修改训练代码或架构</li>
+<li>域权重可复用：论文公开了The Pile的优化域权重（GitHub仓库）</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">域权重优化仅占主模型训练8%的计算量</span> | <span class="highlight-tag">主模型训练完全标准化，仅需改变采样概率</span> | <span class="highlight-tag">Group DRO比DRO-LM的在线子选取方式计算效率更高</span> | <span class="highlight-tag">域权重轨迹在训练早期变化大后趋于稳定，暗示可能可以早停</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">域权重优化开销：8% of 8B model training FLOPs（论文原文）</span> | <span class="data-tag">2.6x训练加速达到baseline性能（论文原文）</span> | <span class="data-tag">净计算节省约54.5%（报告作者推算，非论文原文结论）</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_7">
+            <h3 class="section-title">
+                <span class="section-num">7</span>
+                局限性与未来方向
+            </h3>
+            <div class="section-content"><p>论文在Discussion部分明确讨论了多个开放问题：</p>
+<p><strong>1. 计算节省的进一步优化</strong>：</p>
+<p>当前DoReMi运行步数与主模型训练步数相同。论文指出由于域权重在训练早期之后趋于稳定（Figure 8），未来可以在更早步骤停止并外推域权重，进一步减少计算开销。</p>
+<p><strong>2. 参考模型的选择</strong>：</p>
+<p>参考模型的选择影响DoReMi找到的域权重。Iterated DoReMi通过使用前一轮权重训练的参考模型来改善性能。未来方向包括：</p>
+<ul class="md-list">
+<li>变化参考模型大小</li>
+<li>使用针对特定应用领域的专门化参考模型</li>
+</ul>
+<p><strong>3. 域的定义粒度</strong>：</p>
+<p>当前实验按数据来源（provenance）定义域，这仅提供粗粒度控制。论文的观察：DoReMi在The Pile（22域）上效果大于GLaM（8域），暗示更细粒度的域划分可能带来更大收益。</p>
+<ul class="md-list">
+<li>未来方向：自动发现细粒度域（如通过聚类，类似DRO-LM的做法）、样本级别重加权</li>
+<li><strong>重要警告</strong>：当域非常细粒度时，需要控制DRO的悲观性——DRO可能将所有权重集中在少量最坏情况样本上。这是DRO文献中已知的挑战，相关解决方案包括正则化约束（如χ²-DRO、CVaR约束等）</li>
+</ul>
+<p><strong>4. 域权重跨尺度迁移性</strong>：</p>
+<p>论文成功将280M代理模型的域权重迁移到8B主模型。但理解为什么这种迁移有效、以及迁移的极限在哪里，仍是重要的开放问题。论文实验中280M→8B有效（2.6x加速），但1B代理模型反而效果变差（可能由于DRO优化器的限制而非迁移性本身的问题），这使得迁移性的边界难以清晰界定。</p>
+<p><strong>5. 代理模型与主模型训练方式不匹配</strong>：</p>
+<p>代理模型通过loss reweighting训练，主模型通过resampling训练。论文认为这种不匹配解释了为什么代理模型本身在大规模时质量较差，并提出resampling-based Group DRO优化器作为可能的改进方向。</p>
+<p><strong>6. 公平性与鲁棒性影响</strong>：</p>
+<p>论文讨论了DRO方法在公平性方面的潜在积极影响：标准的平均损失最小化可能导致少数群体子组性能差（Amodei et al., 2016），而DRO通过最坏情况优化促进所有组的良好性能。DoReMi可能改善数据集中多数与少数子组之间的表示差异。</p>
+<p><strong>7. 能源效率的辩证讨论</strong>：</p>
+<p>2x训练加速可以减半能源消耗，但效率改进也可能被用于训练更大模型，导致绝对能耗不一定降低。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">域权重早期稳定暗示可通过早停+外推进一步节省计算</span> | <span class="highlight-tag">细粒度域划分可能带来更大收益但需控制DRO悲观性</span> | <span class="highlight-tag">跨尺度迁移的有效性和极限仍是开放问题</span> | <span class="highlight-tag">代理-主模型训练方式不匹配（reweighting vs resampling）是关键技术限制</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">DoReMi在22域的The Pile上效果大于8域的GLaM</span> | <span class="data-tag">Iterated DoReMi 3轮内收敛</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>DoReMi通过小模型（280M）上的分布鲁棒优化自动确定大模型（8B）的预训练数据域权重，仅需8%额外计算即可实现2.6x训练加速和6.5%下游准确率提升</li>
+<li>关键反直觉发现：降权某些域（如PubMed Central权重减少95%）仍能改善所有域的困惑度，原因在于中等熵域（如Pile-CC）的正向迁移效应</li>
+<li>无需下游任务知识的DoReMi在GLaM上匹配了基于下游任务调优的oracle域权重性能，证明DRO目标可作为下游任务优化的有效替代</li>
+<li>超额损失的完整形式（proxy loss - reference loss）至关重要，单独使用任一组成部分（最难域或最易域）均无法改善性能</li>
+<li>域权重可跨30倍规模差距有效迁移，但最优代理模型大小存在上限（280M优于1B），可能因为Group DRO优化器在大规模时效果退化</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法简洁高效：仅需两次小模型训练（8%开销）即可显著提升大模型性能，实际部署门槛低</li>
+<li class="strength-item">实证结果全面有力：在两个不同数据集、多个模型规模上一致验证了方法有效性</li>
+<li class="strength-item">产出无权衡的改善：所有域困惑度同时改善的结果超越了通常的'此消彼长'预期</li>
+<li class="strength-item">不依赖下游任务知识，避免了对特定评估集的过拟合</li>
+<li class="strength-item">理论与工程结合良好：有清晰的minimax优化理论动机，同时给出了实用的算法实现</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">代理模型规模增大时DRO优化器效果退化（1B不如280M），限制了进一步利用更强代理模型的可能</li>
+<li class="weakness-item">域的定义依赖数据来源，粒度受限；论文承认但未解决细粒度域下DRO悲观性控制问题</li>
+<li class="weakness-item">无权衡现象的理论解释仍停留在假说层面（域熵假说），缺乏严格的形式化证明</li>
+<li class="weakness-item">Iterated DoReMi在GLaM上有效，但在The Pile上未展示迭代结果，方法在不同数据集上的最佳使用策略不够清晰</li>
+<li class="weakness-item">代理模型训练方式（loss reweighting）与主模型（resampling）的不匹配是系统性问题，论文仅提出假设性解决方案</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">域权重跨尺度迁移的理论机制是什么？是否存在scaling law可以预测迁移极限？</li>
+<li class="question-item">如何设计resampling-based Group DRO优化器来消除代理-主模型训练方式的不匹配？</li>
+<li class="question-item">细粒度域（如通过聚类自动发现的子域）下如何平衡DRO的悲观性与优化效果？</li>
+<li class="question-item">域权重是否应该随训练步数动态变化（类似curriculum learning）而非保持静态？</li>
+<li class="question-item">在更大规模的模型（如100B+）上，280M代理模型的域权重是否仍然有效？</li></ul>
+    </div>
+  </div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-blue)'>↔ 相关工作</h4><ul><li>与DRO-LM（Oren et al., 2019）的关系：共享DRO框架但目标不同——DRO-LM追求鲁棒模型，DoReMi提取域权重用于数据优化</li>
+<li>与Mindermann et al.（2022）的对比：两者都使用excess loss概念，但前者在线选取样本，DoReMi离线优化数据混合比例后标准训练</li>
+<li>与数据质量过滤方法（如C4的启发式清洗、DSIR的重要性重采样）互补：DoReMi优化域级别权重，可与样本级别过滤结合</li>
+<li>与Scaling Laws（Hoffmann et al., 2022）的交叉：跨尺度迁移域权重的有效性暗示数据混合比例可能存在类似compute-optimal的规律</li>
+<li>与Curriculum Learning的潜在联系：域权重轨迹随训练变化的观察暗示动态数据混合策略可能进一步改善效果</li></ul></div>
+
+  <div class='analysis-box' style='margin-top:16px'><h4 style='color: var(--accent-purple)'>💭 值得思考</h4><ul><li>如果将DoReMi与样本级别的数据质量过滤（如基于perplexity的过滤）结合使用，是否能获得叠加收益？</li>
+<li>DoReMi的域权重在继续训练（如从200k步扩展到400k步）时是否仍然最优，还是需要重新优化？</li>
+<li>对于多语言预训练数据，语言可以视为一种特殊的域——DoReMi是否能有效优化多语言混合比例？</li>
+<li>280M代理模型优于1B代理模型的现象，是否意味着存在一个'最优代理模型大小'与主模型大小的比例关系？</li>
+<li>如果预训练数据本身在持续更新（如不断爬取新网页），DoReMi的域权重是否需要定期重新校准？</li></ul></div>
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.6 分</span>
+            <span class="iter-summary">这是一份高质量的阅读报告，算法描述精确、实验结果覆盖全面、分析有深度。主要改进空间在于：个别数据点的来源需验证、假说性结论应更谨慎表述、以及补充相关工作对比和逐任务结果分析。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份高质量的阅读报告，结构清晰、分析深入、数据丰富，特别在区分假说与事实、标注推断与原文结论方面做得较好。主要改进空间在于：部分具体数值的来源验证、少量推测性描述的准确性修正、以及跨section的内容去重。整体已达到良好水平，小幅修改即可。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份高质量的阅读报告，准确地捕捉了论文的核心方法、实验结果和反直觉发现，结构清晰、数据引用丰富且大部分标注了来源。主要改进空间在于：少数数据点的来源需要更严格验证、GLaM迭代效果的机制解释缺失、以及部分推算结论需要更谨慎的条件限定。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  灵犀解读 (Agentic Reading) | 由 Claude 驱动 | 生成于 2026-05-09 15:36
+</footer>
+
+<script>
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  // Immediately show sections already in viewport on load
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+// Fallback: ensure all sections visible after 1.5s (e.g. if observer fails)
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') { setTimeout(_tryRenderMath, 200); return; }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => { renderMathInElement(el); });
+}
+window.addEventListener('load', function() { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="https://fonts.loli.net/css2?family=Inter:wght@300;400;500;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" media="print" onload="this.media='all'">
+<title>映照解读 | CorpusQA：一个千万Token级别的语料库分析与推理评测基准</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪞</text></svg>">
+<meta property="og:title" content="映照解读 | CorpusQA：一个千万Token级别的语料库分析与推理评测基准">
+<meta property="og:description" content="作者提出了首个可扩展到千万token、专门考验模型在数百份文档间做全局推理的评测基准CorpusQA，并用实验证明：现有长上下文大模型会随规模变差、RAG系统会彻底崩溃，只有记忆增强型智能体架构才是更靠谱的出路。">
+<meta property="og:type" content="article">
+<meta name="description" content="作者提出了首个可扩展到千万token、专门考验模型在数百份文档间做全局推理的评测基准CorpusQA，并用实验证明：现有长上下文大模型会随规模变差、RAG系统会彻底崩溃，只有记忆增强型智能体架构才是更靠谱的出路。">
+<link rel="stylesheet" href="../static/katex.min.css" media="print" onload="this.media='all'">
+<script>window.addEventListener('load',function(){var s=document.createElement('script');s.src='../static/katex.min.js';document.head.appendChild(s)})</script>
+<link rel="stylesheet" href="../static/theme.css">
+<script src="../static/theme.js"></script>
+<style>
+  :root {
+    --bg-primary: #050508;
+    --bg-secondary: #0c0c14;
+    --bg-card: #111119;
+    --bg-card-hover: #18182a;
+    --border: #252540;
+    --border-glow: #818cf8;
+    --text-primary: #f5f5ff;
+    --text-secondary: #c8c8e0;
+    --text-muted: #8888a8;
+    --text-tertiary: #666888;
+    --accent-purple: #818cf8;
+    --accent-pink: #f472b6;
+    --accent-blue: #60b8ff;
+    --accent-cyan: #22ffd0;
+    --accent-green: #34ff8a;
+    --accent-orange: #ffb340;
+    --accent-red: #ff6b6b;
+    --gradient-illustrated: linear-gradient(135deg, #818cf8, #c084fc, #f472b6);
+    --gradient-purple: linear-gradient(135deg, #a78bfa, #c084fc);
+    --shadow-glow: 0 0 40px rgba(129, 140, 248, 0.15);
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Noto Sans SC', 'Inter', sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    line-height: 1.8;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 800px 600px at 20% 20%, rgba(129, 140, 248, 0.06), transparent),
+      radial-gradient(ellipse 600px 400px at 80% 80%, rgba(244, 114, 182, 0.04), transparent);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    background: rgba(5, 5, 8, 0.92);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    height: 56px;
+    gap: 20px;
+    overflow-x: auto;
+  }
+
+  .nav-logo {
+    font-weight: 800;
+    font-size: 1.1em;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-logo::before {
+    content: '🪞';
+    -webkit-text-fill-color: initial;
+  }
+
+  .nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.8em;
+    font-weight: 500;
+    padding: 6px 0;
+    border-bottom: 2px solid transparent;
+    transition: all 0.3s;
+    white-space: nowrap;
+  }
+
+  .nav a:hover, .nav a.active {
+    color: var(--accent-purple);
+    border-bottom-color: var(--accent-purple);
+  }
+
+  section {
+    padding: 90px 0 50px;
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  h2 {
+    font-size: 1.8em;
+    font-weight: 800;
+    margin-bottom: 8px;
+    background: var(--gradient-illustrated);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .section-desc { color: var(--text-muted); margin-bottom: 28px; font-size: 0.92em; }
+
+  /* Hero */
+  .hero-title {
+    font-size: 2.4em;
+    font-weight: 900;
+    line-height: 1.25;
+    margin-bottom: 16px;
+    background: linear-gradient(135deg, #fff 0%, #c7d2fe 50%, #818cf8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .hero-meta { color: var(--text-muted); font-size: 0.88em; margin-bottom: 8px; }
+
+  .hero-type {
+    display: inline-block;
+    padding: 4px 14px;
+    background: var(--gradient-illustrated);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: white;
+    font-weight: 600;
+    margin-right: 10px;
+  }
+
+  .hero-sentence {
+    font-size: 1.15em;
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 16px 0;
+    padding: 16px 24px;
+    background: rgba(34, 255, 208, 0.06);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+
+  .source-link {
+    display: inline-block;
+    margin: 8px 0 16px;
+    padding: 6px 16px;
+    border: 1px solid var(--accent-purple);
+    border-radius: 20px;
+    color: var(--accent-purple);
+    text-decoration: none;
+    font-size: 0.85em;
+    transition: background 0.2s;
+  }
+  .source-link:hover { background: rgba(129,140,248,0.1); }
+
+  .tag {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(129, 140, 248, 0.12);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    border-radius: 20px;
+    font-size: 0.82em;
+    color: var(--accent-purple);
+    margin: 4px 4px 4px 0;
+  }
+
+  /* Score badge */
+  .score-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    margin-top: 16px;
+  }
+
+  .score-label { color: var(--text-muted); font-size: 0.85em; }
+  .score-value { font-size: 1.5em; font-weight: 800; }
+  .score-loops { color: var(--text-muted); font-size: 0.8em; }
+
+  /* Report sections */
+  .report-section {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-bottom: 20px;
+    transition: all 0.3s;
+  }
+
+  .report-section:hover {
+    border-color: var(--border-glow);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 1.2em;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 16px;
+  }
+
+  .section-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    background: var(--gradient-illustrated);
+    border-radius: 50%;
+    font-size: 0.85em;
+    font-weight: 700;
+    color: white;
+  }
+
+  .section-content {
+    color: var(--text-secondary);
+    font-size: 0.95em;
+    line-height: 1.9;
+  }
+
+  /* Markdown content styles */
+  .section-content p { margin-bottom: 12px; }
+  .section-content h4, .section-content h5 {
+    color: var(--accent-cyan);
+    font-weight: 600;
+    margin: 20px 0 12px 0;
+  }
+  .section-content .md-h1, .section-content .md-h2 {
+    font-size: 1.1em;
+    color: var(--accent-purple);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    margin-top: 24px;
+  }
+  .section-content .md-h3, .section-content .md-h4 {
+    font-size: 1em;
+    color: var(--accent-cyan);
+  }
+  .section-content strong { color: var(--text-primary); font-weight: 600; }
+  .section-content em { color: var(--accent-orange); font-style: italic; }
+  .section-content .md-list {
+    margin: 12px 0 12px 8px;
+    padding-left: 20px;
+  }
+  .section-content .md-list li {
+    margin-bottom: 8px;
+    line-height: 1.7;
+    position: relative;
+  }
+  .section-content ul.md-list { list-style: none; }
+  .section-content ul.md-list li::before {
+    content: '▸';
+    color: var(--accent-purple);
+    font-weight: bold;
+    position: absolute;
+    left: -18px;
+  }
+  .section-content ol.md-list { list-style: decimal; list-style-position: outside; }
+  .section-content ol.md-list li::marker {
+    color: var(--accent-purple);
+    font-weight: 600;
+  }
+  .section-content .inline-code {
+    background: var(--bg-secondary);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.88em;
+    color: var(--accent-cyan);
+  }
+  .section-content .code-block {
+    background: var(--bg-secondary);
+    padding: 16px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--text-secondary);
+  }
+  .section-content .code-block code { background: none; padding: 0; }
+
+  /* Table styles */
+  .section-content .md-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 0.9em;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+  .section-content .md-table th {
+    background: rgba(129, 140, 248, 0.15);
+    color: var(--accent-purple);
+    font-weight: 600;
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 2px solid var(--border);
+  }
+  .section-content .md-table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+  }
+  .section-content .md-table tr:last-child td { border-bottom: none; }
+  .section-content .md-table tr:hover td { background: rgba(129, 140, 248, 0.05); }
+
+  /* Image styles */
+  figure.report-figure {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .report-image {
+    max-width: 85%;
+    margin: 0 auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    cursor: zoom-in;
+    transition: transform 0.3s, box-shadow 0.3s;
+    display: block;
+  }
+
+  .report-image:hover {
+    transform: scale(1.02);
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.4);
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    font-style: italic;
+    margin-top: 12px;
+    padding: 0 20px;
+  }
+
+  .report-figure-failed .report-image-placeholder {
+    max-width: 85%;
+    margin: 0 auto;
+    padding: 40px;
+    background: var(--bg-secondary);
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .placeholder-icon { font-size: 2em; display: block; margin-bottom: 8px; }
+  .placeholder-text { font-size: 0.9em; }
+
+  /* Lightbox */
+  .lightbox-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    z-index: 999999;
+    justify-content: center;
+    align-items: center;
+    cursor: zoom-out;
+  }
+
+  .lightbox-overlay.active {
+    display: flex;
+  }
+
+  .lightbox-overlay img {
+    max-width: 95vw;
+    max-height: 95vh;
+    border-radius: 8px;
+    box-shadow: 0 0 60px rgba(129, 140, 248, 0.2);
+  }
+
+  .sec-highlights, .sec-data {
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+
+  .highlight-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(52, 255, 138, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-green);
+    margin: 2px;
+  }
+
+  .data-tag {
+    display: inline-block;
+    padding: 2px 10px;
+    background: rgba(96, 184, 255, 0.12);
+    border-radius: 12px;
+    font-size: 0.82em;
+    color: var(--accent-blue);
+    font-family: 'JetBrains Mono', monospace;
+    margin: 2px;
+  }
+
+  .sec-formulas {
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--bg-secondary);
+    border-radius: var(--radius-sm);
+  }
+
+  .formula-item {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--accent-cyan);
+    padding: 8px 0;
+  }
+
+  /* Takeaways */
+  .takeaways-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+  }
+  .takeaways-box ul { list-style: none; }
+  .takeaways-box li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.95em;
+  }
+  .takeaways-box li::before {
+    content: '→ ';
+    color: var(--accent-purple);
+    font-weight: 700;
+  }
+  .takeaways-box li:last-child { border-bottom: none; }
+
+  /* Analysis */
+  .analysis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+  }
+  .analysis-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .analysis-box h4 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .analysis-box ul { list-style: none; }
+  .analysis-box li {
+    padding: 8px 0;
+    color: var(--text-secondary);
+    font-size: 0.9em;
+  }
+
+  .strength-item::before { content: '✓ '; color: var(--accent-green); }
+  .weakness-item::before { content: '✗ '; color: var(--accent-red); }
+  .question-item::before { content: '? '; color: var(--accent-orange); font-weight: 700; }
+
+  /* Iteration history */
+  .iter-history {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-top: 20px;
+  }
+  .iter-item {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .iter-item:last-child { border-bottom: none; }
+  .iter-num {
+    font-weight: 600;
+    color: var(--accent-purple);
+    min-width: 60px;
+  }
+  .iter-score {
+    font-weight: 700;
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .iter-summary {
+    color: var(--text-muted);
+    font-size: 0.85em;
+    flex: 1;
+  }
+
+  footer {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-muted);
+    font-size: 0.8em;
+    border-top: 1px solid var(--border);
+    margin-top: 60px;
+  }
+
+  @media (max-width: 768px) {
+    .hero-title { font-size: 1.6em; }
+    h2 { font-size: 1.4em; }
+    section { padding: 70px 0 30px; }
+    .analysis-grid { grid-template-columns: 1fr; }
+    .report-image { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <span class="nav-logo">映照解读</span>
+  <a href="#overview">概览</a>
+  <a href="#content">正文</a>
+  <a href="#takeaways">核心收获</a>
+  <a href="#analysis">批判分析</a>
+  <a href="#history">迭代历程</a>
+</nav>
+
+<!-- Lightbox overlay -->
+<div class="lightbox-overlay" id="lightbox" onclick="closeLightbox()">
+  <img id="lightboxImg" src="" alt="放大查看">
+</div>
+
+<div class="container">
+
+<!-- 概览 -->
+<section id="overview">
+  <div class="hero-title">CorpusQA：一个千万Token级别的语料库分析与推理评测基准</div>
+  <div class="hero-meta">Zhiyuan Lu, Chenliang Li, Yingcheng Shi, Weizhou Shen, Ming Yan, Fei Huang (阿里巴巴通义实验室) | arXiv:2601.14952v2 [cs.CL]</div>
+  <div>
+    <span class="hero-type">学术论文（NLP/大语言模型评测基准）</span>
+    <span class="tag">长上下文</span> <span class="tag">大语言模型</span> <span class="tag">RAG</span> <span class="tag">评测基准</span> <span class="tag">语料库推理</span> <span class="tag">记忆智能体</span>
+  </div>
+  <div class="hero-sentence">作者提出了首个可扩展到千万token、专门考验模型在数百份文档间做全局推理的评测基准CorpusQA，并用实验证明：现有长上下文大模型会随规模变差、RAG系统会彻底崩溃，只有记忆增强型智能体架构才是更靠谱的出路。</div>
+  <a class="source-link" href="https://arxiv.org/pdf/2601.14952" target="_blank" rel="noopener">↗ 查看原文</a>
+  <div class="score-badge">
+    <span class="score-label">AI 质量评分</span>
+    <span class="score-value" style="color: var(--accent-green)">8.7</span>
+    <span class="score-loops">/ 10 · 3 轮迭代</span>
+  </div>
+</section>
+
+<!-- 正文 -->
+<section id="content">
+  <h2>图文解读</h2>
+  <p class="section-desc">AI 自主规划的 6 个主题板块 · 配图由 AI 自主生成</p>
+  
+        <div class="report-section" id="section_1">
+            <h3 class="section-title">
+                <span class="section-num">1</span>
+                研究背景与动机
+            </h3>
+            <div class="section-content"><h4 class="md-h3">一个被忽视的能力空白</h4>
+<p>现在的大语言模型（LLM）动不动就号称能一口气读进上百万个token。听起来很厉害，但这里藏着一个关键问题：<strong>能读进去，不代表能读明白</strong>。更准确地说，读懂一篇长文档，和在一整个文档库里做跨文档推理，完全是两码事。</p>
+<p>作者把后者叫做&quot;语料库级分析&quot;（Corpus-Level Analysis）。这是什么意思？举个例子。一位金融分析师想知道：&quot;在这几十份财报里，有多少家公司的融资活动净现金流超过了经营活动净现金流？&quot;要回答这个问题，你没法只看某一份报告就得出答案——你得把每一份报告里的两个数字都抠出来，逐一比较，再统计计数。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./63c0bf3e_fig1.png" alt="Figure 1 (论文原图, 第2页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 1 (论文原图, 第2页)</figcaption>
+</figure></p>
+<p>如上图所示，这正是CorpusQA与传统RAG式基准的根本区别。传统RAG问题（比如&quot;苹果公司的营收是多少？&quot;）只需要从少数几个相关片段里就能捞到答案；而语料库级问题需要对整个文档库做全局的整合、比较和统计聚合。</p>
+<h4 class="md-h3">为什么现有的评测都不够用</h4>
+<p>作者指出，这个任务有一个决定性的特征：<strong>证据高度分散</strong>（high evidence dispersion）。关键信息不是集中在少数几篇文档里，而是像撒芝麻一样，均匀散布在整个文档库中。</p>
+<p>这个特征直接打碎了检索增强生成（RAG）的核心假设。RAG的工作方式，本质上是先检索出几个最相关的片段，再让模型基于这几个片段作答。换句话说，它假设&quot;答案可以从少量相关块中拼凑出来&quot;。但在语料库级任务里，你需要的是<strong>每一篇</strong>文档里的一小块信息——检索几个片段根本覆盖不全。</p>
+<p>那现有的评测基准呢？作者分析后发现它们都有硬伤：</p>
+<ul class="md-list">
+<li>一类（如InfiniteBench、LongBench v2）只考察在<strong>单一超长文本</strong>里回忆事实或推理，压根不涉及跨文档整合。</li>
+<li>另一类多文档问答基准（如Loong、FanOutQA）虽然更接近，但规模太小——通常只有十几篇文档，整个上下文往往能直接塞进现代LLM的窗口里，根本构不成真正的语料库级挑战。</li>
+</ul>
+<p>值得一提的是，近期也有工作（如Wan et al. 2025的QwenLong-L1）尝试用强化学习把复杂推理能力扩展到长上下文场景，说明学界已经意识到长上下文推理是块难啃的骨头。但真正针对&quot;证据高度分散的超大规模语料库&quot;的评测，此前仍是一片空白。CorpusQA正是为填补这个空白而生。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">读懂单篇长文档 ≠ 在整个文档库里做全局推理，后者被称为"语料库级分析"</span> | <span class="highlight-tag">语料库级任务的决定性特征是"证据高度分散"，这直接击穿了RAG的核心假设</span> | <span class="highlight-tag">现有基准要么局限于单篇长文本，要么多文档规模太小，塞进一个prompt就能装下</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">现代模型已能处理百万级token的单次输入</span> | <span class="data-tag">现有多文档基准通常少于十几篇文档</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_2">
+            <h3 class="section-title">
+                <span class="section-num">2</span>
+                核心贡献与创新点
+            </h3>
+            <div class="section-content"><h4 class="md-h3">三大设计原则</h4>
+<p>作者把CorpusQA与以往工作的区别，浓缩成了三条相辅相成的设计原则：</p>
+<ol class="md-list" start="1">
+<li><strong>空前的规模与复杂度</strong>：直接扩展到1000万token，并配上计算密集型的推理问题。这么大的规模，逼着系统必须依靠&quot;全局综合&quot;的架构，而不是简单地把上下文窗口撑大。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>高信息分散度</strong>：证据被刻意打散到整个语料库中。这一条直接让RAG的&quot;稀疏检索&quot;假设失效——你必须整体理解，无法投机取巧。</li>
+</ol>
+<ol class="md-list" start="3">
+<li><strong>可保证的事实基础</strong>（guaranteed factual grounding）：这是最巧妙的一点。作者开发了一套schema驱动的流水线，从文档的底层结构化表示中，用程序自动计算出标准答案。<strong>换句话说，标准答案不是靠人工标注、也不是靠LLM推理得来的，而是用代码算出来的，因此100%可验证。</strong></li>
+</ol>
+<h4 class="md-h3">与已有基准的正面对比</h4>
+<p>作者用一张对比表（Table 1）清晰地展示了自己的独特之处。在五个关键维度上——能否达到10M长度、是否推理密集、上下文是否可控、证据是否高度分散、是否多语言——CorpusQA是<strong>唯一一个五项全中的基准</strong>。</p>
+<table class="md-table"><thead><tr>
+<th>基准</th>
+<th>达10M长度</th>
+<th>推理密集</th>
+<th>上下文可控</th>
+<th>高证据分散</th>
+<th>多语言</th>
+</tr></thead><tbody>
+<tr>
+<td>InfiniteBench</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>LongBench v2</td>
+<td>✗</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>Loong</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+<td>✓</td>
+<td>✓</td>
+</tr>
+<tr>
+<td>FanOutQA</td>
+<td>✗</td>
+<td>✗</td>
+<td>✓</td>
+<td>✓</td>
+<td>✗</td>
+</tr>
+<tr>
+<td>FRAMES</td>
+<td>✗</td>
+<td>✓</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+</tr>
+<tr>
+<td>CRAG</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+<td>✗</td>
+</tr>
+<tr>
+<td><strong>CorpusQA（本文）</strong></td>
+<td><strong>✓</strong></td>
+<td><strong>✓</strong></td>
+<td><strong>✓</strong></td>
+<td><strong>✓</strong></td>
+<td><strong>✓</strong></td>
+</tr>
+</tbody></table>
+<h4 class="md-h3">三大贡献</h4>
+<p>对应这些原则，论文的贡献可以归为三点：</p>
+<ul class="md-list">
+<li><strong>提出CorpusQA</strong>：首个大规模语料库级分析基准，覆盖多领域、复杂推理任务，规模达10M token。</li>
+<li><strong>提出一套新颖的长上下文数据合成框架</strong>：能用程序生成带可验证标准答案的复杂问题。而且作者发现，用这个框架合成的数据来训练模型，还能实实在在提升模型的长上下文推理能力（不只是评测工具，还能当训练数据用）。</li>
+<li><strong>通过全面实验</strong>，揭示了当前LLM和RAG系统在这个新范式下的严重局限，并给出强有力的证据表明：记忆型架构才是通向真正语料库级推理的更有希望的道路。</li>
+</ul></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">三大设计原则：空前规模、高信息分散、可保证的事实基础</span> | <span class="highlight-tag">标准答案由程序从结构化表示中自动计算得出，不依赖人工或LLM，100%可验证</span> | <span class="highlight-tag">CorpusQA是对比表中唯一五项设计维度全部满足的基准</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">规模最高达10M token</span> | <span class="data-tag">合成的数据不仅用于评测，还可用于训练提升长上下文能力</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_3">
+            <h3 class="section-title">
+                <span class="section-num">3</span>
+                数据合成框架与基准构建方法
+            </h3>
+            <div class="section-content"><h4 class="md-h3">核心难题：怎么给&quot;连最强模型都答不对&quot;的问题，造出正确答案？</h4>
+<p>这是整篇论文方法论上最精彩的地方。想想看：如果一个任务本身就是设计来难倒最先进LLM的，那你怎么知道标准答案是什么？靠人工标注？人工在千万token里也会看晕、会出错。靠LLM生成答案？那不就是循环论证——用一个不可靠的东西去评判另一个不可靠的东西。</p>
+<p>作者的解法是<strong>把&quot;推理&quot;和&quot;文本表示&quot;解耦</strong>。直觉上，就像出数学题的老师：老师先在草稿纸上用清晰的算式算出正确答案，然后再把题目改写成一段绕来绕去的应用题给学生做。学生面对的是复杂的文字，但老师手里握着的是精确的计算结果。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./63c0bf3e_fig2.png" alt="Figure 2 (论文原图, 第4页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 2 (论文原图, 第4页)</figcaption>
+</figure></p>
+<p>如上图所示，整个流水线分为六个步骤，可以归为四个阶段：</p>
+<h4 class="md-h3">第一阶段：文档收集与结构化</h4>
+<p><strong>步骤1 — 文档收集</strong>：从金融、学术等多个领域收集真实的PDF文档，解析成Markdown。然后做两道筛选：第一，少于10,240个token的文档直接扔掉（要保证&quot;长&quot;）；第二，只保留含有丰富统计表格和数值数据的文档（要保证能构造出复杂的分析型问题）。</p>
+<p><strong>步骤2 — Schema抽取</strong>：这一步用了&quot;多模型投票&quot;来保证质量。对每份文档的每个目标字段，作者调用三个顶尖模型（Gemini 2.5 Pro、GPT-4.1、Qwen-Max）各查询多次，只有当某个值在所有抽取结果里占明显多数时才被采纳。这种共识机制能过滤掉幻觉和不一致。抽取出的键值对（如 stock_price: &quot;123.45 USD&quot;）被整理成统一的JSON schema。</p>
+<h4 class="md-h3">第二阶段：LLM增强的问题生成</h4>
+<p><strong>步骤3 — 问题生成</strong>：作者先手工写了一批高质量问题模板，涵盖比较、排序、条件筛选、多步计算等推理模式。为了增加语言多样性、防止模型对特定措辞过拟合，再用LLM去改写和扩展这些模板，最终得到一个大而多样的自然语言问题池，并按难度分为Easy/Medium/Hard三级。</p>
+<h4 class="md-h3">第三阶段：程序化生成标准答案（基石所在）</h4>
+<p><strong>步骤4 — 数据表聚合</strong>：把每份文档抽取出的JSON对象汇总，构建成一张全局数据表。每行是一个实体（如一家公司），每列是一个属性。这张表就是整个文档集的&quot;标准知识库&quot;。</p>
+<p><strong>步骤5 — NL2SQL执行</strong>：把自然语言问题翻译成可执行的SQL语句，再直接在上面那张聚合表上执行。比如&quot;列出基本每股收益高于稀释每股收益的公司&quot;会被转成 <code class="inline-code">SELECT company_name FROM financials WHERE basic_eps &gt; diluted_eps;</code>。<strong>这一步保证了每个标准答案都100%准确、逻辑上完全从源数据推导而来。</strong></p>
+<p>&gt; ⚠️ 值得一提的一个潜在风险：NL2SQL这一步本身也是靠LLM来完成翻译的。理论上，如果翻译出的SQL与自然语言问题的语义有偏差，就可能引入误差来源。虽然SQL执行本身是确定性的，但&quot;问题→SQL&quot;这一环仍依赖模型的可靠性。</p>
+<h4 class="md-h3">第四阶段：最终组装</h4>
+<p><strong>步骤6 — 长上下文QA对</strong>：把步骤1选出的完整原始Markdown文档全文拼接起来作为上下文。每个CorpusQA实例就是一个三元组：拼接后的文档语料 + 自然语言问题 + 程序推导出的标准答案。这样，模型面对的是原始的、非结构化的文本，而作者早已在结构化后端把答案精确算好。</p>
+<h4 class="md-h3">数据质量验证与数据集画像</h4>
+<p>作者对schema抽取阶段做了严格的人工核查。在education_en和financial_zh领域各随机抽样1000个schema人工验证，模型抽取与人工验证的初始一致率分别高达<strong>94.13%和98.97%</strong>。更有意思的是，对所有不一致案例的二次复审发现——<strong>每一次分歧中，LLM的原始抽取竟然都是对的</strong>，这反过来印证了多模型投票机制的稳健性。</p>
+<p>从数据集统计（Table 2）可以看到CorpusQA的完整画像：</p>
+<table class="md-table"><thead><tr>
+<th>类别</th>
+<th>平均token数</th>
+<th>语言</th>
+<th>实例数</th>
+</tr></thead><tbody>
+<tr>
+<td>金融领域</td>
+<td>2.71M</td>
+<td>中、英</td>
+<td>664</td>
+</tr>
+<tr>
+<td>教育领域</td>
+<td>3.12M</td>
+<td>英</td>
+<td>328</td>
+</tr>
+<tr>
+<td>房地产领域</td>
+<td>3.59M</td>
+<td>英</td>
+<td>324</td>
+</tr>
+<tr>
+<td>Set1 (128K)</td>
+<td>92.5K</td>
+<td>中、英</td>
+<td>329</td>
+</tr>
+<tr>
+<td>Set2 (1M)</td>
+<td>905K</td>
+<td>中、英</td>
+<td>329</td>
+</tr>
+<tr>
+<td>Set3 (4M)</td>
+<td>3.71M</td>
+<td>中、英</td>
+<td>329</td>
+</tr>
+<tr>
+<td>Set4 (10M)</td>
+<td>7.84M</td>
+<td>中、英</td>
+<td>329</td>
+</tr>
+<tr>
+<td>Easy</td>
+<td>3.11M</td>
+<td>中、英</td>
+<td>296</td>
+</tr>
+<tr>
+<td>Medium</td>
+<td>3.11M</td>
+<td>中、英</td>
+<td>648</td>
+</tr>
+<tr>
+<td>Hard</td>
+<td>3.20M</td>
+<td>中、英</td>
+<td>372</td>
+</tr>
+</tbody></table>
+<p>可以看出，即便是最短的Set1平均也有9万多token，而10M档位平均达到7.84M token，规模跨度极大。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心思路是把"推理"和"文本表示"解耦——先在结构化后端算出答案，再把原始非结构化文本抛给待测模型</span> | <span class="highlight-tag">六步流水线：文档收集→Schema抽取→问题生成→数据表聚合→NL2SQL执行→QA对组装</span> | <span class="highlight-tag">标准答案通过NL2SQL在聚合数据表上执行得出，保证100%准确</span> | <span class="highlight-tag">Schema抽取采用三模型多次投票的共识机制过滤幻觉</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">文档筛选门槛：少于10,240 token直接丢弃</span> | <span class="data-tag">金融领域平均2.71M token（664实例）、教育3.12M（328）、房地产3.59M（324）</span> | <span class="data-tag">四个长度档位平均token：Set1约92.5K、Set2约905K、Set3约3.71M、Set4约7.84M</span> | <span class="data-tag">人工验证初始一致率：education_en 94.13%、financial_zh 98.97%，且所有分歧案例中LLM抽取均正确</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_4">
+            <h3 class="section-title">
+                <span class="section-num">4</span>
+                实验设置与评测对象
+            </h3>
+            <div class="section-content"><h4 class="md-h3">四档上下文规模</h4>
+<p>基准被分成四个上下文长度档位，各有分工：</p>
+<ul class="md-list">
+<li><strong>128K 和 1M</strong> 档：主要用来直接测试LLM本身的长上下文能力。</li>
+<li><strong>4M 和 10M</strong> 档：这两档的语料长度远超任何现有模型的上下文窗口，所以主要用来评测RAG、记忆智能体这类系统级高级策略。</li>
+</ul>
+<h4 class="md-h3">参评的模型</h4>
+<p><strong>长上下文LLM</strong>（在128K档全部评测）：</p>
+<ul class="md-list">
+<li>闭源：Gemini-2.5-Pro、Gemini-2.5-Flash、GPT-5、GPT-5-Mini</li>
+<li>开源：Qwen3-235B-Thinking、Qwen3-30B-Thinking、DeepSeek-R1、MiniMax-M1-80k</li>
+</ul>
+<p>其中，1M档只测三个宣称支持百万token的模型：Gemini-2.5-Pro、Gemini-2.5-Flash和MiniMax-M1。</p>
+<p><strong>系统级方案</strong>（用于4M和10M档）：</p>
+<ul class="md-list">
+<li><strong>检索增强生成（RAG）</strong>：先把语料切成可检索的块，再检索出与问题相关的一小部分，最后基于这些证据作答。它的软肋很明显——严重依赖检索召回率。而语料级任务证据散布全库，必须检索大量块才能覆盖全面。</li>
+</ul>
+<ul class="md-list">
+<li><strong>记忆智能体（Memory Agent）</strong>：这是专为超长文本设计的框架。它的工作方式是<strong>分块处理</strong>文档，一边处理一边迭代更新一个固定大小的记忆缓冲区，最终答案只从记忆里已巩固的信息生成。作者评测了两种实现：一个是专门微调过的MemAgent-14B，另一个是让通用模型（Gemini-2.5-Pro）遵循同样的工作流。</li>
+</ul>
+<p><figure class="report-figure">
+<img class="report-image" src="./63c0bf3e_img_0.png" alt="一张对比示意图，左侧展示RAG流程——把整个文档库切成小块，只检索出少数几个相关块喂给LLM，导致大量证据被遗漏；右侧展示Memory Agent流程——文档被逐块顺序处理，每处理一块就更新一个固定大小的记忆缓冲区，最终从聚合后的记忆生成答案。整体扁平设计风格，蓝色和橙色对比配色" loading="lazy" onclick="openLightbox(this)">
+<figcaption>一张对比示意图，左侧展示RAG流程——把整个文档库切成小块，只检索出少数几个相关块喂给LLM，导致大量证据被遗漏；右侧展示Memory Agent流程——文档被逐块顺序处理，每处理一块就更新一个固定大小的记忆缓冲区，最终从聚合后的记忆生成答案。整体扁平设计风格，蓝色和橙色对比配色</figcaption>
+</figure></p>
+<h4 class="md-h3">评测指标：LLM-as-a-Judge</h4>
+<p>这里有个实际问题：基准里的答案常常是数字、百分比或实体名，同一个正确答案可能有多种等价写法（比如&quot;12.34%&quot;和&quot;0.1234&quot;），所以简单的字符串精确匹配不靠谱。</p>
+<p>作者的解法是采用&quot;LLM当裁判&quot;（LLM-as-a-Judge）：让一个强模型来判断待测模型的预测与参考答案是否语义等价，再按判定正确的比例算准确率。裁判模型用的是DeepSeek-V3。</p>
+<p>&gt; ⚠️ 需要提醒的是，用LLM来评判LLM本身可能存在潜在的循环偏差——裁判模型的判断标准和倾向，可能会系统性地影响评分结果。作者在论文局限部分也坦承，这种方式不如纯规则系统那样确定。</p>
+<h4 class="md-h3">其他细节</h4>
+<p>所有实验设置temperature=0以消除随机性。API模型直接调用官方接口，开源模型在8张A100 80GB的服务器上运行。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">四档规模分工明确：128K/1M测LLM本体能力，4M/10M测RAG与记忆智能体等系统级方案</span> | <span class="highlight-tag">RAG依赖检索召回，而语料级任务证据散布全库，是其天然软肋</span> | <span class="highlight-tag">记忆智能体通过分块迭代更新固定记忆缓冲区来处理超长文本</span> | <span class="highlight-tag">评测用LLM-as-a-Judge（DeepSeek-V3当裁判），但需警惕LLM评LLM的潜在循环偏差</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">128K档评测10个模型，1M档只测3个宣称支持百万token的模型</span> | <span class="data-tag">开源模型在8×A100 80GB上运行，temperature统一设为0</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_5">
+            <h3 class="section-title">
+                <span class="section-num">5</span>
+                关键实验结果与发现
+            </h3>
+            <div class="section-content"><h4 class="md-h3">发现一：LLM随规模变大而&quot;退化&quot;</h4>
+<p>先看基础LLM的表现（Table 3）。在128K档，闭源模型领跑：GPT-5拿到82.02分，Gemini-2.5-Pro紧随其后80.19分。开源阵营里Qwen3-235B-Thinking（78.08）和DeepSeek-R1（74.72）也颇有竞争力。</p>
+<p>但一旦扩展到1M token，<strong>所有模型的表现都断崖式下跌</strong>。Gemini-2.5-Pro虽然依旧相对最强（50.73），但也从80分跌到了50分出头。而MiniMax-M1-80k更是崩到11.63分。</p>
+<p>换句话说：<strong>只有顶级模型能在百万token规模上勉强撑住半条命，其余大多不堪一击。</strong></p>
+<h4 class="md-h3">发现二：RAG的彻底崩溃 vs 记忆智能体的韧性</h4>
+<p>这是全文最有分量的证据。Table 4对比了同样基于Gemini-2.5-Pro的记忆智能体和RAG，从128K一路测到10M：</p>
+<table class="md-table"><thead><tr>
+<th>规模</th>
+<th>Memory Agent</th>
+<th>RAG</th>
+</tr></thead><tbody>
+<tr>
+<td>128K</td>
+<td>67.58</td>
+<td>55.85</td>
+</tr>
+<tr>
+<td>1M</td>
+<td>44.95</td>
+<td>17.38</td>
+</tr>
+<tr>
+<td>4M</td>
+<td>22.14</td>
+<td>2.43</td>
+</tr>
+<tr>
+<td>10M</td>
+<td>11.13</td>
+<td>1.20</td>
+</tr>
+</tbody></table>
+<p>可以看到一个触目惊心的趋势：</p>
+<ul class="md-list">
+<li>在128K，记忆智能体已经领先RAG（67.58 vs 55.85）。</li>
+<li>随着规模增大，差距急剧拉开。到1M时，记忆智能体还能维持中等水平（44.95），RAG却暴跌到17.38。</li>
+<li>到了4M和10M，<strong>RAG几乎完全失效</strong>（2.43和1.20分，近乎全军覆没），而记忆智能体依然能运作。</li>
+</ul>
+<p>RAG为什么崩？因为它的检索机制<strong>根本无法收集散布在成千上万份文档里的全局证据</strong>。作者甚至标注了那些&quot;RAG检索到的块数量少于文档数量、导致准确答案在原理上不可能得到&quot;的情况——这从根本上说明检索范式撞上了天花板。</p>
+<p>而记忆智能体为什么更有韧性？直觉上，<strong>它的分块迭代聚合机制天然契合&quot;证据分散&quot;这一挑战</strong>——它不指望一次性抓到关键片段，而是逐块扫描、持续在记忆里累积信息，因此更能捕捉散布全库的零散证据。</p>
+<h4 class="md-h3">发现三：合成数据也能用来训练模型</h4>
+<p>作者做了个有意思的验证性实验。他们用合成框架造了480条训练样本，用GRPO训练了25步来微调开源的Qwen3-4B-Thinking模型，然后在CorpusQA（域内）和两个外部长上下文基准（LongBench V2、FRAMES，域外）上测试。</p>
+<p><figure class="report-figure">
+<img class="report-image" src="./63c0bf3e_fig3.png" alt="Figure 3 (论文原图, 第8页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 3 (论文原图, 第8页)</figcaption>
+</figure></p>
+<p>结果如上图所示，令人鼓舞：微调后的模型不仅在CorpusQA上大幅提升，还在两个<strong>从没见过的外部基准</strong>上也有明显进步（LongBench V2 +7.6%、FRAMES +3.6%、CorpusQA +9.7%）。这说明，训练模型去做这种复杂的全局推理任务，能提升它更广泛的长上下文能力。</p>
+<h4 class="md-h3">发现四：人类专家也扛不住</h4>
+<p>为了给基准的难度找个参照系，作者请了一位人类专家和两套AI系统同台竞技。<strong>注意：这里的AI系统底座是Qwen3-30B-A3B-Thinking，而非前面主表用的Gemini-2.5-Pro</strong>——包括一个基础LLM和一个建立在同一模型上的记忆智能体（Table 5）：</p>
+<table class="md-table"><thead><tr>
+<th>规模</th>
+<th>人类</th>
+<th>基础LLM</th>
+<th>记忆智能体</th>
+</tr></thead><tbody>
+<tr>
+<td>128K</td>
+<td>75.0%</td>
+<td>66.7%</td>
+<td>50.0%</td>
+</tr>
+<tr>
+<td>1M</td>
+<td>50.0%</td>
+<td>20.0%</td>
+<td>33.3%</td>
+</tr>
+<tr>
+<td>4M</td>
+<td>0.0%(全部超时)</td>
+<td>无法处理</td>
+<td>25.0%</td>
+</tr>
+<tr>
+<td>10M</td>
+<td>0.0%(全部超时)</td>
+<td>无法处理</td>
+<td>16.7%</td>
+</tr>
+</tbody></table>
+<p>结果揭示了一个随规模剧烈变化的性能格局：</p>
+<ul class="md-list">
+<li>128K时任务还算可控，人类专家最准（75%）但很慢。</li>
+<li>1M token是一个关键临界点，人类和基础LLM的表现都急剧下滑。</li>
+<li>到4M和10M时，<strong>人类专家全部超时（&gt;90分钟）交白卷，基础LLM则因架构限制根本无法处理输入</strong>，只剩记忆智能体还能运作，并取得了非平凡的准确率（4M档25%、10M档16.7%）。</li>
+</ul>
+<p>这个实验有力地佐证了两点：第一，CorpusQA的难度会迅速超越人类认知极限，验证了它的挑战性；第二，对于真正的大规模语料分析，<strong>单纯扩展LLM的上下文窗口是低效策略，像记忆智能体这样可扩展、有韧性的架构不是备选项，而是必需品。</strong></p>
+<h4 class="md-h3">补充发现：推理型模型显著优于指令型</h4>
+<p><figure class="report-figure">
+<img class="report-image" src="./63c0bf3e_fig4.png" alt="Figure 4 (论文原图, 第11页)" loading="lazy" onclick="openLightbox(this)">
+<figcaption>Figure 4 (论文原图, 第11页)</figcaption>
+</figure></p>
+<p>如上图所示，推理导向模型（Thinking）持续大幅领先于其指令微调版本（Instruct）。例如Qwen3-235B-Thinking拿78.08分，而Qwen3-235B-Instruct只有61.41分。这说明CorpusQA对&quot;推理能力&quot;敏感，而不只是对齐能力，能有效揭示指令微调在长文本场景下带来的能力权衡。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">LLM在128K表现尚可，但扩展到1M时所有模型断崖式下跌</span> | <span class="highlight-tag">RAG在4M/10M规模下几乎完全崩溃（2.43和1.20分），因其无法收集散布全库的全局证据</span> | <span class="highlight-tag">记忆智能体的韧性源于分块迭代聚合机制，天然契合证据分散的挑战</span> | <span class="highlight-tag">人类专家在4M/10M全部超时交白卷，基础LLM架构上无法处理，只剩记忆智能体可用</span> | <span class="highlight-tag">合成数据微调后模型在域内外基准均有提升，展示了框架的训练价值</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">128K领先者：GPT-5 82.02、Gemini-2.5-Pro 80.19</span> | <span class="data-tag">1M档Gemini-2.5-Pro跌至50.73，MiniMax-M1崩至11.63</span> | <span class="data-tag">记忆智能体 vs RAG：1M档44.95 vs 17.38；10M档11.13 vs 1.20</span> | <span class="data-tag">微调提升：CorpusQA +9.7%、LongBench V2 +7.6%、FRAMES +3.6%</span> | <span class="data-tag">人类实验AI底座为Qwen3-30B-A3B-Thinking；记忆智能体4M档25.0%、10M档16.7%</span> | <span class="data-tag">Qwen3-235B-Thinking 78.08 vs Instruct 61.41</span></div>
+            
+        </div>
+        
+        <div class="report-section" id="section_6">
+            <h3 class="section-title">
+                <span class="section-num">6</span>
+                结论、局限与未来方向
+            </h3>
+            <div class="section-content"><h4 class="md-h3">核心论断</h4>
+<p>作者的结论清晰而有力：CorpusQA把评测规模推到了1000万token，专门考验&quot;证据高度分散&quot;这一传统基准力所不及的语料库级推理能力。实验揭示出一条明确的能力光谱——<strong>顶级LLM在大规模下也捉襟见肘，标准RAG系统彻底崩溃，唯有记忆增强型智能体架构展现出更强的韧性。</strong></p>
+<p>这背后传递的核心信息是：研究重心需要转移。<strong>与其继续埋头把上下文窗口撑得更大，不如去开发能够进行全局信息综合的新型架构。</strong> CorpusQA正好为衡量这条新路径提供了一把关键的标尺。</p>
+<h4 class="md-h3">诚实的局限</h4>
+<p>作者坦承了两个主要局限：</p>
+<ol class="md-list" start="1">
+<li><strong>评测依赖LLM-as-a-Judge</strong>，这不如纯规则系统那样确定和可复现——毕竟裁判本身也是个模型。</li>
+</ol>
+<ol class="md-list" start="2">
+<li><strong>实验没有覆盖更复杂的智能体架构</strong>，比如那些执行&quot;深度研究&quot;（deep research）的系统。这类架构在CorpusQA上会有怎样的表现，仍是留待探索的重要方向。</li>
+</ol>
+<h4 class="md-h3">一个值得延伸思考的问题</h4>
+<p>读到这里，一个自然的追问浮现出来：记忆智能体在10M档也只拿到11.13分，离&quot;解决&quot;这个任务还有十万八千里。那么，<strong>记忆缓冲区的固定大小，会不会本身就是新的瓶颈？</strong> 当证据分散到极致时，一个有限容量的记忆是否终将&quot;记不下&quot;所有必要的零散线索？这或许提示我们：未来真正的突破，可能不在于记忆机制本身，而在于&quot;按需检索 + 分块聚合 + 动态推理&quot;这几种范式如何有机融合——CorpusQA为检验这些新思路提供了理想的试验场。</p></div>
+            <div class="sec-highlights"><strong>亮点：</strong><span class="highlight-tag">核心论断：LLM在大规模下吃力、RAG彻底崩溃、记忆智能体最有韧性</span> | <span class="highlight-tag">研究重心应从"扩展上下文窗口"转向"开发全局信息综合的新架构"</span> | <span class="highlight-tag">两大局限：依赖LLM裁判不够确定；未覆盖deep research类复杂智能体</span></div>
+            <div class="sec-data"><strong>数据：</strong><span class="data-tag">记忆智能体在10M档仍仅11.13分，任务远未被解决</span></div>
+            
+        </div>
+        
+</section>
+
+<!-- 核心收获 -->
+<section id="takeaways">
+  <h2>核心收获</h2>
+  <p class="section-desc">读完这篇文章，你应该记住的关键点</p>
+  <div class="takeaways-box">
+    <ul><li>CorpusQA是首个规模达1000万token、专为"证据高度分散"的语料库级推理设计的评测基准，在规模、推理密集、上下文可控、高证据分散、多语言五个维度全部满足。</li>
+<li>其数据合成框架的精妙之处在于"解耦推理与文本"：先在结构化后端用NL2SQL程序化计算出100%可验证的标准答案，再把原始非结构化文本抛给待测模型。</li>
+<li>实验揭示三层能力光谱：LLM在128K尚可但1M断崖下跌；RAG在超大规模下彻底崩溃；记忆智能体最有韧性但也远未解决问题。</li>
+<li>RAG崩溃的根源是检索无法覆盖散布全库的全局证据；记忆智能体的韧性源于分块迭代聚合机制天然契合证据分散。</li>
+<li>该框架合成的数据还能用于训练，微调后模型在域内外长上下文基准上均有提升。</li>
+<li>结论指向一个方向性转变：与其扩展上下文窗口，不如开发全局信息综合的新型架构。</li></ul>
+  </div>
+</section>
+
+<!-- 批判分析 -->
+<section id="analysis">
+  <h2>批判分析</h2>
+  <p class="section-desc">AI 对文章的独立评价与思考</p>
+  <div class="analysis-grid">
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-green)">✓ 优点</h4>
+      <ul><li class="strength-item">方法论创新扎实：用schema抽取+NL2SQL的程序化路径解决了"如何为超难任务生成可验证答案"这一根本难题，绕开了人工标注和LLM标注的不可靠性。</li>
+<li class="strength-item">数据质量验证严谨：多模型投票 + 人工核查双保险，且发现所有人机分歧中LLM抽取竟全对，反向印证了流程稳健。</li>
+<li class="strength-item">实验覆盖全面：从闭源到开源、从LLM本体到RAG与记忆智能体、从128K到10M四档规模、外加人类专家对照，证据链完整。</li>
+<li class="strength-item">对比表清晰有力，一眼看出CorpusQA相对已有基准的独特定位。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-red)">✗ 不足</h4>
+      <ul><li class="weakness-item">评测依赖LLM-as-a-Judge（DeepSeek-V3），存在用LLM评判LLM的潜在循环偏差，确定性和可复现性弱于纯规则系统。</li>
+<li class="weakness-item">NL2SQL环节本身依赖LLM翻译，理论上"自然语言问题→SQL"这一步可能引入语义偏差，是一个未被充分讨论的潜在误差来源。</li>
+<li class="weakness-item">未评测更前沿的deep research类智能体架构，无法判断这些系统能否突破当前记忆智能体的天花板。</li>
+<li class="weakness-item">记忆智能体在10M档仅11.13分，说明该任务仍远未被解决，基准的"上限"更多是揭示问题而非验证解法。</li></ul>
+    </div>
+    <div class="analysis-box">
+      <h4 style="color: var(--accent-orange)">? 开放问题</h4>
+      <ul><li class="question-item">为长上下文研究提供了一把新标尺，可能引导社区从"追求更长窗口"转向"追求更强的全局综合架构"。</li>
+<li class="question-item">记忆智能体的分块聚合思路值得深入研究，但其固定记忆容量在极端证据分散场景下可能成为新瓶颈。</li>
+<li class="question-item">程序化数据合成框架不仅是评测工具，还展示了作为高质量训练数据来源的潜力，对模型能力提升有直接价值。</li>
+<li class="question-item">在金融、法律、科研等需要跨海量文档做全局推理的高风险专业领域，本基准揭示的能力空白具有直接的现实警示意义。</li></ul>
+    </div>
+  </div>
+
+  
+
+  
+</section>
+
+<!-- 迭代历程 -->
+<section id="history">
+  <h2>迭代历程</h2>
+  <p class="section-desc">AI 自我评判与改进的过程记录</p>
+  <div class="iter-history">
+    
+        <div class="iter-item">
+            <span class="iter-num">第 1 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份质量优秀的阅读报告，结构清晰、数据准确、类比生动，深刻把握了论文核心；仅需修正一处实例数的不严谨推算、补充微调基线数值并澄清MemAgent-14B结果即可臻于完善。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 2 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份完整、准确且可读性极佳的高质量阅读报告，仅在个别笔误、图片重复引用及人类实验的模型差异标注上需小幅修正即可达到优秀水平。</span>
+        </div>
+        
+        <div class="iter-item">
+            <span class="iter-num">第 3 轮</span>
+            <span class="iter-score" style="color: var(--accent-green)">8.7 分</span>
+            <span class="iter-summary">这是一份质量优良、事实准确、结构清晰且带有批判性洞察的阅读报告，尤其在类比讲解和细节甄别（如人类实验底座差异）上表现突出，仅需在个别反直觉数据的深度挖掘和外部补充信息的边界标注上小幅打磨。</span>
+        </div>
+        
+  </div>
+</section>
+
+</div>
+
+<footer>
+  映照解读 (Illustrated Reading) | 由 Claude + Gemini 驱动 | 生成于 2026-09-03 16:51
+</footer>
+
+<script>
+// Lightbox
+function openLightbox(img) {
+  const overlay = document.getElementById('lightbox');
+  const lightboxImg = document.getElementById('lightboxImg');
+  lightboxImg.src = img.src;
+  overlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeLightbox() {
+  const overlay = document.getElementById('lightbox');
+  overlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeLightbox();
+});
+
+// Intersection Observer
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) e.target.classList.add('visible');
+  });
+}, { threshold: 0.05 });
+document.querySelectorAll('section').forEach(s => {
+  observer.observe(s);
+  const rect = s.getBoundingClientRect();
+  if (rect.top < window.innerHeight && rect.bottom > 0) s.classList.add('visible');
+});
+setTimeout(() => document.querySelectorAll('section:not(.visible)').forEach(s => s.classList.add('visible')), 1500);
+
+// Nav scroll highlight
+window.addEventListener('scroll', () => {
+  const sections = document.querySelectorAll('section');
+  const navLinks = document.querySelectorAll('.nav a');
+  let current = '';
+  sections.forEach(s => {
+    if (window.scrollY >= s.offsetTop - 100) current = s.getAttribute('id');
+  });
+  navLinks.forEach(l => {
+    l.classList.remove('active');
+    if (l.getAttribute('href') === '#' + current) l.classList.add('active');
+  });
+});
+
+// LaTeX rendering - wait for KaTeX to load (it's lazy-loaded after window.onload)
+function renderMathInElement(el) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+  textNodes.forEach(node => {
+    const text = node.nodeValue;
+    if (!text || (!text.includes('$'))) return;
+    const span = document.createElement('span');
+    let html = text;
+    html = html.replace(/\$\$([^$]+)\$\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: true, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    html = html.replace(/\$([^$]+)\$/g, (match, math) => {
+      try { return katex.renderToString(math, { displayMode: false, throwOnError: false }); }
+      catch (e) { return match; }
+    });
+    if (html !== text) {
+      span.innerHTML = html;
+      node.parentNode.replaceChild(span, node);
+    }
+  });
+}
+
+function _tryRenderMath() {
+  if (typeof katex === 'undefined') {
+    setTimeout(_tryRenderMath, 200);
+    return;
+  }
+  const selectors = '.formula-item, .section-content, .sec-data, .takeaway-item, .analysis-item';
+  document.querySelectorAll(selectors).forEach(el => {
+    renderMathInElement(el);
+  });
+}
+window.addEventListener('load', () => { setTimeout(_tryRenderMath, 300); });
+</script>
+</body>
+</html>

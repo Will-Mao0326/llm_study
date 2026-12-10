@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>大模型训练指标新手手册：看什么、为什么看、怎么算</title>
+<style>
+  :root{
+    --fg:#1f2328;--muted:#59636e;--border:#d1d9e0;--bg:#f6f8fa;--card:#ffffff;
+    --accent:#0969da;--accent-bg:#ddf4ff;--accent-border:#b6e3ff;
+    --good:#1a7f37;--good-bg:#dafbe1;
+    --warn:#9a6700;--warn-bg:#fff8c5;
+    --bad:#cf222e;--bad-bg:#ffebe9;
+    --purple:#6639ba;--purple-bg:#fbefff;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);line-height:1.72}
+  main{max-width:1060px;margin:0 auto;padding:32px 20px 72px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  /* Header & Hero */
+  .hero{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:24px 26px;margin-bottom:18px}
+  .hero h1{margin:0 0 8px;font-size:28px;line-height:1.3}
+  .hero .sub{color:var(--muted);margin:0 0 16px;font-size:15px}
+  .hero-note{background:#f0f6fc;border:1px solid var(--accent-border);border-radius:8px;padding:12px 15px;font-size:14px;margin-bottom:16px}
+  .hero-note b{color:#0550ae}
+
+  /* 4-Question Mind Map */
+  .qmap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px}
+  .qcard{background:#fbfcfd;border:1px solid var(--border);border-radius:9px;padding:11px 13px;transition:border-color .15s,box-shadow .15s}
+  .qcard:hover{border-color:var(--accent);box-shadow:0 2px 8px rgba(9,105,218,.08)}
+  .qcard .qnum{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:2px}
+  .qcard .qtitle{font-size:15px;font-weight:700;margin-bottom:4px;color:var(--fg)}
+  .qcard .qdesc{font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:6px}
+  .qcard .qlinks{font-size:12.5px}
+  .qcard .qlinks a{display:inline-block;margin-right:8px;font-weight:600}
+
+  /* Priority bar & Filter */
+  .toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13.5px}
+  .filter-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .fbtn{border:1px solid var(--border);background:#fff;color:var(--fg);padding:5px 12px;border-radius:20px;font-size:13px;cursor:pointer;transition:all .15s}
+  .fbtn:hover{border-color:var(--accent);color:var(--accent)}
+  .fbtn.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:var(--muted);font-size:12.5px}
+
+  /* Glossary collapsible */
+  details.glossary{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 18px;margin-bottom:18px}
+  details.glossary summary{cursor:pointer;font-weight:700;font-size:14.5px;color:var(--fg);list-style:none;display:flex;align-items:center;justify-content:space-between}
+  details.glossary summary::-webkit-details-marker{display:none}
+  details.glossary summary::after{content:"点击展开 ▾";font-size:12.5px;font-weight:500;color:var(--accent)}
+  details.glossary[open] summary::after{content:"收起 ▴"}
+  .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #eaeef2;font-size:13.5px}
+  .gitem{background:#fbfcfd;border:1px solid #eaeef2;border-radius:8px;padding:8px 11px}
+  .gitem b{color:#0550ae}
+
+  /* TOC */
+  .toc{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 18px;margin:0 0 22px;font-size:14px}
+  .toc b{display:block;margin-bottom:6px;font-size:13.5px;color:var(--muted)}
+  .toc a{display:inline-block;margin:2px 12px 2px 0;white-space:nowrap;font-weight:500}
+
+  /* Badges */
+  .badge{display:inline-block;font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;vertical-align:middle;margin-left:6px;line-height:1.6}
+  .b-core{background:var(--bad-bg);color:var(--bad)}
+  .b-common{background:var(--accent-bg);color:#0550ae}
+  .b-debug{background:var(--warn-bg);color:var(--warn)}
+  .b-moe{background:var(--purple-bg);color:var(--purple)}
+  .b-sft{background:var(--good-bg);color:var(--good)}
+
+  /* Section Headings */
+  h2{margin:40px 0 6px;font-size:21px;border-left:5px solid var(--accent);padding-left:11px;line-height:1.35}
+  .sec-intro{margin:0 0 14px;color:var(--muted);font-size:14px;padding-left:16px}
+
+  /* Metric Card */
+  .m{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;margin:14px 0;transition:opacity .15s}
+  .m.hidden,.metric-sec.hidden{display:none}
+  .m-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px}
+  .m h3{margin:0;font-size:17.5px;line-height:1.4}
+  .m .code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;color:var(--muted);background:#f3f4f6;padding:2px 7px;border-radius:5px;margin-left:6px;font-weight:500}
+  .m .plain{background:#f8fafc;border-left:3px solid #8c959f;padding:7px 12px;border-radius:0 6px 6px 0;margin:8px 0 12px;font-size:14.5px;color:var(--fg)}
+  .m .plain b{color:#24292f}
+  .m .grid{display:grid;grid-template-columns:1.15fr 1.2fr 1.05fr;gap:12px;font-size:13.8px}
+  .m .box{border-radius:8px;padding:11px 13px;border:1px solid #e6ebf1;background:#fbfcfd}
+  .m .box.why{background:#f5faff;border-color:#cfe4fc}
+  .m .box.watch{background:#fffdf7;border-color:#f2e2b8}
+  .m .box b.t{display:block;font-size:12.5px;letter-spacing:.3px;margin-bottom:5px}
+  .m .box.why b.t{color:#0550ae}
+  .m .box.how b.t{color:#3c4650}
+  .m .box.watch b.t{color:var(--warn)}
+  .f{display:block;text-align:center;font-family:Georgia,'Times New Roman',serif;font-size:15px;margin:6px 0 7px;padding:5px 8px;background:#fff;border:1px solid #e8edf2;border-radius:6px;color:#123a63}
+  .sym{font-size:12.5px;color:var(--muted);display:block;margin-bottom:6px}
+  .ok{color:var(--good);font-weight:600}
+  .al{color:var(--bad);font-weight:600}
+  .m code,.card code{background:#eff1f3;padding:1px 5px;border-radius:4px;font-size:12.8px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+
+  /* Tables & Generic Cards */
+  table{border-collapse:collapse;width:100%;font-size:13.8px;margin:8px 0}
+  th,td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f6f8fa;font-weight:600}
+  tr.hidden{display:none}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px 20px;margin:12px 0}
+  .note{font-size:13.5px;color:var(--muted)}
+  .tip{background:var(--good-bg);border:1px solid #aceebb;border-radius:8px;padding:10px 14px;font-size:13.8px;margin:10px 0}
+
+  /* Parallel mini table */
+  .pgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0 14px;font-size:13px}
+  .pitem{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 11px}
+  .pitem b{display:block;color:var(--accent);font-size:14px;margin-bottom:2px}
+
+  /* Calculators */
+  .calc-box{border:1px solid #e6ebf1;border-radius:9px;padding:14px 16px;margin:12px 0;background:#fbfcfd}
+  .calc-box h3{margin:0 0 3px;font-size:16px}
+  .calc-box .cdesc{font-size:13px;color:var(--muted);margin:0 0 10px}
+  .calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:8px 0}
+  .calc label{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
+  .calc input{width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:6px;font-size:14px;background:#fff}
+  .out{background:#fff;border:1px solid var(--border);border-radius:7px;padding:10px 13px;margin-top:8px;font-size:14px;line-height:1.65}
+
+  .backtop{position:fixed;right:20px;bottom:22px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:7px 14px;font-size:13px;color:var(--fg);box-shadow:0 3px 12px rgba(0,0,0,.08);text-decoration:none}
+  .backtop:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+  footer{margin-top:46px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
+
+  @media(max-width:900px){
+    .qmap{grid-template-columns:repeat(2,1fr)}
+    .pgrid{grid-template-columns:repeat(2,1fr)}
+    .m .grid{grid-template-columns:1fr}
+  }
+  @media(max-width:560px){
+    .qmap,.pgrid{grid-template-columns:1fr}
+  }
+  @media print{
+    body{background:#fff}
+    main{max-width:none;padding:10px}
+    .toc,.toolbar,.backtop{display:none}
+    .m,.card{break-inside:avoid}
+  }
+</style>
+</head>
+<body id="top">
+<main>
+
+  <!-- 顶部导读：面向新同学的全局心智模型 -->
+  <section class="hero">
+    <h1>大模型训练指标新手手册</h1>
+    <p class="sub">给刚接触大模型训练的同学：用大白话讲清楚每个监控指标<strong>是什么、为什么训练时必须看它、具体怎么算、数值长啥样才正常</strong>。</p>
+
+    <div class="hero-note">
+      <b>先别被几十个指标吓到！</b> 训练大模型就像<strong>开一趟长途高铁</strong>：你不需要每时每刻盯住机舱里的所有螺丝，只需要通过仪表盘回答下面 <strong>4 个问题</strong>。平时先盯住标有 <span class="badge b-core" style="margin:0 2px">新手必盯</span> 的 <b>6 个核心指标</b>，遇到曲线异常或掉速，再按 <a href="#playbook">第 9 节排查表</a> 顺藤摸瓜查其他指标就行。
+    </div>
+
+    <div class="qmap">
+      <div class="qcard">
+        <div class="qnum">问题 1 · 效果</div>
+        <div class="qtitle">模型到底学会了吗？</div>
+        <div class="qdesc">是在真理解规律，还是在死记硬背？考场实测真涨分了吗？</div>
+        <div class="qlinks"><a href="#loss">1 损失类 →</a><a href="#eval">8 评测 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">问题 2 · 稳定</div>
+        <div class="qtitle">训练走得稳不稳？</div>
+        <div class="qdesc">每步迈得合不合适？会不会突然跑偏、算爆（NaN）或震荡？</div>
+        <div class="qlinks"><a href="#grad">2 梯度 →</a><a href="#opt">3 优化器 →</a><a href="#stable">5 稳定性 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">问题 3 · 成本</div>
+        <div class="qtitle">卡跑得快吗、值吗？</div>
+        <div class="qdesc">昂贵的 GPU 是在拼命干活，还是在空等通信、差点显存爆炸？</div>
+        <div class="qlinks"><a href="#perf">4 吞吐效率 →</a><a href="#dist">6 分布式 →</a></div>
+      </div>
+      <div class="qcard">
+        <div class="qnum">问题 4 · 原料</div>
+        <div class="qtitle">喂进去的数据对吗？</div>
+        <div class="qdesc">算力有没有白烧在空白填充上？标签掩码和数据配比有没有配错？</div>
+        <div class="qlinks"><a href="#data">7 数据侧 →</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 视图筛选栏 -->
+  <div class="toolbar">
+    <div class="filter-btns">
+      <span style="color:var(--muted);font-weight:600">阅读模式：</span>
+      <button class="fbtn active" data-filter="all">显示全部指标（30）</button>
+      <button class="fbtn" data-filter="core">只看新手必盯（6）</button>
+      <button class="fbtn" data-filter="daily">日常常用（21）</button>
+    </div>
+    <div class="legend">
+      <span>标签含义：</span>
+      <span class="badge b-core">新手必盯</span>
+      <span class="badge b-common">日常进阶</span>
+      <span class="badge b-debug">排障体检</span>
+      <span class="badge b-moe">MoE 专属</span>
+      <span class="badge b-sft">SFT 常用</span>
+    </div>
+  </div>
+
+  <!-- 折叠术语速查：扫清阅读障碍 -->
+  <details class="glossary">
+    <summary>新手 1 分钟黑话速查（遇到 token / logits / GBS / OOM / ckpt / pp 不认识就点这里）</summary>
+    <div class="ggrid">
+      <div class="gitem"><b>token（词元）</b>：模型读写文本的最小积木块。中文一般 1~2 个字算 1 个 token，英文一般 1 个单词约 1~1.3 个 token。</div>
+      <div class="gitem"><b>step（步）</b>：模型看完一整批数据（一个 Global Batch）并更新一次参数，叫做走了一步。</div>
+      <div class="gitem"><b>logits（原始打分）</b>：模型最后一层给词表里每个词打出的原始分数（可正可负），还没变成概率。</div>
+      <div class="gitem"><b>Softmax</b>：把一组 logits 原始打分转成“加起来等于 100% 的概率分布”的函数，分数越高概率越大。</div>
+      <div class="gitem"><b>MBS / GBS / 梯度累积</b>：MBS 是单卡一次前向塞几条数据；攒几轮再更新叫梯度累积；GBS 是一次真正更新权重总共看的数据条数。</div>
+      <div class="gitem"><b>OOM（Out of Memory）</b>：显存爆了。只要训练中某一瞬间显存峰值超过单卡上限，程序就会直接崩溃退出。</div>
+      <div class="gitem"><b>ckpt（Checkpoint）</b>：训练中途保存的“存档文件”（包含模型权重、优化器状态等），练炸了可以读档回滚。</div>
+      <div class="gitem"><b>SFT（监督微调）</b>：用“问题 + 标准答案”的对话数据教模型按指令回答，通常只对回答部分算 loss。</div>
+      <div class="gitem"><b>MoE（混合专家模型）</b>：把一个大模型拆成多个“专家”小网络，每个 token 只挑其中少数几个专家计算，省算力。</div>
+      <div class="gitem"><b>pp（百分点）</b>：Percentage Point。准确率从 50% 涨到 53%，叫做涨了 <b>3pp</b>（不是相对涨了 3%）。</div>
+      <div class="gitem"><b>nat</b>：以自然常数 e 为底取对数（<code>ln</code>）时的信息量单位，交叉熵 loss 默认就是 nat/token。</div>
+      <div class="gitem"><b>bf16 / fp16 / fp32</b>：浮点数精度。fp32 最准但占 4 字节；bf16/fp16 占 2 字节更快，bf16 数值范围大不易溢出，fp16 容易上溢变 Inf。</div>
+    </div>
+  </details>
+
+  <!-- 目录 -->
+  <div class="toc"><b>快速跳转目录</b>
+    <a href="#overview">0 一页总表</a>
+    <a href="#loss">1 损失类（学得准不准）</a>
+    <a href="#grad">2 梯度类（迈步稳不稳）</a>
+    <a href="#opt">3 优化器类（怎么调步伐）</a>
+    <a href="#perf">4 吞吐与效率（跑得快不快）</a>
+    <a href="#stable">5 稳定性（会不会练炸）</a>
+    <a href="#dist">6 分布式（多卡协作）</a>
+    <a href="#data">7 数据侧（喂料对不对）</a>
+    <a href="#eval">8 评测（真本事检验）</a>
+    <a href="#playbook">9 异常排查表</a>
+    <a href="#log">10 日志记录清单</a>
+    <a href="#calc">11 交互计算器</a>
+  </div>
+
+  <!-- 0 一页总表 -->
+  <h2 id="overview">0 一页总表（点击指标直达详解）</h2>
+  <p class="sec-intro">把最常出现在监控看板上的代表性指标浓缩在一张表里，方便每天巡检时一眼核对。</p>
+  <div class="card">
+    <table>
+      <tr>
+        <th style="width:20%">指标（点击跳转）</th>
+        <th style="width:11%">优先级</th>
+        <th style="width:29%">训练时用它回答什么问题</th>
+        <th>常见正常范围 / 该警觉的信号</th>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-train-loss"><b>train loss</b></a><br><span class="note">训练损失（nat/token）</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>模型在训练数据上猜下一个词猜得准不准？</td>
+        <td>应整体平滑下降；突然扎出 &gt; 0.5 的尖峰或几万步不动要立刻查</td>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-val-loss"><b>val loss</b></a><br><span class="note">验证损失（nat/token）</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>模型是真学会了，还是在死记硬背（过拟合）？</td>
+        <td>应和 train loss 同向下降；train 降、val 反升 = 过拟合或数据分布不匹配</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-ppl"><b>perplexity (ppl)</b></a><br><span class="note">困惑度</span></td>
+        <td><span class="badge b-common">日常进阶</span></td>
+        <td>模型平均在多少个候选词之间犹豫？</td>
+        <td><code>exp(loss)</code>；如 loss 2.0 → 约 7.4 个候选词（不同词表不能直接比）</td>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-grad-norm"><b>grad_norm</b></a><br><span class="note">梯度范数</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>这一步更新的“冲动”有多猛？有没有异常冲击？</td>
+        <td>通常稳在 0.1~2；比近期均值突然飙高 3~10 倍是最早的报警信号</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-update-ratio"><b>update_ratio</b></a><br><span class="note">参数更新比例 / optim/update_param_ratio</span></td>
+        <td><span class="badge b-common">日常进阶</span></td>
+        <td>这一步把模型参数改了百分之几？lr 合不合适？</td>
+        <td>经验约 10<sup>-3</sup>（0.1% 左右）；长期 &gt; 10<sup>-2</sup>（1%）极易发散</td>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-lr"><b>lr</b></a><br><span class="note">学习率</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>当前步子迈得多大？调度曲线对不对？</td>
+        <td>应严格按预热（warmup）→ 衰减（cosine/WSD）走，防止配置写错</td>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-tps"><b>tokens/s</b></a><br><span class="note">吞吐速度</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>训练跑得快不快？算力预算按时花得完吗？</td>
+        <td>和自己基线比，骤降 10% 以上就要查数据加载卡顿或网络通信</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-mfu"><b>MFU / tflops/device</b></a><br><span class="note">算力利用率（%）/ 单卡实测算力</span></td>
+        <td><span class="badge b-common">日常进阶</span></td>
+        <td>昂贵的 GPU 算力真正用上了几成、单卡跑出多少 TFLOPS？</td>
+        <td>密集模型 MFU 35%~50% 属良好；长期 &lt; 30% 查并行配置或 batch</td>
+      </tr>
+      <tr data-tier="core">
+        <td><a href="#m-mem"><b>显存峰值</b></a><br><span class="note">mem_peak（GB）</span></td>
+        <td><span class="badge b-core">新手必盯</span></td>
+        <td>离显存爆炸（OOM）还差多少安全垫？</td>
+        <td>单卡峰值应留 5%~10% 余量；若随步数缓慢爬升要查显存泄漏</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-loss-scale"><b>loss-scale</b></a><br><span class="note">动态损失缩放倍数</span></td>
+        <td><span class="badge b-debug">排障体检</span></td>
+        <td>混合精度下有没有频繁触发梯度上溢？</td>
+        <td>bf16 应恒为 1.0；fp16 若一路连续腰斩（跌向 1）= 频繁溢出快炸了</td>
+      </tr>
+      <tr data-tier="other">
+        <td><a href="#m-massive-act"><b>massive_act</b></a><br><span class="note">单通道巨幅激活比（channel_max_ratio）</span></td>
+        <td><span class="badge b-debug">排障体检</span></td>
+        <td>有没有 1~2 个通道极端冒尖，埋下量化/数值崩盘隐患？</td>
+        <td>随步数持续暴涨或突然翻倍 → 深层数值不稳或量化掉点前兆</td>
+      </tr>
+      <tr data-tier="other">
+        <td><a href="#m-ep"><b>EP 负载 / 专家健康</b></a><br><span class="note">ep_max_over_mean / expert_norm_min</span></td>
+        <td><span class="badge b-moe">MoE 专属</span></td>
+        <td>专家忙闲均不均？有没有冷门专家被“饿死萎缩”？</td>
+        <td>负载比 &gt; 1.5 调均衡；<a href="#m-moe-health">expert_norm_min</a> 趋近 0 = 死亡专家</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-pack"><b>packing 利用率</b></a><br><span class="note">有效槽位比（%）</span></td>
+        <td><span class="badge b-common">日常进阶</span></td>
+        <td>一条序列里有多少算力被空白 padding 浪费了？</td>
+        <td>&gt; 95% 算优秀；&lt; 80% 相当于两成以上 GPU 算力在算空白</td>
+      </tr>
+      <tr data-tier="daily">
+        <td><a href="#m-passk"><b>pass@k / avg@k</b></a><br><span class="note">评测通过率（%）</span></td>
+        <td><span class="badge b-common">日常进阶</span></td>
+        <td>放到真实题目里，模型到底能不能稳定做对？</td>
+        <td>两者一起看，且必须配 <a href="#m-ci">置信区间</a> 判断涨分是不是随机噪声</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ==================== 1 损失类 ==================== -->
+  <section class="metric-sec">
+  <h2 id="loss">1 损失类：模型到底学没学进去？</h2>
+  <p class="sec-intro">语言模型训练的本质就是做海量“完形填空”——给定前面的词，猜下一个词。损失（Loss）衡量的就是“猜得离正确答案有多远”：越低越好。</p>
+
+  <div class="m" id="m-train-loss" data-tier="core">
+    <div class="m-head">
+      <h3>train loss（训练损失）<span class="code">loss</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>模型在“平时练习题”上的平均扣分。如果正确答案它猜对了 99% 的把握，几乎不扣分；如果它只给了 1% 的概率，就会被狠狠扣分。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        这是训练最直接的“成绩单”，也是反向传播求梯度的唯一源头。<br>
+        <b>不看会怎样：</b>你根本不知道模型是在学东西、还是原地踏步、还是已经训崩了。每次调学习率、换数据、改结构，第一眼都要看 train loss 下降得顺不顺、最终能不能压得更低。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">loss = −(1/T) Σ ln p(y<sub>t</sub> | y<sub>&lt;t</sub>)</span>
+        <span class="sym">T = 参与计分的 token 总数；p(y<sub>t</sub>|y<sub>&lt;t</sub>) = 给定上文，模型给“真实下一个词”打的概率；ln 为自然对数。</span>
+        例：一句话 3 个词，模型给正确答案的概率分别是 0.8、0.5、0.2。<br>
+        取 ln 得 −0.223、−0.693、−1.609，求平均并取负得 <b>0.842</b>。（若全猜对概率=1，loss=0；越不敢确定，loss 越大）
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>开训前几百步快速下降，随后平滑缓降（对数坐标下接近直线）。<br>
+        <span class="al">异常：</span>① 突然往上扎大尖峰（单步涨 &gt; 0.5 且不回落）；② 几千上万步纹丝不动（平台期）；③ 掉头一路上升。遇到先查 <a href="#m-grad-norm">grad_norm</a> 和 <a href="#playbook">排查表</a>。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-val-loss" data-tier="core">
+    <div class="m-head">
+      <h3>val loss（验证损失）<span class="code">eval/loss</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>把一部分题提前藏起来不让模型练，每隔一段时间拿出来做“模拟考”的平均扣分。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        train loss 低只说明“平时刷过的题会做了”，但模型可能只是靠海量参数把答案<strong>死记硬背</strong>了下来（过拟合），换道新题照样抓瞎。<br>
+        <b>核心作用：</b>val loss 是判断“该继续训、还是该早停（early stop）”以及对比两版数据配方谁泛化更好的核心标尺。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        公式与 train loss 完全相同，只是换用不参与训练的留出数据（常见占总语料 0.5%~2%），且不更新权重。<br>
+        例：第 1 万步 train 1.20 / val 1.35（差距 0.15）；到第 1.5 万步变成 train 1.10 / val 1.48（差距扩大到 0.38）→ 典型<b>过拟合</b>，继续训反而在变差。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>val loss 略高于 train loss，两者步调一致一起下降。<br>
+        <span class="al">异常：</span>① train 降、val 升（过拟合）；② val 反而比 train 低很多（说明验证集太简单，或者验证集混进了训练集发生了<strong>数据泄漏</strong>）；③ val 曲线上下乱跳（验证集太小，抽样噪声大）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-ppl" data-tier="daily">
+    <div class="m-head">
+      <h3>perplexity（困惑度）<span class="code">ppl</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>把抽象的 loss 翻译成大白话——“模型每次猜下一个词时，相当于在多少个等概率候选词里犯迷糊”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        听到“loss 从 2.0 降到 1.8”，新同学往往没感觉：“才降了 0.2 算多吗？”换算成 ppl 后，是从 <b>7.39 降到 6.05</b>——候选范围缩小了近五分之一！<br>
+        <b>注意：</b>它和 loss 是一一对应的，不提供新信息，纯粹是为了让人类更有直觉、方便写汇报和直觉评估。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">ppl = e<sup>loss</sup> = exp(loss)</span>
+        <span class="sym">e ≈ 2.71828。</span>
+        例：词表有 50,000 个词，刚初始化瞎猜时 ppl ≈ 50,000（loss ≈ 10.8）；训练到 loss = 2.0 时，ppl = <b>7.39</b>，代表模型能把 5 万个候选词精准缩小到约 7 个。可用 <a href="#calc">第 11 节计算器</a> 换算。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>越接近 1 说明预测越笃定。<br>
+        <span class="al">避坑提醒：</span>① <b>不同分词器（tokenizer）的 ppl 不能直接比</b>（词表越大、每个 token 越长，单个 token 越难猜）；② ppl 低只说明“像语料”，不等于对话好、逻辑强。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-zloss" data-tier="other">
+    <div class="m-head">
+      <h3>z-loss（Softmax 锚定惩罚）<span class="code">z_loss</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>给模型输出层的原始打分（logits）拴一根“橡皮筋”，不让它集体漂移到特别大或特别小的危险区，防止算着算着数值爆炸。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        Softmax 有个隐藏毛病：原始打分 <code>[1, 2]</code> 和 <code>[101, 102]</code> 算出的概率完全一样，但 <code>e<sup>102</sup></code> 会直接把半精度浮点数算溢出（变 Inf/NaN）！<br>
+        大模型训久了 logits 很容易越漂越大，加上 z-loss 就是为了<strong>保稳不炸</strong>（它本身不直接提升模型智力）。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">z_loss = α · (ln Z)<sup>2</sup>，其中 Z = Σ<sub>i</sub> e<sup>logit<sub>i</sub></sup></span>
+        <span class="sym">ln Z 是 Softmax 分母的对数；系数 α 常取 10<sup>-4</sup>。</span>
+        例：某步 logits 整体漂大导致 ln Z = 5，惩罚项 = 10<sup>-4</sup> × 25 = <b>0.0025</b>，加进总 loss 把 ln Z 往 0 拽。正常训练 ln Z 接近 0，惩罚项 &lt; 10<sup>-5</sup>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>长期维持在极小值（如 &lt; 10<sup>-4</sup>），几乎不影响主 loss。<br>
+        <span class="al">异常：</span>z-loss 持续爬升或 &gt; 0.01，说明 logits 尺度正在失控膨胀，赶紧配合看 <a href="#m-act">logits_max</a> 和学习率。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 2 梯度类 ==================== -->
+  <section class="metric-sec">
+  <h2 id="grad">2 梯度类：模型这一步迈得稳不稳？</h2>
+  <p class="sec-intro">如果把训练比作蒙着眼睛往山谷最低点走，梯度就是脚下的坡度。Loss 是事后的“海拔高度”，而梯度是当下的“方向盘抖动”——问题还没在 loss 上爆发前，梯度往往最先报警。</p>
+
+  <div class="m" id="m-grad-norm" data-tier="core">
+    <div class="m-head">
+      <h3>grad_norm（梯度范数）<span class="code">grad_norm</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>把整个模型所有参数的梯度拼成一根大箭头，量它的总长度——代表模型这一步“想改权重的冲动有多强烈”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        它是整个训练过程<strong>最灵敏的早期警报器</strong>！<br>
+        loss 往往要滞后几十步才看出不对劲，而一旦遇到脏数据、学习率过高、数值溢出、或者分布式通信算错了，grad_norm <strong>当步就会突然冲天或归零</strong>。老手盯训练，第一看 loss，第二就看 grad_norm。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">‖g‖₂ = √(Σ<sub>i</sub> g<sub>i</sub>²)</span>
+        <span class="sym">g<sub>i</sub> = 第 i 个参数的梯度（就像高维勾股定理求总斜边长）。</span>
+        例：两个参数的梯度分别是 3 和 4 → √(9 + 16) = <b>5</b>。<br>
+        同理，7 层网络每层梯度范数都是 1.2，则全局总范数 = √(7 × 1.2²) = 1.2 × √7 ≈ <b>3.17</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>前期略高，进入平稳期后通常稳在 0.1~2.0 的窄带内小幅波动。<br>
+        <span class="al">异常：</span>① 单步突然飙高 5~10 倍（大概率撞到脏样本或数值抖动）；② 长期跌到接近 0（梯度消失或数据被全 mask）；③ 呈固定周期出尖刺（数据没打乱或某份坏数据循环出现）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-clip" data-tier="daily">
+    <div class="m-head">
+      <h3>梯度裁剪缩放比<span class="code">clip_scale</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>防止某一步“步子迈太大把模型扯崩”，训练都会设一个梯度上限（比如 1.0），超了就强行按比例压回来。这个数告诉你“刹车踩了有多狠”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        很多新手只记录“裁剪之后的 grad_norm”，结果看板上永远是一条等于 1.0 的直线，以为风平浪静——其实就像只看限速牌写着 120，却不知道司机刚才差点开到 300！<br>
+        记录 <code>clip_scale</code>（或裁剪前的原始 norm），才知道模型到底是在轻松巡航，还是<strong>每一步都在猛踩刹车</strong>。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">scale = min(1, c / ‖g‖₂)</span>
+        <span class="sym">c = 裁剪阈值（常设 1.0）；‖g‖₂ = 裁剪前的原始梯度范数。</span>
+        例：阈值 c = 1.0，某步原始梯度飙到 5.0 → scale = 1.0 / 5.0 = <b>0.2</b>，所有梯度被压缩成原来的 20%。如果原始梯度只有 0.6，则 scale = <b>1.0</b>（没触发刹车）。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>大部分步骤等于 1.0，偶尔遇到难样本降到 0.5 左右完全正常。<br>
+        <span class="al">异常：</span>连续几百步都 &lt; 1（一直在踩死刹车），说明学习率偏大、裁剪阈值设得过紧，或这批数据质量很差。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-update-ratio" data-tier="daily">
+    <div class="m-head">
+      <h3>参数更新比例<span class="code">update_ratio / optim/update_param_ratio</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>这一步把模型原来的权重“改掉了百分之几”。就像你有 100 万存款，每天花 1000 块（0.1%）很稳健，但一天花掉 20 万（20%）肯定要出事。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        不同大小、不同结构的模型，学习率绝对值没法直接抄（1B 模型用 <code>3e-4</code> 很稳，70B 模型用 <code>3e-4</code> 可能直接炸）。<br>
+        而 <code>update_ratio</code> 衡量的是<strong>相对改动幅度</strong>，跨模型可比！它是判断“我设的学习率到底大不大、模型学没学动”最科学的依据。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">ratio = ‖θ<sub>t+1</sub> − θ<sub>t</sub>‖₂ / ‖θ<sub>t</sub>‖₂</span>
+        <span class="sym">分子是参数这一步的真实改变量长度；分母是当前参数自身的长度。</span>
+        例：AdamW 下每个参数每步改动约等于 lr。若 lr = 1e-4，权重均方根尺度（RMS）约 0.02 → ratio ≈ 1e-4 / 0.02 = <b>5e-3（0.5%）</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>经验上落在 <b>10<sup>-3</sup>（0.1%）量级</b>最舒服。<br>
+        <span class="al">异常：</span>持续 &gt; 10<sup>-2</sup>（每步改动超 1%）是发散前兆，需降 lr；长期 &lt; 10<sup>-4</sup> 则说明步子太小、学不动。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-gns" data-tier="other">
+    <div class="m-head">
+      <h3>梯度噪声尺度<span class="code">grad_noise_scale</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>就像做民意调查——只问 5 个人误差很大（噪声大），问 1000 人很准，但问 10 万人跟问 1000 人差不多准、纯属白花调研费。它帮你算出“刚好划算的抽样人数”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        决定 <strong>Global Batch Size（GBS）该开多大</strong>。<br>
+        当 GBS 小于这个“临界值”时，加 batch 能显著降噪、加快收敛；一旦远超临界值，再加 batch 几乎不提速，只是白白烧卡（算力边际收益断崖下跌）。大规模扩卡前必看。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">B<sub>simple</sub> ≈ tr(Σ) / ‖G‖²</span>
+        <span class="sym">tr(Σ) = 单样本梯度的方差总和（噪声）；‖G‖² = 真实平均梯度的平方（信号）。</span>
+        工程上用“一大一小”两个 batch 的梯度统计量即可反推估算。例：估出临界 batch 为 2M tokens，那么开 2M 很香，开到 8M 就浪费大半算力。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">规律：</span>训练初期模型什么都不懂、方向明确，临界 batch 较小；越到后期梯度越精细、噪声占比上升，临界 batch 会逐渐变大，因此大厂常在训练中后期适当增大 batch。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 3 优化器类 ==================== -->
+  <section class="metric-sec">
+  <h2 id="opt">3 优化器类：方向盘和油门配得对不对？</h2>
+  <p class="sec-intro">算出梯度后，不是直接往权重上加减，而是由优化器（如 AdamW）结合学习率、历史惯性和权重衰减来决定最终怎么更新参数。</p>
+
+  <div class="m" id="m-lr" data-tier="core">
+    <div class="m-head">
+      <h3>learning rate（学习率）<span class="code">lr</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>油门踏板深度。刚起步时先轻踩油门慢慢加速（warmup），跑顺了全速巡航，快到终点再慢慢收油门精调（decay）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        lr 是所有超参里<strong>影响最大的一个</strong>，而且续训、改总步数时极易配错（比如续训忘了恢复 lr 进度，一上来又重新 warmup 或直接掉到 0）。<br>
+        训练时把 lr 曲线画出来，能一眼核实：① 预热有没有生效；② 衰减节奏对不对；③ loss 抖动是不是正好发生在峰值 lr 那一段。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">warmup: lr = peak × (step / W)<br>cosine: lr = min + (peak−min) × (1+cos(π·进度))/2</span>
+        <span class="sym">peak = 峰值学习率；W = 预热步数；min = 最低学习率（常为 peak 的 10%）。</span>
+        例：peak = 3e-4、warmup 2000 步，第 1000 步时 lr 应正好是 <b>1.5e-4</b>。预热是为了等 Adam 的统计量先攒稳，避免开局乱飞。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>先线性上升到峰值，再按 Cosine 或 WSD（稳态+末段快速退火）平滑下降。<br>
+        <span class="al">异常：</span>① warmup 刚结束 loss 就狂抖 → peak 设高了；② 衰减到谷底了 loss 还在猛降 → 训练步数不够或 min lr 降太早。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-adam" data-tier="other">
+    <div class="m-head">
+      <h3>Adam 状态量（一阶矩 / 二阶矩）<span class="code">exp_avg, exp_avg_sq</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>Adam 优化器给每个参数配的两个记事本：<code>m</code> 记“最近一直往哪边走”（惯性），<code>v</code> 记“这条路平时颠不颠”（颠簸就自动减速，平坦就适当加速）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        平时不需要每步盯，但遇到<strong>“模型死活学不动”或“某些层悄悄坏掉了”</strong>时，翻看各层 <code>m</code> 和 <code>v</code> 的范数能直接抓出元凶——比如某层不小心被冻结、或者计算图断开了，它的 <code>v</code> 就会一直是 0。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">m ← β₁m + (1−β₁)g　　v ← β₂v + (1−β₂)g²<br>θ ← θ − η · m̂ / (√v̂ + ε)</span>
+        <span class="sym">常取 β₁=0.9、β₂=0.95~0.999、ε=1e-8；m̂、v̂ 为前期偏差修正值。</span>
+        例：若梯度 g 恒为 1，稳定后 m ≈ 1、√v ≈ 1，实际步长 ≈ η；若某参数梯度总是 100，√v 也变成 100，一相除步长依然约等于 η，天然防爆。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>各层 <code>m</code>、<code>v</code> 范数分布平稳、量级相近。<br>
+        <span class="al">异常：</span>某层 <code>v</code> 长期接近 0 → 该层没收到有效梯度（查冻结/断图）；某层 <code>v</code> 突然暴涨 → 对应局部梯度爆炸。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-wd" data-tier="daily">
+    <div class="m-head">
+      <h3>weight decay 与权重范数<span class="code">weight_decay, ‖θ‖</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>权重范数是模型参数的“体型大小”，weight decay 则是每步把所有参数轻轻往 0 拽一点的“控体重机制”，不让模型为了迎合个别怪样本把权重撑得特别大。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        如果模型为了死记硬背训练数据，权重会像气球一样越吹越大——不仅容易过拟合，还会导致后面的激活值和 logits 越算越大，最终引发数值崩溃。<br>
+        盯住权重范数曲线，能比 val loss 更早发现“参数开始膨胀失控”的苗头。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">θ ← θ − η · (ĝ<sub>adam</sub> + λθ)</span>
+        <span class="sym">λ = weight_decay 系数（预训练常取 0.1，SFT 常取 0.01~0.1）；偏置项和 LayerNorm 参数一般不加 decay。</span>
+        例：若观察到参数范数 ‖θ‖ 从 12 一路飙到 30，同时 val loss 开始抬头，就是典型的“权重膨胀 + 过拟合”，可适当增大 λ 或检查数据重复。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>开训后小幅调整，随后趋于平稳或缓慢变化。<br>
+        <span class="al">异常：</span>整体范数单调猛涨不封顶；或某一个模块（如 LM Head / 某层 MLP）范数比同级大出一个数量级（查初始化或漏设 weight decay）。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 4 吞吐与效率 ==================== -->
+  <section class="metric-sec">
+  <h2 id="perf">4 吞吐与效率：GPU 跑得快吗、算力有没有浪费？</h2>
+  <p class="sec-intro">大模型训练极其烧钱。这组指标专门帮你算经济账：每秒能吃掉多少 token、GPU 真正干活的时间占几成、以及离显存爆炸（OOM）还有多远。</p>
+
+  <div class="m" id="m-tps" data-tier="core">
+    <div class="m-head">
+      <h3>tokens per second（吞吐速度）<span class="code">tokens/s</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>训练的“车速表”——每秒钟喂给模型学完了多少个 token。直接决定你这批数据要训 3 天还是 10 天。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        <strong>训练总成本 = 总 token 数 ÷ 吞吐 × 集群每小时单价。</strong><br>
+        开训后第一件事就是核对吞吐是否达标；运行中如果突然掉速 20% 却没人发现，一晚上就会白白多烧掉几万块算力。它也是发现数据 IO 卡顿、坏卡拖慢全集群的最直观入口。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">总 tokens/s = (GBS × seq_len) / step_time</span>
+        <span class="sym">单卡吞吐 = 总 tokens/s ÷ GPU 总数。对比前一定先对齐口径（总吞吐 vs 单卡吞吐）！</span>
+        例：GBS 512 条、每条长 8192 token，单步耗时 20 秒 → 每步处理 4.19M tokens → <b>210K tokens/s</b>。若共 64 卡，则单卡约 <b>3,277 tokens/s/GPU</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>应紧贴历史同配置基线，呈一条很稳的水平线。<br>
+        <span class="al">异常：</span>① 隔几步掉到接近 0 再恢复（数据加载 / 读盘卡住了）；② 整体突然掉 10% 以上（某节点网卡异常、GPU 过热降频、或存 ckpt 阻塞了训练）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-mfu" data-tier="daily">
+    <div class="m-head">
+      <h3>MFU 与单卡实测算力<span class="code">MFU / throughput/tflops/device</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b><code>throughput/tflops/device</code> 是单张 GPU 实际跑出来的“真实马力”（每秒万亿次浮点运算），它除以硬件理论峰值就是 <b>MFU</b>（“100 匹超跑实际发挥出了几成马力”）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        单看 <code>tokens/s</code> 没法跨模型、跨序列长度、跨机型对比（长序列 Attention 计算量变大，token/s 自然变低但不代表 GPU 变慢）。<br>
+        <code>tflops/device</code> 直接反映每卡真实算力且不怕填错峰值；换算成 MFU 后，从 42% 掉到 25% 就意味着<strong>四成算力在空转</strong>，必须查并行配置或算子瓶颈！
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">tflops/device ≈ (6 · N · tokens/s) / 卡数<br>MFU = (tflops/device) / 单卡理论峰值</span>
+        <span class="sym">为什么是 6N？每个 token 前向计算约需 2N 次浮点运算，反向求梯度约 4N，合计约 <b>6N</b>（长序列需另加 Attention 项）。</span>
+        例：7B 模型、200K tokens/s、64 张 A100（bf16 峰值 312 TFLOPS/卡）：<br>
+        单卡算力 = 6×7e9×2e5 ÷ 64 = <b>131.3 TFLOPS/device</b> → MFU = 131.3 / 312 = <b>42.1%</b>。可用 <a href="#calc">计算器</a> 验算。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>密集（Dense）模型 MFU 做到 <b>35%~50%</b> 属健康良好（H100 常见 350~500 TFLOPS/device）；曲线应平稳如水平线。<br>
+        <span class="al">异常：</span>密集模型长期 &lt; 30%，或 <code>tflops/device</code> 相对基线骤降 10%+，优先查 batch 太小、通信占比过高、慢卡或没开 FlashAttention。MoE 需按激活参数口径评估。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-bubble" data-tier="daily">
+    <div class="m-head">
+      <h3>单步耗时与流水线气泡比<span class="code">step_time, bubble</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>工厂流水线刚开机和快下班时，前面工位在干活，后面工位只能干坐着等零件传过来——这段“不得不空等的时间比例”就叫流水线气泡（bubble）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        大模型放不进单机时会做流水线并行（PP，把网络层切段分到不同机器）。<br>
+        如果每个大 batch 切出来的 micro-batch 数 <code>m</code> 太少，机器大半时间都在“等上游、等下游”，加再多卡也跑不快。看气泡比直接指导你<strong>该把 micro-batch 拆多细</strong>。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">bubble ≈ (p − 1) / (m + p − 1)</span>
+        <span class="sym">p = 流水线切分的段数（PP 度数）；m = 每个 step 里的 micro-batch 个数（即梯度累积步数）。</span>
+        例：PP 切 8 段（p=8），拆 32 个 micro-batch（m=32）→ 7 / 39 ≈ <b>17.9%</b> 的时间在空转。<br>
+        把 m 翻倍到 64 → 7 / 71 ≈ <b>9.9%</b>，空转直接砍半！
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>气泡比控制在 <b>&lt; 10%~15%</b> 较理想（一般要求 m ≥ 4p）；step_time 非常稳定。<br>
+        <span class="al">异常：</span>气泡 &gt; 20%（要么加 m，要么用交错流水线 1F1B-Interleaved）；step_time 忽快忽慢（查某张慢卡、网络抖动或数据长度极不均匀）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-mem" data-tier="core">
+    <div class="m-head">
+      <h3>显存峰值<span class="code">mem_allocated_peak</span></h3>
+      <span class="badge b-core">新手必盯</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>单张 GPU 显存条在一步训练里“冲到的最高水位”。显存里主要住着 4 位房客：<b>模型权重、梯度、优化器状态、前向中间激活值</b>。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        程序崩溃（OOM）看的从来不是“平均显存”，而是<strong>那一瞬间的最高峰值</strong>！<br>
+        很多时候前 100 步好好的，第 101 步突然来了一条超长样本或者刚好跑评测，峰值多涨了 2GB 就直接崩盘。看峰值既能帮你留出安全水位，也决定能不能加大 batch 或关掉重计算来提速。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">静态显存 ≈ 16 字节 × 参数量 N（混合精度 AdamW）</span>
+        <span class="sym">16B = bf16权重(2) + bf16梯度(2) + fp32主权重(4) + Adam m(4) + Adam v(4)。另加随序列长度增长的“中间激活值”。</span>
+        例：一个 7B 模型，光 bf16 权重是 14GB，但训起来静态状态要占 7×16 = <b>112 GB</b>，单张 80G GPU 放不下，必须配合 ZeRO/FSDP 或模型并行切分。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>80GB 卡峰值稳在 68~74GB（留出 <b>5%~10% 安全余量</b>），且长期保持水平。<br>
+        <span class="al">异常：</span>① 离上限不到 5%（随时 OOM，可开激活重计算 activation checkpointing）；② 峰值随步数缓慢爬升（典型显存碎片或 Python 变量引用泄漏）。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 5 稳定性 ==================== -->
+  <section class="metric-sec">
+  <h2 id="stable">5 稳定性：训练的“心电图”，提前防炸防污染</h2>
+  <p class="sec-intro">大模型一训就是几周，中途一旦数值算炸（NaN）或被脏数据带偏，几天的算力就打水漂。这组指标就是专门盯紧隐患、第一时间止损的。</p>
+
+  <div class="m" id="m-spike" data-tier="daily">
+    <div class="m-head">
+      <h3>loss spike（毛刺）与跳过步<span class="code">spike, skipped_steps</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>loss 曲线像心电图一样突然扎出一个尖刺；为了不被坏数据带沟里，框架往往会主动丢弃这一步更新，记为“跳过 1 步”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        语料里难免混进乱码、几万个重复字符或极怪的样本。一步糟糕的梯度可能把前几千步辛苦学好的权重直接打乱，之后再也恢复不到原来的低 loss。<br>
+        盯住 spike 频率和跳过次数，能帮你决定<strong>是继续跑、还是立刻停训回滚存档并揪出坏数据</strong>。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        常见判定规则：当前步 loss &gt; 最近 1000 步中位数的 1.5 倍，或单步暴涨 &gt; 0.5（常配合 grad_norm 阈值触发跳过）。<br>
+        例：跑 10 万步累计跳过 10~20 次完全正常；但如果<strong>一小时内连跳 20 次</strong>，肯定不是偶发脏样本，而是系统性出问题了。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>极少发生；偶发一次小尖峰后，几步之内自然落回原来的下降轨道。<br>
+        <span class="al">异常：</span>① 尖峰后 loss 再也回不去（立刻读档回滚 ckpt + 排查该步 batch 数据）；② 尖峰老是集中在某一个数据源（按 source 追责清洗）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-nan" data-tier="daily">
+    <div class="m-head">
+      <h3>NaN / Inf 计数<span class="code">nan_count</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>算术彻底算崩了——出现 <code>NaN</code>（非数字，如 0÷0）或 <code>Inf</code>（无穷大，超出精度上限）。就像一滴墨水掉进整缸清水，污染极强。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        只要有一个权重变成 NaN，下一轮矩阵乘法就会把整层参数全传染成 NaN，整个模型瞬间报废。<br>
+        训练框架必须对 loss 和梯度实时做有限性检查，一旦发现 NaN/Inf 立即拦截本步更新并报警，绝不能让脏梯度写进参数里！
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        每步对 loss、grad_norm 以及抽样层输出执行 <code>torch.isfinite().all()</code>，只要有一处为 False 就计数 +1 并丢弃本步更新。<br>
+        例：第 3200 步 grad_norm 报 <code>inf</code> → 框架自动跳过；若 3201~3205 连续报错 → 回滚到 3100 步 ckpt 降 lr 或查数据。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>全程为 <b>0</b>（fp16 动态 loss scaling 下开局偶发几次跳过属正常机制，bf16 下应几乎为 0）。<br>
+        <span class="al">异常：</span>连续出现 NaN/Inf → 查是否误用 fp16 导致上溢、学习率过大、空样本导致除以 0、或某处 <code>log(0)</code>。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-loss-scale" data-tier="daily">
+    <div class="m-head">
+      <h3>loss-scale（混合精度动态损失缩放）<span class="code">loss-scale</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>主要给 <code>fp16</code> 训练配的“梯度放大镜倍数”——把太小快变成 0 的梯度先放大几万倍算，算完再除回去；一旦放大过头溢出了，就自动把倍数减半。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        它是混合精度训练稳定性的<strong>“气压计”</strong>：<br>
+        ① <b>fp16 场景</b>：fp16 表示极小数能力差，小梯度容易下溢变 0（学不动），所以必须靠动态放大保护；如果 <code>loss-scale</code> 不停腰斩，说明训练一直在频繁触发上溢、跳过更新；<br>
+        ② <b>bf16 场景</b>：bf16 动态范围够大通常无需缩放，看它是不是恒等于 <code>1.0</code> 能一眼核实有没有误配成 fp16。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 动态调整规则</b>
+        <span class="f">反向前：loss<sub>scaled</sub> = loss × S　｜　更新前：g = g<sub>scaled</sub> / S</span>
+        <span class="sym">S 即 <code>loss-scale</code>（fp16 初始常设为 2<sup>16</sup> = 65536 或更大）。</span>
+        例：若本步出现梯度 <code>Inf/NaN</code> → <b>跳过本步更新</b>，且 <code>S ← S / 2</code>（如 65536 → 32768）；若连续 2000 步零溢出 → 尝试 <code>S ← S × 2</code> 调回。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>bf16 训练应是恒等于 <b>1.0</b> 的直线；fp16 训练在开局几次微调后稳在较高 2 的幂次（如 4096~65536）小幅锯齿波动。<br>
+        <span class="al">异常：</span>fp16 下 <code>loss-scale</code> 一路断崖式连续腰斩、跌到个位数甚至 <b>1</b> → 频繁溢出、训练濒临崩盘，立刻降 lr、查坏样本或切 bf16。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-act" data-tier="other">
+    <div class="m-head">
+      <h3>激活范数与 logits 尺度<span class="code">act_norm, logits_max</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>激活范数就像“传话游戏”每一棒的声音分贝，logits_max 是最后一棒喊出的最大音量——声音越传越大，迟早把喇叭震破（数值爆炸）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        这是<strong>“病因级”深度体检指标</strong>。很多训练跑着跑着突然在第 5 万步莫名其妙炸掉，其实早在第 2 万步时，深层激活值就已经一层比一层放大了。<br>
+        如果你在改模型架构（换 Norm、改初始化、扩深度），盯住每层激活范数能提前几万步排雷。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">act_norm<sub>ℓ</sub> = mean<sub>tokens</sub> ‖h<sub>ℓ</sub>‖₂</span>
+        <span class="sym">h<sub>ℓ</sub> = 第 ℓ 层 Transformer 的输出隐藏向量；logits_max = 输出层最大绝对值。</span>
+        例：第 1 层激活范数是 12.3，到第 12 层涨到了 210，说明每过一层都被放大了约 1.3 倍——必须查残差缩放、LayerNorm/RMSNorm 或初始化！
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>各层激活范数平缓增长且量级一致；logits_max 稳定在十几以内。<br>
+        <span class="al">异常：</span>① 激活范数随层数指数级飙升（深层比浅层大 2 个数量级以上）；② logits_max 持续 &gt; 30（Softmax 易饱和、fp16 极易溢出，可加 <a href="#m-zloss">z-loss</a>）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-massive-act" data-tier="other">
+    <div class="m-head">
+      <h3>巨幅激活通道比（Massive Activation）<span class="code">massive_act/layer_*/channel_max_ratio</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>整层 <code>act_norm</code> 的“显微镜升级版”——整层几千个通道平均看挺正常，但只要有 1~2 个通道像“姚明站进幼儿园”一样高出几十上百倍，这个比值就能立刻把它揪出来。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        大模型训久了极易在少数固定维度产生极端大激活（常伴随 Attention Sink）。不盯它会有两大隐患：<br>
+        ① <b>低精度/量化噩梦</b>：做 FP8 训练或 INT8/FP8 推理量化时，1~2 个冒尖通道会把整张张量的量程撑爆，其余 99.9% 通道的精度全被压扁导致掉点；<br>
+        ② <b>超早期数值预警</b>：往往在整层 <code>act_norm</code> 和 <code>loss</code> 还没异常前，单通道比值就已经开始失控飙升。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">channel_max_ratio<sub>ℓ</sub> = max<sub>c</sub>(|h<sub>ℓ,c</sub>|) / median<sub>c</sub>(|h<sub>ℓ,c</sub>|)</span>
+        <span class="sym">分子是第 ℓ 层最突兀那个通道的激活幅值，分母是该层所有通道的典型水平（常见取中位数、均值或 RMS）。</span>
+        例：第 16 层 4096 个通道的中位数激活幅值是 1.2，但第 137 号通道飙到了 240 → <code>channel_max_ratio = 240 / 1.2 = </code><b>200 倍</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>不同架构天然基线不同（浅/中层常见几倍到几十倍），关键看相对同底座历史基线保持平稳。<br>
+        <span class="al">异常：</span>某层比值随步数<strong>单调暴涨或突然翻几倍</strong> → 检查 QK-Norm / RMSNorm、学习率是否过高、或长文本热启后是否引发深层激活异常。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-entropy" data-tier="other">
+    <div class="m-head">
+      <h3>注意力熵<span class="code">attn_entropy</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>衡量注意力机制“眼神有没有聚焦”。“熵”就是分散程度：死盯同一个词熵为 0，雨露均沾谁都看一点熵最大。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        Transformer 靠注意力抓上下文联系，但有时候某些注意力头会“摆烂”：要么全部权重死死钉在句首第一个无意义 token 上（<b>注意力塌缩</b>），要么彻底平均分配等于啥也没看。<br>
+        尤其是做<strong>长上下文（如 32K/128K）扩窗训练</strong>时，看注意力熵能确认模型是不是真的在读长文、而不是瞎看。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">H = −Σ<sub>j</sub> p<sub>ij</sub> ln p<sub>ij</sub>，归一化熵 = H / ln(n)</span>
+        <span class="sym">p<sub>ij</sub> = 第 i 个词对第 j 个词的注意力权重；n = 可见的上下文词数。</span>
+        例：看 4 个词（n=4）。全盯第 1 个词 <code>(1,0,0,0)</code> → H = <b>0</b>；完全平均 <code>(0.25×4)</code> → H = ln 4 = 1.386（归一化后 = <b>1.0</b>）。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>不同层、不同头各有分工（有的看局部熵较低，有的看全局熵较高），整体归一化熵处在中间合理区间。<br>
+        <span class="al">异常：</span>大量头熵长期塌缩到 0（加 QK-Norm 或调 lr）；或整体归一化熵 &gt; 0.98（注意力发散、没学到结构）。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 6 分布式 ==================== -->
+  <section class="metric-sec">
+  <h2 id="dist">6 分布式：几十上百张卡协同干活顺不顺？</h2>
+  <p class="sec-intro">单张 GPU 装不下大模型，也训不完几万亿 token，必须多卡联手。看懂下面 5 个缩写分别在“切什么”，这一节就通了一大半：</p>
+
+  <div class="pgrid">
+    <div class="pitem"><b>DP 数据并行</b>切<strong>数据</strong>：每组卡放完整模型，各算不同数据，算完同步梯度。</div>
+    <div class="pitem"><b>TP 张量并行</b>切<strong>单层矩阵</strong>：把同一层大矩阵横竖拆开，一般只在机内高速互联做（≤8）。</div>
+    <div class="pitem"><b>PP 流水线并行</b>切<strong>模型层数</strong>：比如 1~16 层放 A 机，17~32 层放 B 机，接力棒传递。</div>
+    <div class="pitem"><b>CP 上下文并行</b>切<strong>超长文本</strong>：把 128K 长句子切成多段分给多卡，解决长文显存爆炸。</div>
+    <div class="pitem"><b>EP 专家并行</b>切<strong>MoE 专家</strong>：把 64 个专家分放到不同卡上，各管各的专家。</div>
+  </div>
+
+  <div class="m" id="m-ep" data-tier="other">
+    <div class="m-head">
+      <h3>专家负载不均衡<span class="code">ep_max_over_mean</span></h3>
+      <span class="badge b-moe">MoE 专属</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>超市开了 4 个收银台，结果顾客全挤在 1 号口排队，其他 3 个收银员闲着喝茶——最慢的那个决定全场下班时间。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        MoE 的吞吐遵循严格的<strong>木桶效应</strong>：一步必须等“最忙的那个专家”算完，所有卡才能汇合继续。<br>
+        如果不均严重，既会白白拖慢整个集群的速度，还会导致某些专家饿死（没学到东西）、能力退化回小模型。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">imbalance = max<sub>e</sub>(load<sub>e</sub>) / mean<sub>e</sub>(load<sub>e</sub>)</span>
+        <span class="sym">load<sub>e</sub> = 第 e 个专家在本步分到的 token 数量。</span>
+        例：4 个专家分别分到 1.4M、1.2M、0.9M、0.5M 个 token，平均每人 1.0M → 最大/均值 = 1.4 / 1.0 = <b>1.4 倍</b>。（绝对均匀是 1.0 倍）
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>越接近 1.0 越好，工程上通常希望控制在 <b>1.05~1.3</b> 之间。<br>
+        <span class="al">异常：</span>持续 &gt; 1.5（说明负载均衡 aux loss 权重太小，或需启用无辅助损失的动态偏置路由）；某专家长期分到 0 token（路由彻底塌缩）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-moe-health" data-tier="other">
+    <div class="m-head">
+      <h3>MoE 专家健康度（最小专家范数）<span class="code">moe_health/layer_*/expert_norm_min</span></h3>
+      <span class="badge b-moe">MoE 专属</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>专门抓 MoE 里的“饿死/僵尸专家”——盯住这一层里体型最小、最萎缩的那个专家，防止冷门专家长期没活干被权重衰减悄悄缩没了。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        光看负载不均 <code>ep_max_over_mean</code> 不够：如果路由器长期冷落某个专家，它就收不到有效梯度更新，但 <strong>weight decay 每步仍在把它的权重往 0 拽</strong>！<br>
+        久而久之这个专家彻底萎缩成“死亡专家（Dead Expert）”——白占参数显存、模型有效容量悄悄缩水，后期就算重新分给它 token 也因为输出趋近于 0 而再难救活。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">expert_norm_min<sub>ℓ</sub> = min<sub>e∈{1..E}</sub> ‖W<sub>ℓ,e</sub>‖₂</span>
+        <span class="sym">对第 ℓ 层所有 E 个专家分别算权重（或输出激活）的 L2 范数，取全层最小值；常搭配 <code>expert_norm_max</code> / <code>mean</code> 一起看两极分化。</span>
+        例：第 59 层 64 个专家的平均权重范数是 12.0，但最冷门的第 41 号专家一路掉到了 <b>0.4</b>（不足均值 4%）→ 典型“饿死萎缩”。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span><code>expert_norm_min</code> 与同层均值保持在同一量级，曲线稳定，不持续下坠。<br>
+        <span class="al">异常：</span><code>expert_norm_min</code> 一路单调往下掉、明显甩开同层均值或趋近于 0 → 立刻联动查该层 <a href="#m-ep">路由负载均衡</a>、路由器偏置更新步长或 router z-loss。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-comm" data-tier="daily">
+    <div class="m-head">
+      <h3>通信占比<span class="code">comm_ratio</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>团队 10 个人一起写代码，如果每天 7 小时干活、3 小时开会同步进度，那“开会占比”就是 30%——人越多，开会越久。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        它直接回答老板最常问的问题：<strong>“再加一倍 GPU，能不能快一倍？”</strong><br>
+        当卡与卡之间同步梯度/激活（all-reduce、all-gather、all-to-all）的时间超过一步总耗时的 30%，继续堆卡的性价比就会断崖式下跌，必须改并行策略或做通信计算重叠。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">comm_ratio = t<sub>comm</sub> / t<sub>step</sub></span>
+        <span class="sym">t<sub>comm</sub> = 无法被计算掩盖掉的净通信等待耗时（通常通过 Profiler 或打点测得）。</span>
+        例：单步总耗时 20 秒，其中光等梯度同步就花了 6 秒 → 通信占比 <b>30%</b>。这时把 DP 卡数翻倍，整体大概只能快 1.2~1.4 倍，远不到 2 倍。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>净通信占比控制在 <b>&lt; 15%~20%</b>（大量通信已被反向计算重叠隐藏）。<br>
+        <span class="al">异常：</span>突然飙升 → 查机房网络抖动、某台机器降速成慢节点、或不小心把 TP 跨到了两台物理机之间（跨机带宽远低于机内 NVLink）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-parallel" data-tier="daily">
+    <div class="m-head">
+      <h3>并行切分与批次关系<span class="code">TP / PP / CP / DP, MBS / GBS</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>开训前必须核对的“兵力部署图”——总共有几张卡、怎么分组、每组每次塞几条数据、攒几次才更新一次权重。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        这是新手<strong>踩坑率最高的配置事故区</strong>！<br>
+        改了卡数却忘了改梯度累积步数，就会导致真正的 <b>GBS（全局批次大小）悄悄翻倍或减半</b>——实验对照瞬间作废！同一批机器，并行切法不对，吞吐也能直接差出一倍。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">总卡数 = TP × PP × CP × DP<br>GBS = MBS × 梯度累积步数 × DP</span>
+        <span class="sym">MBS 受显存限制（单卡一次前向条数）；GBS 决定算法收敛效果（每次权重更新看的总条数）。</span>
+        例：8 张卡，设 TP=2、DP=4（2×4=8），每卡每次塞 MBS=4 条，攒 8 步更新一次 → GBS = 4 × 8 × 4 = <b>128 条/步</b>。可用 <a href="#calc">计算器</a> 验算。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">必查动作：</span>每次启动实验，第一眼在启动日志里核对打印出的 <b>实际 GBS</b> 和 <b>每步 token 数</b> 是否与实验设计表完全一致。<br>
+        <span class="al">常见坑：</span>TP &gt; 8（跨机通信极慢）；PP 段数没整除模型层数；改卡数后 GBS 偷偷变了。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 7 数据侧 ==================== -->
+  <section class="metric-sec">
+  <h2 id="data">7 数据侧：喂给模型的“伙食”干不干净、有没有浪费？</h2>
+  <p class="sec-intro">“Garbage in, garbage out（喂垃圾出垃圾）。”更隐蔽的是：很多数据侧的 Bug（比如漏了 mask、拼包串味、配比跑偏），<strong>单看 loss 曲线根本看不出来，甚至 loss 还会显得更低！</strong></p>
+
+  <div class="m" id="m-pack" data-tier="daily">
+    <div class="m-head">
+      <h3>packing 利用率（拼包填充率）<span class="code">pack_util</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>寄快递时箱子固定长 4096，如果只放一本 500 字的小册子，剩下 3596 格全塞满空白泡沫（padding），运费照付！把几本短文拼进同一个箱子，就是 packing。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        GPU 对空白 padding 位置同样要做矩阵乘法，利用率 60% 就意味着 <b>40% 的昂贵 GPU 算力全花在算空气上了</b>。<br>
+        它直接等于你的“有效算力百分比”，也是 SFT / 多长度数据训练提速最立竿见影的抓手。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">util = Σ 真实有效 token / (batch × seq_len)</span>
+        <span class="sym">分母是张量里所有槽位总数（真实 token + 空白 padding）。</span>
+        例：batch 4 条、每条槽位长 4096，实际装了 3500×4 个真实词 → 利用率 = 3500 / 4096 = <b>85.4%</b>。开启多样本拼包（packing）后轻松冲到 <b>98%+</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>预训练与拼包 SFT 通常应 <b>&gt; 95%</b>。<br>
+        <span class="al">高危坑：</span>① 利用率 &lt; 80%（严重浪费算力）；② 拼包了却<strong>忘了在文档之间加隔离注意力掩码</strong>（相当于两本书撕开混装没插隔板，模型会学会“串味”，回复胡言乱语）。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-mask" data-tier="daily">
+    <div class="m-head">
+      <h3>有效 token 比例（loss mask 占比）<span class="code">valid_ratio</span></h3>
+      <span class="badge b-sft">SFT 常用</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>批改试卷时，老师只给“学生写的答案”打分，不给“印刷好的题干”打分。这个比例就是“一张卷子里真正参与打分的字数占几成”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        做对话微调（SFT）时，只希望对模型的<strong>回答部分</strong>算 loss，把用户的提问（prompt）遮住（mask 掉）。<br>
+        <strong>不看会踩大坑：</strong>一旦代码里模板解析写错，可能整条样本全被遮掉（loss 变 NaN 或学不动），或者忘了遮提问（模型学会模仿用户提问而不是回答问题）！
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">valid_ratio = (label ≠ −100 的 token 数) / 总 token 数</span>
+        <span class="sym">PyTorch 的交叉熵默认自动忽略标签为 <code>-100</code> 的位置，不计入 loss。</span>
+        例：一条 512 token 的对话，用户提问占 332、模型回答占 180 → 有效比例 = 180 / 512 ≈ <b>35.2%</b>。若你统计出 98%，八成是忘了把提问标成 <code>-100</code>！
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>预训练接近 100%；SFT 一般在 <b>20%~60%</b>（取决于提问和回答的长度比，长文问答会更低）。<br>
+        <span class="al">异常：</span>SFT 突然接近 100%（mask 失效）；接近 0%（对话特殊分隔符匹配失败，整条被 mask 掉了）。开训前务必抽样打印检查！
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-data-mix" data-tier="other">
+    <div class="m-head">
+      <h3>数据重复度与来源配比<span class="code">dup_ratio, source_mix</span></h3>
+      <span class="badge b-debug">排障体检</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>营养师配好的食谱（20% 代码、30% 百科、50% 书籍），实际端上桌时有没有缺斤少两？以及里面有没有反复拿同一道题凑数？</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        如果数据里大量重复，模型会死背原句导致 <strong>train loss 降得特别好看，但真实能力大幅退化</strong>；如果实际采样的各领域配比偏离设计值，训完才发现代码能力掉了一大截，几百万算力已经花完了。<br>
+        这类问题 <b>只盯总 loss 完全发现不了</b>，必须单独监控数据桶配比。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        用 MinHash / SimHash 离线估近似重复率；训练中实时统计每个数据源实际消费的 token ÷ 总消费 token，与目标配置表逐项核对。<br>
+        例：配方要求代码占 20%，实际统计出来只有 14% → 偏差 <b>−6pp</b>，赶紧查采样权重或某份代码文件是不是太短被提前读完了。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">正常：</span>各数据源实际占比与目标配比偏差控制在 <b>±1~2pp</b> 内；网页类语料近重复率低。<br>
+        <span class="al">异常：</span>近重复 &gt; 1%（易记忆退化）；某来源实际占比偏差 &gt; 3pp（常见于分桶合并误差或 shard 截断）。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 8 评测 ==================== -->
+  <section class="metric-sec">
+  <h2 id="eval">8 评测：拉到真实考场，到底涨没涨真本事？</h2>
+  <p class="sec-intro">Loss 降了不代表模型真的更好用（比如可能只是学会了迎合某种文风）。最终拍板决定“这版模型能不能发布、这个改动值不值得合入”，靠的是严谨的下游评测。</p>
+
+  <div class="m" id="m-passk" data-tier="daily">
+    <div class="m-head">
+      <h3>pass@k（k 次机会通过率）<span class="code">pass@k</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>给模型 <b>k 次投篮机会，至少投进 1 球</b>的概率。<code>pass@1</code> 看一发入魂的稳准度，<code>pass@10</code> 看它脑子里到底有没有解题潜力（能力上限）。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        代码、数学、推理题在带温度（temperature &gt; 0）采样时随机性很大。只看 <code>pass@1</code> 分不清“彻底不会做”和“偶尔能灵光乍现做对”；<br>
+        尤其在做强化学习（RL）前，看 <b>pass@k（比如 k=8/16）</b> 能判断基座模型有没有探索空间——如果 pass@16 很高但 pass@1 很低，说明 RL 提分潜力极大！
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">pass@k = 1 − C(n−c, k) / C(n, k)</span>
+        <span class="sym">为了减少抽样抖动，通常会多采 n 次（n ≥ k），数出对的次数 c，再用无偏组合公式算。</span>
+        例：一道题采了 n=10 次，答对 c=3 次。<br>
+        <code>pass@1</code> = 1 − 7/10 = <b>30.0%</b>；<code>pass@5</code> = 1 − C(7,5)/C(10,5) = 1 − 21/252 = <b>91.7%</b>；<code>pass@10</code> = <b>100%</b>。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">搭配使用：</span>永远把 <b>pass@1（或 avg@k）</b> 和 <b>pass@k</b> 一起看，既看稳定性又看上限。<br>
+        <span class="al">常见坑：</span>① pass@k 高但 avg@k 很低 = 靠蒙运气；② 采样数 n 太小（如 n=1 只测一次），分数抖动极大，结论不可信。
+      </div>
+    </div>
+  </div>
+
+  <div class="m" id="m-ci" data-tier="daily">
+    <div class="m-head">
+      <h3>avg@k 与置信区间（防把运气当提升）<span class="code">avg@k, CI</span></h3>
+      <span class="badge b-common">日常进阶</span>
+    </div>
+    <div class="plain"><b>一句话大白话：</b>抛硬币只抛 10 次，抛出 7 次正面不代表硬币有问题——只是样本太少导致的运气波动。置信区间就是告诉你“分数上下晃动多少以内纯属运气”。</div>
+    <div class="grid">
+      <div class="box why">
+        <b class="t">为什么训练时要看它？</b>
+        这是团队里<strong>最容易引发误判的统计陷阱</strong>！<br>
+        很多热门数学/代码榜单只有几十到一百来道题（比如 AIME 只有 30 题）。新同学改了个超参发现涨了 2 分开心坏了，结果算一下误差范围是 ±9 分——那 2 分完全是随机噪音！看置信区间 + 多次平均（avg@k）才能做出靠谱的技术决策。
+      </div>
+      <div class="box how">
+        <b class="t">怎么算 &amp; 手算例子</b>
+        <span class="f">95% 置信区间 ≈ ± 1.96 × √(p(1−p) / n)</span>
+        <span class="sym">p = 准确率（0~1）；n = 评测题目总数；avg@k = 每题采 k 次算平均正确率以压低单题波动。</span>
+        例：总共 n=100 题，准确率 50% → 误差范围 = <b>±9.8pp</b>（真本事可能在 40%~60% 之间）！想稳稳分辨 3pp 的真实差距，通常需要上千题或多次采样平均。可用 <a href="#calc">计算器</a> 算。
+      </div>
+      <div class="box watch">
+        <b class="t">怎么看数值（正常 vs 异常）</b>
+        <span class="ok">靠谱做法：</span>小测试集（&lt; 200 题）一定跑 <code>avg@8</code> / <code>avg@16</code> 取均值，并配对比较同一套题的胜负。<br>
+        <span class="al">警惕：</span>① 涨分落在误差区间内却直接拍板定方案；② 两次评测的 prompt 模板、解码温度（temperature）不一致，比出来毫无意义。
+      </div>
+    </div>
+  </div>
+
+  </section>
+
+  <!-- ==================== 9 异常排查表 ==================== -->
+  <h2 id="playbook">9 异常排查表：看板一红，先查什么？</h2>
+  <p class="sec-intro">出问题时不用慌，照着症状从左往右查，90% 的训练故障都能在 15 分钟内定位大方向。</p>
+  <div class="card">
+    <table>
+      <tr><th style="width:21%">你看到的症状</th><th style="width:27%">第一时间先看这几个指标</th><th>最常见原因 &amp; 下一步马上做什么</th></tr>
+      <tr>
+        <td><b>loss 不降或极慢</b></td>
+        <td><a href="#m-lr">lr</a>、<a href="#m-update-ratio">update_ratio</a>、<a href="#m-mask">有效 token 比例</a></td>
+        <td>lr 配太小或衰减配错；SFT 的 loss mask 把回答全遮住了；标签和输入错位。先打印一条真实输入和 label 核对！</td>
+      </tr>
+      <tr>
+        <td><b>loss 突然扎尖峰</b></td>
+        <td><a href="#m-grad-norm">grad_norm</a>、<a href="#m-clip">clip_scale</a>、当步数据</td>
+        <td>撞到超长/乱码脏样本、lr 峰值偏高、或 fp16 溢出。若尖峰后不回落，立刻回滚 ckpt，把触发那一步的 batch 数据 dump 出来按数据源排查。</td>
+      </tr>
+      <tr>
+        <td><b>loss 变成 NaN</b></td>
+        <td><a href="#m-nan">nan_count</a>、<a href="#m-loss-scale">loss-scale</a>、<a href="#m-act">logits_max</a>、<a href="#m-massive-act">massive_act</a></td>
+        <td>除以 0、空样本、<code>log(0)</code>、fp16 上溢（loss-scale 连续腰斩）或深层单通道/整层激活爆炸。立即停训回滚到健康 ckpt，切 bf16 / 降 lr / 查数据。</td>
+      </tr>
+      <tr>
+        <td><b>train 降、val 升</b></td>
+        <td><a href="#m-val-loss">val loss</a>、<a href="#m-wd">权重范数</a>、<a href="#m-data-mix">重复度</a></td>
+        <td>典型过拟合，或训练集与验证集分布差太远。检查是否训了太多 epoch、数据是否高重复；考虑早停、加 weight decay 或扩充多样数据。</td>
+      </tr>
+      <tr>
+        <td><b>吞吐突然掉一截</b></td>
+        <td><a href="#m-tps">tokens/s</a>、<a href="#m-bubble">step_time</a>、<a href="#m-comm">通信占比</a></td>
+        <td>呈周期性掉 0 → 数据加载/读盘跟不上；整体掉 10%+ → 查是否有慢卡（GPU 过热降频）、网络丢包或异步存 ckpt 抢了带宽。</td>
+      </tr>
+      <tr>
+        <td><b>加卡了却不提速</b></td>
+        <td><a href="#m-comm">通信占比</a>、<a href="#m-mfu">MFU</a>、<a href="#m-bubble">气泡比</a></td>
+        <td>通信占比 &gt; 30%（比如 TP 跨机了）、PP 气泡 &gt; 20%（m 太小）、或单卡 batch 太小喂不饱 GPU。重调并行切分或增大 micro-batch 数。</td>
+      </tr>
+      <tr>
+        <td><b>显存爆炸（OOM）</b></td>
+        <td><a href="#m-mem">显存峰值</a>、样本长度分布</td>
+        <td>突然进来一批超长样本、忘开激活重计算、或 MBS/并行切分设错。按最大序列长度做极限压测，别只按平均长度估算！</td>
+      </tr>
+      <tr>
+        <td><b>MoE 又慢效果又差</b></td>
+        <td><a href="#m-ep">EP 负载不均</a>、<a href="#m-moe-health">expert_norm_min</a>、router 分布</td>
+        <td>绝大多数 token 全涌向少数热门专家形成木桶效应，冷门专家被 weight decay 饿死萎缩。加大 aux loss 系数或调整无辅助损失动态偏置路由。</td>
+      </tr>
+      <tr>
+        <td><b>评测涨了但体感没变</b></td>
+        <td><a href="#m-ci">avg@k / 置信区间</a>、评测模板</td>
+        <td>涨分完全在随机噪声内；或者评测的对话模板和训练不一致；或者只测了单一刷榜题集。扩大题量/多采样平均，人工抽看真实生成样例！</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ==================== 10 日志记录清单 ==================== -->
+  <h2 id="log">10 日志记录清单：什么时候该记哪些数？</h2>
+  <p class="sec-intro">日志不是越全越好（每步存几千个张量会拖慢训练、塞爆磁盘），但<strong>出事后再想临时补日志往往已经晚了</strong>。按下面 4 档频率记录，兼顾性能与事后复盘：</p>
+  <div class="card">
+    <table>
+      <tr><th style="width:22%">记录频率</th><th style="width:26%">为什么按这个频率</th><th>必记字段清单</th></tr>
+      <tr>
+        <td><b>每一步（step）</b></td>
+        <td>开销极低，抓瞬间尖峰、掉速和 OOM 必须靠逐 step 曲线</td>
+        <td><code>loss</code>、<code>grad_norm</code>（裁剪前）、<code>clip_scale</code>、<code>lr</code>、<code>optim/update_param_ratio</code>、<code>tokens/s</code>、<code>tflops/device</code>、<code>step_time</code>、<code>显存峰值</code>、<code>loss-scale</code>、<code>NaN/跳过标记</code></td>
+      </tr>
+      <tr>
+        <td><b>每 N 步（如 50~100）</b></td>
+        <td>需要额外汇总统计，间隔记录即可看清趋势又不拖慢速度</td>
+        <td>各数据源分项 loss、抽样层 <code>act_norm</code>、<code>massive_act/.../channel_max_ratio</code>、<code>logits_max</code>、<code>z_loss</code>、<code>attn_entropy</code>、MoE <code>ep_max_over_mean</code> 与 <code>expert_norm_min</code>、<code>pack_util</code> / <code>valid_ratio</code></td>
+      </tr>
+      <tr>
+        <td><b>每次评测</b></td>
+        <td>低频重计算，用于横向对比不同实验与决定早停</td>
+        <td><code>val loss</code>、<code>ppl</code>、各能力子集得分、<code>avg@k</code>、<code>pass@k</code>、题目数 <code>n</code>、采样参数与评测脚本版本号</td>
+      </tr>
+      <tr>
+        <td><b>每次保存 ckpt</b></td>
+        <td>保证训练崩掉后能 100% 精确读档续训、不重不漏</td>
+        <td>各模块权重范数、优化器状态范数、随机种子状态、数据加载进度（消费到第几个 shard / sample）</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ==================== 11 交互计算器 ==================== -->
+  <h2 id="calc">11 交互计算器（动手试一遍，公式秒懂）</h2>
+  <p class="sec-intro">改一改下面的数字，感受每个指标是怎么随参数变化的——全部本地离线计算。</p>
+  <div class="card">
+
+    <div class="calc-box">
+      <h3>1. Loss ↔ 困惑度（PPL）换算</h3>
+      <p class="cdesc">用途：把抽象的 loss 翻译成“模型平均在几个候选词里犹豫”。试试把 2.0 改成 1.5 或 3.0。</p>
+      <div class="calc">
+        <div><label>loss（nat/token）</label><input id="cl" type="number" step="0.01" value="2.0"></div>
+      </div>
+      <div class="out" id="out1"></div>
+    </div>
+
+    <div class="calc-box">
+      <h3>2. MFU（算力利用率）与吞吐估算</h3>
+      <p class="cdesc">用途：填入手头模型大小、卡数和跑出来的 tokens/s，立刻知道你的 GPU 算力压榨了多少（A100 bf16 峰值≈312，H100≈989 TFLOPS）。</p>
+      <div class="calc">
+        <div><label>参数量 N（十亿 B）</label><input id="cn" type="number" step="0.1" value="7"></div>
+        <div><label>集群总 tokens/s</label><input id="ct" type="number" step="1000" value="200000"></div>
+        <div><label>GPU 总卡数</label><input id="cg" type="number" step="1" value="64"></div>
+        <div><label>单卡峰值（TFLOPS）</label><input id="cp" type="number" step="1" value="312"></div>
+      </div>
+      <div class="out" id="out2"></div>
+    </div>
+
+    <div class="calc-box">
+      <h3>3. 评测置信区间（涨的这几分是不是运气？）</h3>
+      <p class="cdesc">用途：开会汇报前先算一眼，避免把随机波动当成模型大提升。</p>
+      <div class="calc">
+        <div><label>评测题目数 n</label><input id="en" type="number" step="1" value="113"></div>
+        <div><label>当前准确率 p（0~1）</label><input id="ep" type="number" step="0.01" value="0.40"></div>
+      </div>
+      <div class="out" id="out3"></div>
+    </div>
+
+    <div class="calc-box">
+      <h3>4. 并行配置速算：GBS、每步 Token 数与流水线气泡</h3>
+      <p class="cdesc">用途：改卡数或改并行配置前，核对实际 GBS 有没有悄悄变掉、流水线空转严不严重。</p>
+      <div class="calc">
+        <div><label>TP × CP（单副本层内卡数）</label><input id="ptp" type="number" step="1" value="2"></div>
+        <div><label>PP（流水线段数 p）</label><input id="ppp" type="number" step="1" value="4"></div>
+        <div><label>DP（数据并行组数）</label><input id="pdp" type="number" step="1" value="8"></div>
+        <div><label>MBS（单卡单次条数）</label><input id="pmbs" type="number" step="1" value="2"></div>
+        <div><label>梯度累积步数 m</label><input id="pacc" type="number" step="1" value="16"></div>
+        <div><label>序列长度 seq_len</label><input id="pseq" type="number" step="512" value="4096"></div>
+      </div>
+      <div class="out" id="out4"></div>
+    </div>
+
+  </div>
+
+  <footer>
+    <b>写在最后：</b>文中所有公式均按业内公开通用口径给出；经验参考值（如 grad_norm 0.1~2、MFU 35%~50%）会随模型架构、精度与集群型号变化，只能作为新手上手的参照起点——<strong>真正最准的标尺，永远是你自己同配置下的历史健康基线</strong>。
+  </footer>
+</main>
+
+<a class="backtop" href="#top">↑ 回顶部</a>
+
+<script>
+(function(){
+  function $(id){return document.getElementById(id)}
+
+  /* 1. 阅读模式筛选（全部 / 新手必盯 / 日常常用） */
+  var btns = document.querySelectorAll('.fbtn');
+  var cards = document.querySelectorAll('.m[data-tier]');
+  var rows = document.querySelectorAll('tr[data-tier]');
+  var secs = document.querySelectorAll('.metric-sec');
+  function applyFilter(mode){
+    btns.forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-filter')===mode); });
+    function match(tier){
+      if(mode==='all') return true;
+      if(mode==='core') return tier==='core';
+      if(mode==='daily') return tier==='core' || tier==='daily';
+      return true;
+    }
+    cards.forEach(function(el){ el.classList.toggle('hidden', !match(el.getAttribute('data-tier'))); });
+    rows.forEach(function(el){ el.classList.toggle('hidden', !match(el.getAttribute('data-tier'))); });
+    secs.forEach(function(sec){
+      var visible = sec.querySelectorAll('.m:not(.hidden)').length;
+      sec.classList.toggle('hidden', visible===0);
+    });
+  }
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){ applyFilter(b.getAttribute('data-filter')); });
+  });
+  /* 点击内部锚点跳转到被筛选隐藏的卡片/章节时，自动展开全部 */
+  document.addEventListener('click', function(e){
+    var a = e.target.closest('a[href^="#"]');
+    if(!a) return;
+    var target = document.getElementById(a.getAttribute('href').slice(1));
+    if(target && (target.classList.contains('hidden') || (target.closest('.metric-sec') && target.closest('.metric-sec').classList.contains('hidden')))){
+      applyFilter('all');
+    }
+  });
+
+  /* 2. 交互计算器 */
+  function lossCalc(){
+    var l=parseFloat($('cl').value);
+    if(!isFinite(l)){$('out1').textContent='请输入有效数字';return}
+    var p=Math.exp(l);
+    $('out1').innerHTML='loss = <b>'+l+'</b> → 困惑度 ppl = <b>'+p.toFixed(2)+'</b>（相当于平均在约 <b>'+Math.round(p)+'</b> 个等概率候选词之间犹豫）<br><span class="note">反向验证：ln('+p.toFixed(2)+') = '+Math.log(p).toFixed(2)+'</span>';
+  }
+  function mfuCalc(){
+    var N=parseFloat($('cn').value)*1e9, t=parseFloat($('ct').value), g=parseFloat($('cg').value), pk=parseFloat($('cp').value)*1e12;
+    if(!(N>0&&t>0&&g>0&&pk>0)){$('out2').textContent='请输入正数';return}
+    var flops=6*N*t, mfu=flops/(g*pk)*100, perToken=6*N, perGpu=t/g;
+    var judge = mfu>=45 ? '（非常优秀）' : (mfu>=35 ? '（健康正常）' : '（偏低，建议查 batch/并行/通信）');
+    $('out2').innerHTML='每 token 训练计算量 ≈ <b>'+(perToken/1e9).toFixed(1)+' GFLOPs</b>　｜　单卡吞吐 <b>'+Math.round(perGpu).toLocaleString()+' tokens/s/GPU</b><br>实际总算力 <b>'+(flops/1e15).toFixed(2)+' PFLOPS</b> / 集群理论峰值 '+(g*pk/1e15).toFixed(2)+' PFLOPS → <b>MFU = '+mfu.toFixed(1)+'%</b> '+judge;
+  }
+  function ciCalc(){
+    var n=parseFloat($('en').value), p=parseFloat($('ep').value);
+    if(!(n>0&&p>=0&&p<=1)){$('out3').textContent='请输入合法的题目数 n（>0）与准确率 p（0~1）';return}
+    var se=Math.sqrt(p*(1-p)/n), ci=1.96*se*100;
+    var need3 = Math.ceil(1.96*1.96*p*(1-p)/0.0009);
+    $('out3').innerHTML='标准误 ±'+(se*100).toFixed(2)+'pp → 95% 置信区间 <b>±'+ci.toFixed(1)+'pp</b>（真实水平大概率落在 <b>'+Math.max(0,p*100-ci).toFixed(1)+'% ~ '+Math.min(100,p*100+ci).toFixed(1)+'%</b> 之间）<br>如果想稳妥分辨 <b>3pp</b> 的真实提升，大约需要 <b>n ≥ '+need3.toLocaleString()+' 题</b>（或对小测试集多次采样算 avg@k）。';
+  }
+  function parallelCalc(){
+    var tp=parseInt($('ptp').value,10), pp=parseInt($('ppp').value,10), dp=parseInt($('pdp').value,10);
+    var mbs=parseInt($('pmbs').value,10), acc=parseInt($('pacc').value,10), seq=parseInt($('pseq').value,10);
+    if(!(tp>0&&pp>0&&dp>0&&mbs>0&&acc>0&&seq>0)){$('out4').textContent='请输入正整数';return}
+    var gpus=tp*pp*dp, gbs=mbs*acc*dp, toks=gbs*seq;
+    var bubble = pp>1 ? ((pp-1)/(acc+pp-1)*100) : 0;
+    var bNote = pp===1 ? '（无流水线并行，无气泡）' : (bubble>20 ? '（偏高，建议加大累积步数 m）' : '（合理）');
+    $('out4').innerHTML='所需总卡数 = <b>'+gpus+' 卡</b>　｜　全局批次 <b>GBS = '+gbs+' 条/步</b>　｜　每步总 Token = <b>'+(toks/1e6).toFixed(2)+'M tokens/step</b><br>估算流水线气泡比 ≈ <b>'+bubble.toFixed(1)+'%</b> '+bNote;
+  }
+
+  [['cl',lossCalc],
+   ['cn',mfuCalc],['ct',mfuCalc],['cg',mfuCalc],['cp',mfuCalc],
+   ['en',ciCalc],['ep',ciCalc],
+   ['ptp',parallelCalc],['ppp',parallelCalc],['pdp',parallelCalc],['pmbs',parallelCalc],['pacc',parallelCalc],['pseq',parallelCalc]
+  ].forEach(function(pair){
+    $(pair[0]).addEventListener('input',pair[1]);
+  });
+  lossCalc();mfuCalc();ciCalc();parallelCalc();
+})();
+</script>
+</body>
+</html>
